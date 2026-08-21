@@ -19,7 +19,7 @@ class ExtractiveAnswerGenerator:
     async def generate(self, query: str, evidence: tuple[Evidence, ...]) -> GeneratedAnswer:
         query_tokens = set(_TOKEN.findall(query.casefold()))
         claims: list[Claim] = []
-        for item in evidence[:2]:
+        for item in evidence[:1]:
             sentences = [part.strip() for part in _SENTENCE.split(item.text) if part.strip()]
             quote = max(
                 sentences or [item.text],

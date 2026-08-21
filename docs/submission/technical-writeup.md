@@ -80,7 +80,7 @@ Quality, retrieval, and operational measurements remain separate. I did not clai
 
 ### Cross-cutting AI teammate readiness
 
-The repository includes ADRs, exact commands, a pull-request evidence template, dependency-ordered executor plans, stable eval output, and a reusable submission-document generator. The main invariant appears in code, tests, evals, and ADRs: no answer reaches a user before deterministic policy and evidence validation.
+The repository includes ADRs, exact commands, a pull-request evidence template, dependency-ordered executor plans, stable eval output, a reusable submission-document generator, and an independent cold-agent onboarding trial. The main invariant appears in code, tests, evals, and ADRs: no answer reaches a user before deterministic policy and evidence validation.
 
 Root/nested `AGENTS.md`, `CLAUDE.md`, and repository-local skills remain an explicit incomplete item. This execution environment protects those paths and interactive approval timed out twice. I did not bypass that control. Plan 007 records the intended completion and cold-agent verification steps for the repository owner.
 
@@ -125,7 +125,7 @@ The durable result is not only a code diff. A future contributor has a product c
 - Baseline `python -m compileall -q healthcare_rag`: exit 0.
 - Focused suite during implementation: 26 tests passed before final expansion.
 - Offline eval: 31/31 passed; 100% routing accuracy; 100% failure monotonicity; zero unsafe answers.
-- Final `make check`: exit 0; 64 tests passed; 91.27% branch-aware coverage; offline eval and secret scan passed.
+- Final `make check`: exit 0; 65 tests passed; 91.27% branch-aware coverage; offline eval and secret scan passed.
 - Final `make audit`: exit 0; no known vulnerabilities in auditable dependencies.
 - Non-editable wheel smoke: the packaged corpus and eval dataset produced a grounded answer and a 31/31 offline eval outside the checkout.
 

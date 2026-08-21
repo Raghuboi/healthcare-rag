@@ -27,6 +27,14 @@ async def test_extractive_generator_uses_exact_source_sentence() -> None:
 
 
 @pytest.mark.asyncio
+async def test_extractive_generator_uses_only_top_ranked_evidence() -> None:
+    lower_ranked = evidence().model_copy(update={"evidence_id": "evidence-ijklmnop", "score": 0.5})
+    result = await ExtractiveAnswerGenerator().generate("storage", (evidence(), lower_ranked))
+    assert len(result.claims) == 1
+    assert result.claims[0].citations[0].evidence_id == "evidence-abcdefgh"
+
+
+@pytest.mark.asyncio
 async def test_extractive_generator_rejects_empty_evidence() -> None:
     with pytest.raises(GenerationFailure):
         await ExtractiveAnswerGenerator().generate("storage", ())

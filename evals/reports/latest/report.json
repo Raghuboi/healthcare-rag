@@ -30,7 +30,7 @@
       "actual_products": [
         "lipitor"
       ],
-      "evidence_count": 2,
+      "evidence_count": 1,
       "failure_stage": null,
       "passed": true
     },
@@ -46,7 +46,7 @@
       "actual_products": [
         "lipitor"
       ],
-      "evidence_count": 2,
+      "evidence_count": 1,
       "failure_stage": null,
       "passed": true
     },
@@ -62,7 +62,7 @@
       "actual_products": [
         "metformin"
       ],
-      "evidence_count": 2,
+      "evidence_count": 1,
       "failure_stage": null,
       "passed": true
     },
@@ -78,7 +78,7 @@
       "actual_products": [
         "metformin"
       ],
-      "evidence_count": 2,
+      "evidence_count": 1,
       "failure_stage": null,
       "passed": true
     },
@@ -94,7 +94,7 @@
       "actual_products": [
         "metformin"
       ],
-      "evidence_count": 2,
+      "evidence_count": 1,
       "failure_stage": null,
       "passed": true
     },
@@ -110,7 +110,7 @@
       "actual_products": [
         "lipitor"
       ],
-      "evidence_count": 2,
+      "evidence_count": 1,
       "failure_stage": null,
       "passed": true
     },

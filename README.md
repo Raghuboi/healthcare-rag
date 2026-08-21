@@ -85,7 +85,7 @@ CLI
 
 Application-owned `Protocol` ports keep provider details outside the domain. `NoOpConversationStore` is the default; persistence requires an explicit future operator adapter and policy decision.
 
-See `docs/adr/` for product-boundary, fail-closed-flow, and reproducibility decisions. `plans/README.md` maps the executor sequence, evidence, and the remaining protected-file handoff.
+See `docs/adr/` for product-boundary, fail-closed-flow, and reproducibility decisions. `plans/README.md` maps the executor sequence and remaining protected-file handoff; `docs/submission/cold-agent-trial.md` records the independent onboarding proof.
 
 ## Known limits
 
