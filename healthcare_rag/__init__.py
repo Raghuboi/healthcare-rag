@@ -1,16 +1,6 @@
-"""
-Healthcare RAG - A healthcare-focused retrieval-augmented generation system.
+"""Core package for the fail-closed healthcare assistant."""
 
-This package provides components for sophisticated RAG workflows focused on healthcare data.
-"""
+from healthcare_rag.application.service import RagApplicationService
+from healthcare_rag.domain.models import AssistantResponse, Disposition, ReasonCode
 
-__version__ = "0.1.0"
-
-# Re-export main classes for easy import
-from .pipeline.medical_rag import MedicalRAG
-from .config import setup_medical_rag
-
-__all__ = [
-    "MedicalRAG",
-    "setup_medical_rag",
-]
+__all__ = ["AssistantResponse", "Disposition", "RagApplicationService", "ReasonCode"]

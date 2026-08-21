@@ -1,0 +1,75 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "healthcare-rag"
+version = "0.2.0"
+description = "Fail-closed, monograph-grounded healthcare information assistant"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+license = { text = "MIT" }
+authors = [{ name = "Raghunath Prabhakar" }]
+dependencies = [
+  "openai>=1.76,<2",
+  "pydantic>=2.11,<3",
+  "pydantic-settings>=2.9,<3",
+  "python-dotenv>=1.1,<2",
+]
+
+[dependency-groups]
+dev = [
+  "hypothesis>=6.138,<7",
+  "mypy>=1.17,<2",
+  "pip-audit>=2.9,<3",
+  "python-docx>=1.2,<2",
+  "pytest>=9.0.3,<10",
+  "pytest-asyncio>=1.1,<2",
+  "pytest-cov>=6.2,<7",
+  "ruff>=0.12,<1",
+]
+
+[project.scripts]
+healthcare-rag = "healthcare_rag.cli.interactive:main"
+healthcare-rag-eval = "evals.runner:main"
+healthcare-rag-migrate-chunks = "healthcare_rag.ingestion.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["healthcare_rag", "evals"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unused_configs = true
+
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib --strict-markers --strict-config"
+asyncio_mode = "strict"
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["healthcare_rag"]
+omit = [
+  "healthcare_rag/__main__.py",
+  "healthcare_rag/cli/__init__.py",
+]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = true
