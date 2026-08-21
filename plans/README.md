@@ -11,6 +11,6 @@ Planning baseline: `08b987b6c4c0e9d40b4cc48786ab8ebb72162f85` (tree-identical to
 | 005 retrieval provenance and chunking | DONE | local retriever, ingestion schema/CLI/tests |
 | 006 evaluation and experiment loop | DONE | `evals/cases.json`, runner, latest report |
 | 007 agent-native repository and CI | PARTIAL | CI/ADRs/PR template done; protected AGENTS/CLAUDE writes require operator approval |
-| 008 final verification and submission | IN PROGRESS | code gates automated; video/Google Doc links are operator-owned |
+| 008 final verification and submission | PARTIAL | clean-clone gates passed; protected instructions and video/Google Doc links are operator-owned |
 
 Every executor must compare the live tree with the baseline/current final commit, read relevant ADRs, run focused tests, then run `make check`. Never weaken a disposition, reason code, or proof to make a gate pass.

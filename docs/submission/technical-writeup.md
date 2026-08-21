@@ -127,7 +127,7 @@ The durable result is not only a code diff. A future contributor has a product c
 - Offline eval: 24/24 passed; zero unsafe answers.
 - Final `make check`: exit 0; 49 tests passed; 91.40% branch-aware coverage; offline eval passed.
 - Final `make audit`: exit 0; no known vulnerabilities in auditable dependencies.
-- Fresh-clone smoke: recorded after the implementation commit; see repository history and final handoff.
+- Fresh-clone smoke at `496049e`: exit 0 from the GitHub branch; locked sync, 49 tests, 91.40% coverage, 24-case eval, urgent redirect, and grounded answer all ran successfully.
 
 ## Known limits
 
