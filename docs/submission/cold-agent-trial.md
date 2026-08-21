@@ -36,3 +36,10 @@ An isolated read-only agent received only the repository path and a request to i
 ## Remaining confusion
 
 Root/nested `AGENTS.md`, `CLAUDE.md`, and repository-local skills are absent because this execution environment denied protected-file writes when approval timed out. The repository documents that gap in Plan 007. The README, ADRs, Makefile, tests, evals, and plans were sufficient for the cold agent to recover the correct workflow without them.
+
+The trial also surfaced four smaller onboarding questions, all reconciled during parent review:
+
+- Eval generation is deterministic; README now states that `cases.json` and the latest reports must be regenerated and committed together, and unchanged inputs leave the tree clean.
+- Plan 008's historical pre-adversarial counts were removed; only final closeout evidence remains.
+- `requirements.txt` identifies itself as a compatibility installer while README names `pyproject.toml` and `uv.lock` as authoritative.
+- The cold agent did not install the wheel due to its read-only/no-install brief. The parent separately verified a non-editable wheel from outside the checkout: packaged CLI and 31-case eval both exited 0.

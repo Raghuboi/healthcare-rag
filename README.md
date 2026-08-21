@@ -72,6 +72,8 @@ Blocking tests are hermetic. `pyproject.toml` and `uv.lock` are the dependency s
 
 The wheel includes the reviewed corpus and eval dataset, so the CLI and offline eval also run from a non-editable install outside the checkout.
 
+`evals/cases.json` and `evals/reports/latest/` are one reviewed evidence unit. After changing a case or evaluator, run `make eval` and commit the deterministic JSON/Markdown reports with the dataset. With unchanged inputs, `make check` rewrites identical bytes and leaves the tree clean.
+
 ## Architecture
 
 ```text
