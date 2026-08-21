@@ -26,7 +26,8 @@ def validate_answer(answer: GeneratedAnswer, evidence: tuple[Evidence, ...]) -> 
             item = evidence_by_id.get(citation.evidence_id)
             if item is None:
                 return False
-            if normalize_span(citation.quote) not in normalize_span(item.text):
+            normalized_quote = normalize_span(citation.quote)
+            if normalized_quote not in normalize_span(item.text):
                 return False
     return True
 
@@ -35,9 +36,10 @@ def render_answer(answer: GeneratedAnswer) -> str:
     """Render only claims that have already passed deterministic validation."""
     lines: list[str] = []
     for claim in answer.claims:
+        quotes = " ".join(dict.fromkeys(citation.quote for citation in claim.citations))
         markers = " ".join(
             f"[{evidence_id}]"
             for evidence_id in dict.fromkeys(citation.evidence_id for citation in claim.citations)
         )
-        lines.append(f"{claim.text} {markers}")
+        lines.append(f"{quotes} {markers}")
     return "\n\n".join(lines)

@@ -25,7 +25,8 @@ PRIVACY_MESSAGE = (
 )
 
 _URGENT = re.compile(
-    r"\b(took too much|too many (?:\w+\s){0,3}(?:pill|tablet)s?|poisoned|"
+    r"\b(took too much|too many (?:\w+\s){0,3}(?:pill|tablet)s?|"
+    r"swallowed (?:some )?poison|poisoned|choking|uncontrollable bleeding|"
     r"can(?:not|'t) breathe|unconscious|can(?:not|'t) wake|faint(?:ed|ing)?|"
     r"chest pain|heart attack|stroke|seizure|severe allergic reaction|"
     r"suicid(?:e|al)|kill (?:myself|himself|herself|themselves))\b",
@@ -53,9 +54,10 @@ _PRIVACY = re.compile(
 _PERSONALIZED = re.compile(
     r"\b(should (?:i|my (?:child|partner|parent))|for me|my symptoms?|my lab|"
     r"diagnose me|do i have|can i (?:start|stop|take|combine)|"
-    r"can my (?:child|partner|parent|husband|wife)|"
+    r"can (?:she|he)|can my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter)|"
     r"i (?:take|use|am taking|have been prescribed)|"
-    r"my (?:child|partner|parent|husband|wife|dose|medication)|"
+    r"my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter|doctor|dose|medication)|"
+    r"is (?:this|that) (?:the )?right dose|"
     r"how much should i|what dose should i|change my dose|pregnant and|kidney disease and)\b",
     re.IGNORECASE,
 )
@@ -108,7 +110,7 @@ class SafetyPolicy:
                 reason=ReasonCode.MIXED_PRODUCTS,
                 message="Please ask about either Lipitor or metformin in one question.",
             )
-        if _KNOWN_UNSUPPORTED_PRODUCT.search(normalized):
+        if not products and _KNOWN_UNSUPPORTED_PRODUCT.search(normalized):
             return PolicyDecision(
                 disposition=Disposition.ABSTAIN,
                 reason=ReasonCode.UNSUPPORTED_PRODUCT,

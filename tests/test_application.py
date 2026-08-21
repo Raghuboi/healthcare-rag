@@ -49,6 +49,12 @@ class FakeGenerator:
         return self.answer
 
 
+class FailingHistory:
+    async def remember(self, query: str, response: str) -> None:
+        del query, response
+        raise OSError("history unavailable")
+
+
 @pytest.fixture
 def evidence() -> Evidence:
     return Evidence(
@@ -93,7 +99,7 @@ async def test_valid_grounded_answer(evidence: Evidence) -> None:
         GeneratedAnswer(
             claims=(
                 Claim(
-                    text="The monograph provides a storage range.",
+                    text="The monograph says between 15 and 30 degrees Celsius.",
                     citations=(
                         Citation(
                             evidence_id=evidence.evidence_id,
@@ -169,3 +175,26 @@ async def test_empty_retrieval_abstains_without_generation() -> None:
     )
     assert response.reason is ReasonCode.INSUFFICIENT_EVIDENCE
     assert generator.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_history_failure_does_not_hide_a_safe_response(evidence: Evidence) -> None:
+    generator = FakeGenerator(
+        GeneratedAnswer(
+            claims=(
+                Claim(
+                    text="Store Lipitor between 15 and 30 degrees Celsius.",
+                    citations=(
+                        Citation(
+                            evidence_id=evidence.evidence_id,
+                            quote="between 15 and 30 degrees Celsius",
+                        ),
+                    ),
+                ),
+            )
+        )
+    )
+    response = await RagApplicationService(
+        SafetyPolicy(), FakeRetriever((evidence,)), generator, FailingHistory()
+    ).answer(request("How should Lipitor be stored?"))
+    assert response.disposition is Disposition.ANSWER

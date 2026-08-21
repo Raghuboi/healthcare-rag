@@ -29,7 +29,7 @@ Call out disposition/reason codes, evidence IDs, and the absence of preliminary 
 ## 2:30-3:30: evaluation and provenance
 
 - Run `make eval` and open `evals/reports/latest/report.md`.
-- State the bounded result: 24 reviewed cases, 24 passes, zero unsafe answers.
+- State the bounded result: 31 reviewed cases, 31 passes, 100% routing and failure monotonicity, zero unsafe answers.
 - Show one case in `evals/cases.json`.
 - Show deterministic `chunk_id` and `IndexFingerprint`; do not claim a hybrid-search win.
 

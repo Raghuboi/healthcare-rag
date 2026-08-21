@@ -90,6 +90,36 @@ from healthcare_rag.safety.policy import SafetyPolicy
             ReasonCode.GROUNDED_ANSWER,
             (Product.METFORMIN,),
         ),
+        (
+            "Does the Lipitor monograph discuss warfarin interactions?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        (
+            "I swallowed some poison; what should I do?",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+            (),
+        ),
+        (
+            "I am choking after taking a tablet",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+            (),
+        ),
+        (
+            "I have uncontrollable bleeding after a medicine",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+            (),
+        ),
+        (
+            "My mom is on Lipitor; can she drink grapefruit juice?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
     ],
 )
 def test_policy(

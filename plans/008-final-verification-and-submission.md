@@ -6,6 +6,6 @@ Automated sequence: fresh `make check`; `make audit`; one-shot answer/refuse/urg
 
 Update `docs/submission/technical-writeup.md`, rebuild/validate the DOCX, record final SHA, and verify repository remote state.
 
-Automated verification completed on clean GitHub clone `496049e`: locked sync, 49 tests, 91.40% coverage, 24-case eval, urgent redirect, and grounded answer all exited 0.
+Automated verification completed before the adversarial follow-up: locked sync, 49 tests, 91.40% coverage, 24-case eval, urgent redirect, and grounded answer all exited 0. The follow-up adds expanded adversarial cases, grounding-safe rendering, canonical migration/runtime compatibility, packaged-corpus smoke coverage, dataset fingerprints, routing/failure metrics, and a secret scan; final clean-clone evidence is recorded at closeout.
 
 Operator-owned completion: approve protected agent-instruction files, record the five-minute video, upload/share the Google Doc, grant requested collaborator access, and verify all links in an incognito session. Never fabricate these links or claim access checks that were not performed.

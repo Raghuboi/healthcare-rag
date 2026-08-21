@@ -19,7 +19,10 @@ def _add_table(document: Document, rows: list[list[str]]) -> None:
         table.rows[0].cells[index].text = value
         for run in table.rows[0].cells[index].paragraphs[0].runs:
             run.bold = True
-    for row in rows[2:] if len(rows) > 1 else []:
+    has_separator = len(rows) > 1 and all(
+        not cell.replace("-", "").replace(":", "").strip() for cell in rows[1]
+    )
+    for row in rows[2:] if has_separator else rows[1:]:
         cells = table.add_row().cells
         for index, value in enumerate(row):
             cells[index].text = value

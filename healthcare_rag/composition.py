@@ -14,14 +14,29 @@ from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.safety.policy import SafetyPolicy
 
 
+def _corpus_path(kind: str) -> Path:
+    source_path = Path(__file__).resolve().parents[1] / kind
+    if source_path.exists():
+        return source_path
+    return Path(__file__).resolve().parent / "corpus" / kind
+
+
+def default_eval_dataset() -> Path:
+    """Resolve the reviewed eval dataset in a checkout or installed wheel."""
+    source_path = Path(__file__).resolve().parents[1] / "evals" / "cases.json"
+    if source_path.exists():
+        return source_path
+    return Path(__file__).resolve().parent / "corpus" / "evals" / "cases.json"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     openai_api_key: str | None = None
     openai_model: str = "gpt-4o-mini"
     generator: str = "extractive"
-    data_dir: Path = Path("data")
-    docs_dir: Path = Path("docs")
+    data_dir: Path = _corpus_path("data")
+    docs_dir: Path = _corpus_path("docs")
     retrieval_limit: int = 4
 
 

@@ -40,6 +40,15 @@ async def test_interactive_exits_without_dependency_calls(
     assert "PRELIMINARY" not in output
 
 
+@pytest.mark.asyncio
+async def test_interactive_exits_cleanly_on_eof(monkeypatch: pytest.MonkeyPatch) -> None:
+    def raise_eof(_prompt: str) -> str:
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", raise_eof)
+    await _interactive(Settings(generator="extractive"))
+
+
 def test_main_one_shot(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(
         sys,
@@ -55,3 +64,18 @@ def test_main_configuration_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(SystemExit, match="Configuration error"):
         main()
+
+
+def test_main_keyboard_interrupt_exits_130(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["healthcare-rag"])
+
+    def interrupt(_awaitable: object) -> None:
+        close = getattr(_awaitable, "close", None)
+        if callable(close):
+            close()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("healthcare_rag.cli.interactive.asyncio.run", interrupt)
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 130

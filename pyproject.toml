@@ -37,6 +37,12 @@ healthcare-rag-migrate-chunks = "healthcare_rag.ingestion.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["healthcare_rag", "evals"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"data" = "healthcare_rag/corpus/data"
+"docs/lipitor.pdf" = "healthcare_rag/corpus/docs/lipitor.pdf"
+"docs/metformin.pdf" = "healthcare_rag/corpus/docs/metformin.pdf"
+"evals/cases.json" = "healthcare_rag/corpus/evals/cases.json"
+
 [tool.ruff]
 target-version = "py312"
 line-length = 100

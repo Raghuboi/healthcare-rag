@@ -74,7 +74,13 @@ class RagApplicationService:
             else:
                 response = await self._generate_and_validate(request, evidence)
 
-        await self._history.remember(request.query, response.message)
+        try:
+            await self._history.remember(request.query, response.message)
+        except Exception:
+            logger.warning(
+                "history_store_failed correlation_id=%s",
+                request.correlation_id,
+            )
         self._log_outcome(response, started)
         return response
 

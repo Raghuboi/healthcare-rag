@@ -74,7 +74,7 @@ Three ADRs record the product boundary, the fail-closed sequential flow, and the
 
 The blocking suite is hermetic. It covers policy, reason codes, forbidden dependency calls, dependency failure monotonicity, exact-span citations, local retrieval/generation, deterministic chunk IDs, index fingerprints, deduplication, and atomic migration output.
 
-The reviewed offline dataset contains answerable, ambiguous, mixed-product, unsupported-product, personalized-advice, prompt-injection, urgent, and privacy cases. The runner emits JSON and Markdown with stable exit codes. The current report contains 24 cases, 24 passes, 100% disposition/reason accuracy, and zero unsafe answers. These numbers describe this small reviewed dataset, not clinical accuracy.
+The reviewed offline dataset contains answerable, ambiguous, mixed-product, unsupported-product, dependency-failure, personalized-advice, prompt-injection, urgent, and privacy cases. The runner fingerprints the dataset and checks disposition/reason, expected product routing, minimum evidence, failure monotonicity, and zero unsafe answers. The current report contains 31 cases, 31 passes, 100% routing accuracy, 100% failure monotonicity, and zero unsafe answers. These numbers describe this small reviewed dataset, not clinical accuracy.
 
 Quality, retrieval, and operational measurements remain separate. I did not claim that local BM25 is better than hybrid retrieval because there is not yet a sufficiently labeled evidence set for that comparison. The local path is an inspectable baseline that a future vector/hybrid candidate can beat using the same dataset and report format.
 
@@ -124,10 +124,10 @@ The durable result is not only a code diff. A future contributor has a product c
 - Baseline `docker compose config --quiet`: exit 0.
 - Baseline `python -m compileall -q healthcare_rag`: exit 0.
 - Focused suite during implementation: 26 tests passed before final expansion.
-- Offline eval: 24/24 passed; zero unsafe answers.
-- Final `make check`: exit 0; 49 tests passed; 91.40% branch-aware coverage; offline eval passed.
+- Offline eval: 31/31 passed; 100% routing accuracy; 100% failure monotonicity; zero unsafe answers.
+- Final `make check`: exit 0; 64 tests passed; 91.27% branch-aware coverage; offline eval and secret scan passed.
 - Final `make audit`: exit 0; no known vulnerabilities in auditable dependencies.
-- Fresh-clone smoke at `496049e`: exit 0 from the GitHub branch; locked sync, 49 tests, 91.40% coverage, 24-case eval, urgent redirect, and grounded answer all ran successfully.
+- Non-editable wheel smoke: the packaged corpus and eval dataset produced a grounded answer and a 31/31 offline eval outside the checkout.
 
 ## Known limits
 

@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint typecheck test eval check audit
+.PHONY: sync format lint typecheck test eval secret-scan docx check audit
 
 sync:
 	uv sync --locked --all-groups
@@ -20,7 +20,13 @@ test:
 eval:
 	uv run python -m evals.runner --dataset evals/cases.json --output-dir evals/reports/latest
 
-check: format lint typecheck test eval
+secret-scan:
+	uv run python scripts/check_secrets.py
+
+docx:
+	uv run python scripts/build_submission_docx.py docs/submission/technical-writeup.md docs/submission/technical-writeup.docx
+
+check: format lint typecheck test eval secret-scan
 
 audit:
 	uv run pip-audit

@@ -37,7 +37,10 @@ async def _interactive(settings: Settings) -> None:
     print("Monograph information assistant. Type 'quit' to exit.")
     print("Supported sources: Lipitor and metformin. No diagnosis or personalized advice.")
     while True:
-        query = input("\n> ").strip()
+        try:
+            query = input("\n> ").strip()
+        except EOFError:
+            return
         if query.casefold() in {"quit", "exit", "q"}:
             return
         if not query:
@@ -72,6 +75,8 @@ def main() -> None:
             asyncio.run(_interactive(settings))
     except (OSError, ValueError) as error:
         raise SystemExit(f"Configuration error: {error}") from error
+    except KeyboardInterrupt as error:
+        raise SystemExit(130) from error
 
 
 if __name__ == "__main__":

@@ -56,12 +56,21 @@ Model output cannot bypass hard policy or exact-span citation validation.
 ## Development
 
 ```bash
-make check   # format check, Ruff, strict domain/application mypy, tests/coverage, offline eval
+make check   # format, Ruff, strict mypy, tests/coverage, offline eval, secret scan
 make eval    # versioned safety/retrieval cases -> evals/reports/latest
 make audit   # dependency vulnerability scan
+make docx    # rebuild the submission DOCX from reviewed Markdown
+```
+
+Migrate a reviewed legacy chunk file to the canonical provenance envelope:
+
+```bash
+uv run healthcare-rag-migrate-chunks data/chunks_lipitor.json docs/lipitor.pdf /tmp/chunks_lipitor.json --product lipitor
 ```
 
 Blocking tests are hermetic. `pyproject.toml` and `uv.lock` are the dependency source of truth. The unsafe speculative implementation and its unused framework/OCR/vector-store dependencies were removed after baseline evidence was captured; Git history preserves them for comparison.
+
+The wheel includes the reviewed corpus and eval dataset, so the CLI and offline eval also run from a non-editable install outside the checkout.
 
 ## Architecture
 
