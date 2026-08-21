@@ -128,6 +128,7 @@ The durable result is not only a code diff. A future contributor has a product c
 - Final `make check`: exit 0; 65 tests passed; 91.27% branch-aware coverage; offline eval and secret scan passed.
 - Final `make audit`: exit 0; no known vulnerabilities in auditable dependencies.
 - Non-editable wheel smoke: the packaged corpus and eval dataset produced a grounded answer and a 31/31 offline eval outside the checkout.
+- Clean GitHub clone at implementation commit `51129ce`: locked sync, 65 tests, 91.27% coverage, 31-case eval, secret scan, dependency audit, wheel build, urgent redirect, and supported interaction answer all exited 0.
 
 ## Known limits
 
