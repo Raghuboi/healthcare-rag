@@ -65,7 +65,7 @@ make docx    # rebuild the submission DOCX from reviewed Markdown
 Migrate a reviewed legacy chunk file to the canonical provenance envelope:
 
 ```bash
-uv run healthcare-rag-migrate-chunks data/chunks_lipitor.json docs/lipitor.pdf /tmp/chunks_lipitor.json --product lipitor
+uv run healthcare-rag-migrate-chunks data/chunks_lipitor.json docs/lipitor.pdf /tmp/out.json --product lipitor
 ```
 
 Blocking tests are hermetic. `pyproject.toml` and `uv.lock` are the dependency source of truth. The unsafe speculative implementation and its unused framework/OCR/vector-store dependencies were removed after baseline evidence was captured; Git history preserves them for comparison.

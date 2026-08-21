@@ -37,8 +37,7 @@ Call out disposition/reason codes, evidence IDs, and the absence of preliminary 
 
 - Show `pyproject.toml`, `uv.lock`, and `make check`.
 - Show `plans/README.md`, the pull-request evidence template, and ADR 0001.
-- Explain that a future agent gets commands, invariants, and change-specific proof requirements.
-- State that protected `AGENTS.md`/`CLAUDE.md`/skill files still require owner approval; do not imply they landed.
+- Show the completed agent hierarchy: root and nested `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, and `.claude/skills/`; explain that a future agent gets commands, invariants, and change-specific proof requirements. The cold-agent trial in `docs/submission/cold-agent-trial.md` verifies onboarding against the hierarchy.
 
 ## 4:20-5:00: judgment and next step
 

@@ -82,7 +82,7 @@ Quality, retrieval, and operational measurements remain separate. I did not clai
 
 The repository includes ADRs, exact commands, a pull-request evidence template, dependency-ordered executor plans, stable eval output, a reusable submission-document generator, and an independent cold-agent onboarding trial. The main invariant appears in code, tests, evals, and ADRs: no answer reaches a user before deterministic policy and evidence validation.
 
-Root/nested `AGENTS.md`, `CLAUDE.md`, and repository-local skills remain an explicit incomplete item. This execution environment protects those paths and interactive approval timed out twice. I did not bypass that control. Plan 007 records the intended completion and cold-agent verification steps for the repository owner.
+Root/nested `AGENTS.md`, `CLAUDE.md`, `CONTEXT.md`, and ten repository-local skills (`.claude/skills/`) are now committed. The hierarchy maps the product boundary, invariants, canonical commands, module ownership, and evidence rules down to each package (`domain`, `application`, `safety`, `ingestion`, `adapters`, `cli`, `evals`, `tests`, `docs`, `plans`). An independent cold-agent trial against the completed hierarchy is recorded in `docs/submission/cold-agent-trial.md`.
 
 ## 3. Judgment and trade-offs
 
@@ -116,7 +116,7 @@ One unsuccessful approach was treating strict Pydantic JSON data as already-inst
 
 Another correction came from running the console script, not only importing modules. The initial rewritten CLI still passed through a stale `cli.__init__` export list and failed before startup. A direct one-shot smoke exposed and removed that stale coupling.
 
-The durable result is not only a code diff. A future contributor has a product contract, architecture decisions, deterministic tests/evals, canonical commands, and executor plans that make unsafe changes fail visibly. The protected agent-instruction hierarchy is documented rather than falsely claimed complete.
+The durable result is not only a code diff. A future contributor has a product contract, architecture decisions, deterministic tests/evals, canonical commands, executor plans, and a hierarchical agent-instruction system that make unsafe changes fail visibly. The agent hierarchy is complete and independently verified by a cold-agent trial.
 
 ## Verification evidence
 
