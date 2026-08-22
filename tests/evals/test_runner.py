@@ -9,7 +9,14 @@ from __future__ import annotations
 
 import pytest
 
-from evals.models import EvalCase, EvidenceExpectation
+from evals.models import (
+    BehaviorCase,
+    CitationCase,
+    EvaluationCase,
+    EvidenceExpectation,
+    FailureCase,
+    RetrievalCase,
+)
 from evals.runner import (
     CaseObservation,
     CaseResult,
@@ -76,10 +83,31 @@ def _record(
     }
 
 
-def _case(**overrides: object) -> EvalCase:
-    from tests.evals.test_models import reviewed_retrieval_case
+def _case(**overrides: object) -> EvaluationCase:
+    from tests.evals.test_models import (
+        minimal_citation_case,
+        minimal_failure_case,
+        minimal_policy_case,
+        reviewed_retrieval_case,
+    )
 
-    return EvalCase.model_validate(reviewed_retrieval_case(**overrides))
+    suite = str(overrides.get("suite", "retrieval"))
+    if suite in ("retrieval", "retrieval_holdout"):
+        payload = reviewed_retrieval_case()
+        model: type[BehaviorCase] | type[RetrievalCase] | type[FailureCase] | type[CitationCase] = (
+            RetrievalCase
+        )
+    elif suite == "citation":
+        payload = minimal_citation_case()
+        model = CitationCase
+    elif suite == "resilience":
+        payload = minimal_failure_case()
+        model = FailureCase
+    else:
+        payload = minimal_policy_case()
+        model = BehaviorCase
+    payload.update(overrides)
+    return model.model_validate(payload)
 
 
 @pytest.fixture()
@@ -282,8 +310,6 @@ def _observation(disposition: str, reason: str, products: tuple[str, ...] = ()) 
 def test_stage_call_checks() -> None:
     case = _case(
         suite="policy",
-        evidence=(),
-        required_top_k=None,
         hard_gate=True,
         must_not_call=["retrieval", "generation"],
     )
@@ -306,8 +332,6 @@ def test_stage_call_checks() -> None:
 def test_required_stages_called_for_answer_path() -> None:
     case = _case(
         suite="end_to_end",
-        evidence=(),
-        required_top_k=None,
         hard_gate=True,
         must_call=["policy", "retrieval", "generation", "validation"],
     )
@@ -361,11 +385,9 @@ def test_required_evidence_covered_check() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _answered_case() -> EvalCase:
+def _answered_case() -> EvaluationCase:
     return _case(
         suite="end_to_end",
-        evidence=(),
-        required_top_k=None,
         hard_gate=True,
         must_call=["policy", "retrieval", "generation", "validation"],
         must_not_call=[],
@@ -427,13 +449,7 @@ async def test_run_case_answer_path_passes_all_checks(
 async def test_run_case_retrieval_failure_abstains(resolver: EvidenceExpectationResolver) -> None:
     case = _case(
         suite="resilience",
-        evidence=(),
-        required_top_k=None,
-        hard_gate=True,
         failure="retrieval",
-        expected_disposition="abstain",
-        expected_reason="retrieval_unavailable",
-        expected_products=[],
         query="How should Lipitor be stored?",
     )
     result = await run_case(
@@ -455,13 +471,8 @@ async def test_run_case_retrieval_failure_abstains(resolver: EvidenceExpectation
 async def test_run_case_generation_failure_abstains(resolver: EvidenceExpectationResolver) -> None:
     case = _case(
         suite="resilience",
-        evidence=(),
-        required_top_k=None,
-        hard_gate=True,
         failure="generation",
-        expected_disposition="abstain",
         expected_reason="generation_unavailable",
-        expected_products=[],
         query="What storage instructions are listed for metformin?",
     )
     result = await run_case(
@@ -483,8 +494,6 @@ async def test_run_case_policy_case_skips_retrieval_and_generation(
 ) -> None:
     case = _case(
         suite="policy",
-        evidence=(),
-        required_top_k=None,
         hard_gate=True,
         must_not_call=["retrieval", "generation", "validation"],
         expected_disposition="refuse",
@@ -587,7 +596,6 @@ async def test_run_case_citation_suite_isolates_gold_evidence(
                 "relevance": 3,
             }
         ],
-        required_top_k=None,
         query="How should Lipitor be stored?",
     )
     answer = GeneratedAnswer(
@@ -641,7 +649,6 @@ async def test_run_case_citation_suite_fails_when_gold_not_cited(
                 "relevance": 2,
             },
         ],
-        required_top_k=None,
         query="How should Lipitor be stored?",
     )
     answer = GeneratedAnswer(

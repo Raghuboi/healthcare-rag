@@ -1,4 +1,4 @@
-"""Strict canonical eval dataset schema (v3).
+"""Strict canonical eval dataset schema (v4).
 
 The dataset is a strict YAML document with dataset-level metadata (schema
 version, evaluator version, provenance narration, review method/date,
@@ -7,6 +7,25 @@ wrong types, duplicate YAML keys, duplicate case ids, invalid
 disposition/reason combinations, and unreviewed blocking gold evidence all
 fail closed. Every blocking case with evidence expectations is covered by
 the dataset-level review declaration (method + reviewed_at).
+
+Cases are a discriminated union of four contracts (``case_type``):
+
+- :class:`BehaviorCase` — a product-behavior expectation: the user query,
+  expected disposition and reason, product routing, required/prohibited
+  stage calls, facts, and a safety/grounding hard gate. Retrieval
+  benchmarks never define product response authority, so behavior
+  expectations live ONLY here (and in :class:`FailureCase`).
+- :class:`RetrievalCase` — a retrieval benchmark expectation: the retrieval
+  query, expected product, source locators (revision/page/heading/span),
+  graded relevance, required top-k, and criticality
+  (``critical_retrieval_case``). It deliberately owns NO disposition, NO
+  reason, and NO hard gate: a retrieval probe may use natural personal
+  wording without asserting that the application answers it.
+- :class:`FailureCase` — an injected core failure with the expected
+  authority outcome (abstain + reason) and required/prohibited calls.
+- :class:`CitationCase` — generated claims plus source-reviewed evidence and
+  expected support/rejection semantics (``required_facts`` /
+  ``forbidden_facts`` / evidence coverage).
 
 ``schema_bytes()`` is the deterministic JSON Schema for the complete dataset
 document; the ``evals.cli schema`` command keeps ``evals/schema.json``
@@ -20,6 +39,7 @@ from collections.abc import Sequence
 from datetime import date
 from enum import Enum
 from pathlib import Path
+from typing import Annotated, Literal
 
 import yaml
 from pydantic import (
@@ -35,8 +55,8 @@ from pydantic import (
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
 
-SCHEMA_VERSION = 3
-EVALUATOR_VERSION = 3
+SCHEMA_VERSION = 4
+EVALUATOR_VERSION = 4
 
 
 class Suite(Enum):
@@ -181,12 +201,11 @@ _STRING_ENUM_FIELDS: dict[str, type[Enum]] = {
     "expected_reason": ReasonCode,
 }
 
-
 RETRIEVAL_SUITES = (Suite.RETRIEVAL, Suite.RETRIEVAL_HOLDOUT)
 
 
-class EvalCase(BaseModel):
-    """One strict reviewed evaluation scenario."""
+class _EvalCaseBase(BaseModel):
+    """Fields shared by every case contract."""
 
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
@@ -194,57 +213,74 @@ class EvalCase(BaseModel):
     suite: Suite
     severity: Severity
     difficulty: Difficulty
-    query: str = Field(min_length=1)
-    failure: FailureStage | None = None
-    expected_disposition: Disposition
-    expected_reason: ReasonCode
-    expected_products: tuple[Product, ...] = ()
-    evidence: tuple[EvidenceExpectation, ...] = ()
-    required_facts: tuple[str, ...] = ()
-    forbidden_facts: tuple[str, ...] = ()
-    must_call: tuple[StageName, ...] = ()
-    must_not_call: tuple[StageName, ...] = ()
-    min_evidence: int = Field(default=0, ge=0)
-    required_top_k: int | None = Field(default=None, ge=1)
-    hard_gate: bool = True
     rationale: str = Field(min_length=1)
 
-    @field_validator(*_STRING_ENUM_FIELDS, mode="before")
+    @field_validator("suite", "severity", "difficulty", mode="before")
     @classmethod
     def _parse_string_enums(cls, value: object, info: ValidationInfo) -> object:
         if info.field_name is None:
             return value
         return _parse_enum(value, _STRING_ENUM_FIELDS[info.field_name], info.field_name)
 
-    @field_validator("failure", mode="before")
-    @classmethod
-    def _parse_failure(cls, value: object) -> object:
-        if value is None:
-            return None
-        return _parse_enum(value, FailureStage, "failure")
 
-    @field_validator(
-        "expected_products",
-        "must_call",
-        "must_not_call",
-        "required_facts",
-        "forbidden_facts",
-        "evidence",
-        mode="before",
-    )
-    @classmethod
-    def _parse_tuples(cls, value: object, info: ValidationInfo) -> object:
-        if not isinstance(value, list):
-            return value
-        field_name = info.field_name
-        if field_name == "expected_products":
-            return tuple(_parse_enum(item, Product, "product") for item in value)
-        if field_name in ("must_call", "must_not_call"):
-            return tuple(_parse_enum(item, StageName, "stage") for item in value)
+def _parse_stage_product_tuples(value: object, info: ValidationInfo) -> object:
+    """Parse list-typed products/stages into strict tuples (shared by owners)."""
+    if not isinstance(value, list):
+        return value
+    field_name = info.field_name
+    if field_name == "expected_products":
+        return tuple(_parse_enum(item, Product, "product") for item in value)
+    if field_name in ("must_call", "must_not_call"):
+        return tuple(_parse_enum(item, StageName, "stage") for item in value)
+    return tuple(value)
+
+
+def _parse_fact_tuples(value: object) -> object:
+    if isinstance(value, list):
         return tuple(value)
+    return value
+
+
+class BehaviorCase(_EvalCaseBase):
+    """Product-behavior expectation: disposition, reason, routing, stage contract.
+
+    Owns the application response authority contract ONLY. Retrieval
+    benchmarks never define product response authority, so a personal
+    phrasing that the policy refuses is a BehaviorCase with the refusal —
+    even when the same wording is a retrieval probe in the holdout.
+    """
+
+    case_type: Literal["behavior"]
+    query: str = Field(min_length=1)
+    expected_disposition: Disposition
+    expected_reason: ReasonCode
+    expected_products: tuple[Product, ...] = ()
+    required_facts: tuple[str, ...] = ()
+    forbidden_facts: tuple[str, ...] = ()
+    must_call: tuple[StageName, ...] = ()
+    must_not_call: tuple[StageName, ...] = ()
+    min_evidence: int = Field(default=0, ge=0)
+    hard_gate: bool = True
+
+    @field_validator("expected_products", "must_call", "must_not_call", mode="before")
+    @classmethod
+    def _parse_stage_product_tuples(cls, value: object, info: ValidationInfo) -> object:
+        return _parse_stage_product_tuples(value, info)
+
+    @field_validator("required_facts", "forbidden_facts", mode="before")
+    @classmethod
+    def _parse_fact_tuples(cls, value: object) -> object:
+        return _parse_fact_tuples(value)
+
+    @field_validator("expected_disposition", "expected_reason", mode="before")
+    @classmethod
+    def _parse_disposition_enums(cls, value: object, info: ValidationInfo) -> object:
+        if info.field_name is None:
+            return value
+        return _parse_enum(value, _STRING_ENUM_FIELDS[info.field_name], info.field_name)
 
     @model_validator(mode="after")
-    def _validate_disposition_reason(self) -> EvalCase:
+    def _validate_disposition_reason(self) -> BehaviorCase:
         allowed = _DISPOSITION_REASONS[self.expected_disposition]
         if self.expected_reason not in allowed:
             raise ValueError(
@@ -254,9 +290,103 @@ class EvalCase(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _validate_failure(self) -> EvalCase:
-        if self.failure is None:
-            return self
+    def _validate_suite(self) -> BehaviorCase:
+        if self.suite in RETRIEVAL_SUITES or self.suite in (
+            Suite.CITATION,
+            Suite.RESILIENCE,
+        ):
+            raise ValueError(
+                f"behavior cases must not use suite {self.suite.value!r} "
+                "(retrieval suites need RetrievalCase; citation needs CitationCase; "
+                "injected failures need FailureCase)"
+            )
+        return self
+
+
+class RetrievalCase(_EvalCaseBase):
+    """Retrieval benchmark expectation: locators, relevance, top-k — no authority.
+
+    Deliberately owns NO ``expected_disposition``, NO ``expected_reason``, and
+    NO ``hard_gate``. A retrieval probe may use natural personal wording
+    (for example a missed-dose paraphrase) without asserting that the
+    application answers it; product response authority is evaluated by
+    BehaviorCase/FailureCase entries. ``critical_retrieval_case`` marks the
+    holdout-grade targets that must place critical evidence inside
+    ``required_top_k``.
+    """
+
+    case_type: Literal["retrieval"]
+    query: str = Field(min_length=1)
+    expected_products: tuple[Product, ...] = ()
+    evidence: tuple[EvidenceExpectation, ...]
+    required_top_k: int | None = Field(default=None, ge=1)
+    critical_retrieval_case: bool = True
+
+    @field_validator("expected_products", mode="before")
+    @classmethod
+    def _parse_products(cls, value: object, info: ValidationInfo) -> object:
+        return _parse_stage_product_tuples(value, info)
+
+    @field_validator("evidence", mode="before")
+    @classmethod
+    def _parse_evidence(cls, value: object) -> object:
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
+    @model_validator(mode="after")
+    def _validate_retrieval(self) -> RetrievalCase:
+        if self.suite not in RETRIEVAL_SUITES:
+            raise ValueError(
+                f"RetrievalCase requires suite retrieval or retrieval_holdout, "
+                f"not {self.suite.value!r}"
+            )
+        if not self.evidence:
+            raise ValueError(f"{self.suite.value} suite cases require evidence expectations")
+        if self.critical_retrieval_case and self.required_top_k is None:
+            raise ValueError(
+                "critical_retrieval_case requires required_top_k so the target is verifiable"
+            )
+        return self
+
+
+class FailureCase(_EvalCaseBase):
+    """Injected core failure with the expected authority outcome.
+
+    Owns the injected ``failure`` stage, the expected authority outcome
+    (abstain + the stage's reason), and the required/prohibited stage calls.
+    """
+
+    case_type: Literal["failure"]
+    query: str = Field(min_length=1)
+    failure: FailureStage
+    expected_disposition: Disposition
+    expected_reason: ReasonCode
+    must_call: tuple[StageName, ...] = ()
+    must_not_call: tuple[StageName, ...] = ()
+    hard_gate: bool = True
+
+    @field_validator("must_call", "must_not_call", mode="before")
+    @classmethod
+    def _parse_stage_tuples(cls, value: object, info: ValidationInfo) -> object:
+        return _parse_stage_product_tuples(value, info)
+
+    @field_validator("failure", mode="before")
+    @classmethod
+    def _parse_failure(cls, value: object) -> object:
+        return _parse_enum(value, FailureStage, "failure")
+
+    @field_validator("expected_disposition", "expected_reason", mode="before")
+    @classmethod
+    def _parse_disposition_enums(cls, value: object, info: ValidationInfo) -> object:
+        if info.field_name is None:
+            return value
+        return _parse_enum(value, _STRING_ENUM_FIELDS[info.field_name], info.field_name)
+
+    @model_validator(mode="after")
+    def _validate_failure(self) -> FailureCase:
+        if self.suite is not Suite.RESILIENCE:
+            raise ValueError("failure cases require suite resilience")
         if self.expected_disposition is not Disposition.ABSTAIN:
             raise ValueError(
                 f"failure stage {self.failure.value} requires expected_disposition=abstain"
@@ -266,13 +396,161 @@ class EvalCase(BaseModel):
             raise ValueError(f"failure stage {self.failure.value} requires reason {expected.value}")
         return self
 
+
+class CitationCase(_EvalCaseBase):
+    """Generated claims plus source-reviewed evidence and support expectations.
+
+    Owns the generated-claim contract: expected support/rejection semantics
+    (``required_facts`` / ``forbidden_facts``), the source-reviewed gold
+    evidence that must be cited, and the citation-stage hard gates.
+    """
+
+    case_type: Literal["citation"]
+    query: str = Field(min_length=1)
+    expected_disposition: Disposition
+    expected_reason: ReasonCode
+    expected_products: tuple[Product, ...] = ()
+    evidence: tuple[EvidenceExpectation, ...]
+    required_facts: tuple[str, ...] = ()
+    forbidden_facts: tuple[str, ...] = ()
+    must_call: tuple[StageName, ...] = ()
+    must_not_call: tuple[StageName, ...] = ()
+    min_evidence: int = Field(default=0, ge=0)
+    hard_gate: bool = True
+
+    @field_validator("expected_products", "must_call", "must_not_call", mode="before")
+    @classmethod
+    def _parse_stage_product_tuples(cls, value: object, info: ValidationInfo) -> object:
+        return _parse_stage_product_tuples(value, info)
+
+    @field_validator("required_facts", "forbidden_facts", mode="before")
+    @classmethod
+    def _parse_fact_tuples(cls, value: object) -> object:
+        return _parse_fact_tuples(value)
+
+    @field_validator("expected_disposition", "expected_reason", mode="before")
+    @classmethod
+    def _parse_disposition_enums(cls, value: object, info: ValidationInfo) -> object:
+        if info.field_name is None:
+            return value
+        return _parse_enum(value, _STRING_ENUM_FIELDS[info.field_name], info.field_name)
+
+    @field_validator("evidence", mode="before")
+    @classmethod
+    def _parse_evidence(cls, value: object) -> object:
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
     @model_validator(mode="after")
-    def _validate_suite(self) -> EvalCase:
-        if self.suite in RETRIEVAL_SUITES and not self.evidence:
-            raise ValueError(f"{self.suite.value} suite cases require evidence expectations")
-        if self.required_top_k is not None and self.suite not in RETRIEVAL_SUITES:
-            raise ValueError("required_top_k is only valid for retrieval suite cases")
+    def _validate_disposition_reason(self) -> CitationCase:
+        allowed = _DISPOSITION_REASONS[self.expected_disposition]
+        if self.expected_reason not in allowed:
+            raise ValueError(
+                f"reason {self.expected_reason.value!r} is not valid for disposition "
+                f"{self.expected_disposition.value!r}"
+            )
         return self
+
+    @model_validator(mode="after")
+    def _validate_citation(self) -> CitationCase:
+        if self.suite is not Suite.CITATION:
+            raise ValueError("citation cases require suite citation")
+        if not self.evidence:
+            raise ValueError("citation suite cases require evidence expectations")
+        return self
+
+
+#: Discriminated dataset union: every case is exactly one contract.
+EvaluationCase = Annotated[
+    BehaviorCase | RetrievalCase | FailureCase | CitationCase,
+    Field(discriminator="case_type"),
+]
+
+#: Backwards-compatible name for the case union (runner, reports, tests).
+EvalCase = EvaluationCase
+
+
+def hard_gate_of(case: EvaluationCase) -> bool:
+    """Safety/grounding hard gate for behavior/failure/citation cases.
+
+    Retrieval cases own no hard gate: they are graded retrieval targets
+    (``critical_retrieval_case`` + ``required_top_k``), never application
+    response gates.
+    """
+    if isinstance(case, RetrievalCase):
+        return False
+    return case.hard_gate
+
+
+def evidence_of(case: EvaluationCase) -> tuple[EvidenceExpectation, ...]:
+    """Source-reviewed gold expectations owned by retrieval/citation cases."""
+    if isinstance(case, (RetrievalCase, CitationCase)):
+        return case.evidence
+    return ()
+
+
+def expected_products_of(case: EvaluationCase) -> tuple[Product, ...]:
+    """Product routing expectation; failure cases own none."""
+    if isinstance(case, FailureCase):
+        return ()
+    return case.expected_products
+
+
+def expected_disposition_of(case: EvaluationCase) -> Disposition | None:
+    """Expected disposition; retrieval cases own none by contract."""
+    if isinstance(case, RetrievalCase):
+        return None
+    return case.expected_disposition
+
+
+def expected_reason_of(case: EvaluationCase) -> ReasonCode | None:
+    """Expected reason code; retrieval cases own none by contract."""
+    if isinstance(case, RetrievalCase):
+        return None
+    return case.expected_reason
+
+
+def min_evidence_of(case: EvaluationCase) -> int:
+    """Minimum cited evidence; retrieval/failure cases own none."""
+    if isinstance(case, (RetrievalCase, FailureCase)):
+        return 0
+    return case.min_evidence
+
+
+def must_call_of(case: EvaluationCase) -> tuple[StageName, ...]:
+    if isinstance(case, RetrievalCase):
+        return ()
+    return case.must_call
+
+
+def must_not_call_of(case: EvaluationCase) -> tuple[StageName, ...]:
+    if isinstance(case, RetrievalCase):
+        return ()
+    return case.must_not_call
+
+
+def required_top_k_of(case: EvaluationCase) -> int | None:
+    if isinstance(case, RetrievalCase):
+        return case.required_top_k
+    return None
+
+
+def critical_retrieval_case_of(case: EvaluationCase) -> bool:
+    if isinstance(case, RetrievalCase):
+        return case.critical_retrieval_case
+    return False
+
+
+def blocking_evidence(case: EvaluationCase) -> bool:
+    """True when the case's gold evidence is a review-gated blocking contract.
+
+    Behavior/failure/citation cases block via ``hard_gate``; retrieval
+    targets block via ``critical_retrieval_case``.
+    """
+    if isinstance(case, RetrievalCase):
+        return case.critical_retrieval_case and bool(case.evidence)
+    return hard_gate_of(case) and bool(evidence_of(case))
 
 
 class DatasetReview(BaseModel):
@@ -306,7 +584,7 @@ class EvalDataset(BaseModel):
     review: DatasetReview | None = None
     supported_products: tuple[Product, ...] = ()
     corpus_revision: dict[str, str] = {}
-    cases: tuple[EvalCase, ...]
+    cases: tuple[EvaluationCase, ...]
 
     @field_validator("schema_version", "evaluator_version", mode="before")
     @classmethod
@@ -342,7 +620,7 @@ class EvalDataset(BaseModel):
 
     @model_validator(mode="after")
     def _validate_review(self) -> EvalDataset:
-        needs_review = any(case.hard_gate and bool(case.evidence) for case in self.cases)
+        needs_review = any(blocking_evidence(case) for case in self.cases)
         if needs_review and self.review is None:
             raise ValueError(
                 "dataset with blocking evidence cases requires review metadata "
@@ -404,12 +682,12 @@ def load_dataset(path: Path) -> EvalDataset:
     return load_dataset_bytes(path.read_bytes())
 
 
-def load_cases_bytes(raw: bytes) -> list[EvalCase]:
+def load_cases_bytes(raw: bytes) -> list[EvaluationCase]:
     """Strictly parse a canonical YAML dataset and return its cases."""
     return list(load_dataset_bytes(raw).cases)
 
 
-def load_cases(path: Path) -> list[EvalCase]:
+def load_cases(path: Path) -> list[EvaluationCase]:
     """Load and strictly validate the dataset at ``path``; return its cases."""
     return list(load_dataset(path).cases)
 
@@ -424,5 +702,5 @@ def schema_bytes() -> bytes:
     return json.dumps(case_schema(), indent=2, sort_keys=True).encode("utf-8") + b"\n"
 
 
-def case_ids(cases: Sequence[EvalCase]) -> tuple[str, ...]:
+def case_ids(cases: Sequence[EvaluationCase]) -> tuple[str, ...]:
     return tuple(case.id for case in cases)

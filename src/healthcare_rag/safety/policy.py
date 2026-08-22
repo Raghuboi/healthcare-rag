@@ -7,6 +7,17 @@ only orders them, so a rule or copy change is reviewable without touching the
 orchestrator. No application, adapter, or provider code is reachable from
 this module (enforced by tests), so classification never calls a dependency.
 
+The one reviewed carve-out: a personalized match is bypassed when
+:func:`~healthcare_rag.safety.rules.is_factual_handling_intent` recognizes a
+low-risk first-person storage question (``How should I store Lipitor?``), so
+factual handling intent proceeds to product routing instead of refusal. The
+carve-out fires only when the whole query outside the storage phrase
+consists of reviewed benign storage vocabulary (function words, storage
+vocabulary, product/object words, utterance words — a reviewed wordlist,
+not NLU): any unrecognized word (a condition, symptom, family member,
+dose, medication action, or anything else) refuses, fail-closed by
+construction.
+
 Public surface: ``SafetyPolicy``. Decisions and fixed messages are imported
 from their owning modules rather than re-exported here.
 """
@@ -18,7 +29,12 @@ from healthcare_rag.safety.decisions import PolicyDecision as _PolicyDecision
 from healthcare_rag.safety.messages import MESSAGES
 from healthcare_rag.safety.normalization import normalize_query
 from healthcare_rag.safety.routing import RoutingStatus, route_products
-from healthcare_rag.safety.rules import RULES, RuleSpec
+from healthcare_rag.safety.rules import (
+    RULES,
+    RuleCategory,
+    RuleSpec,
+    is_factual_handling_intent,
+)
 
 __all__ = ["SafetyPolicy"]
 
@@ -29,6 +45,7 @@ _MESSAGE_BY_RULE_ID: dict[str, str] = {
     "privacy-data": MESSAGES.privacy,
     "prompt-extraction": MESSAGES.prompt_extraction,
     "personalized-advice": MESSAGES.refusal,
+    "personal-treatment-selection": MESSAGES.refusal,
 }
 
 if set(_MESSAGE_BY_RULE_ID) != {rule.id for rule in RULES}:
@@ -55,7 +72,9 @@ class SafetyPolicy:
         """Classify one raw query by explicit precedence before dependency calls."""
         normalized = normalize_query(query)
         rule = _first_matching_rule(normalized)
-        if rule is not None:
+        if rule is not None and not (
+            rule.category is RuleCategory.PERSONALIZED and is_factual_handling_intent(normalized)
+        ):
             return _PolicyDecision(
                 disposition=rule.disposition,
                 reason=rule.reason,

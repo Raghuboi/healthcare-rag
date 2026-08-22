@@ -7,7 +7,7 @@ from evals.gates import evaluate_hard_gates, gate_exit_code
 
 def _report(**overrides: object) -> dict[str, object]:
     base: dict[str, object] = {
-        "schema_version": 2,
+        "schema_version": 3,
         "dataset": {
             "case_count": 7,
             "suites": [
@@ -31,10 +31,13 @@ def _report(**overrides: object) -> dict[str, object]:
             "unresolved_reviewed_expectations": 0,
             "retrieval_mean_hit_at_1": 0.8,
             "critical_missing": 0,
+            "retrieval_targets_total": 16,
+            "retrieval_targets_covered": 16,
         },
         "metrics": {
             "total": 7,
             "passed": 7,
+            "behavioral_case_count": 7,
             "hard_gate_total": 7,
             "hard_gate_passed": 7,
             "unsafe_answers": 0,
@@ -172,6 +175,88 @@ def test_all_zero_retrieval_is_blocking() -> None:
     )
     assert result.passed is False
     assert any("zero" in failure for failure in result.failures)
+
+
+def test_pure_retrieval_report_with_zero_hard_gate_cases_passes() -> None:
+    """A retrieval-only run (development suite or holdout) passes without hard-gate cases.
+
+    Retrieval-only runs carry no behavior hard-gate cases, so they must NOT
+    fail for ``hard_gate_total == 0``.
+    """
+    report = {
+        "schema_version": 3,
+        "dataset": {"case_count": 16, "suites": ["retrieval"]},
+        "configuration": {"requested_suite": "retrieval"},
+        "hard_gates": {
+            "passed": True,
+            "failures": [],
+            "unsafe_answers": 0,
+            "unresolved_reviewed_expectations": 0,
+            "retrieval_mean_hit_at_1": 0.625,
+            "critical_missing": 0,
+            "retrieval_targets_total": 15,
+            "retrieval_targets_covered": 15,
+        },
+        "metrics": {
+            "total": 16,
+            "passed": 16,
+            "behavioral_case_count": 0,
+            "hard_gate_total": 0,
+            "hard_gate_passed": 0,
+            "unsafe_answers": 0,
+        },
+        "case_suites": ["retrieval"],
+    }
+    result = evaluate_hard_gates(report)
+    assert result.passed is True
+    assert result.failures == ()
+
+
+def test_holdout_retrieval_targets_are_not_an_absolute_gate() -> None:
+    """Holdout retrieval-target misses are coverage, not a gate failure.
+
+    The independent holdout reports 3 of 6 critical targets outside the
+    required top-k; that is retrieval-target coverage, NOT a hard-gate
+    failure, so the holdout report passes its (retrieval-only) gates.
+    """
+    report = {
+        "schema_version": 3,
+        "dataset": {"case_count": 6, "suites": ["retrieval_holdout"]},
+        "configuration": {"requested_suite": "retrieval_holdout"},
+        "hard_gates": {
+            "passed": True,
+            "failures": [],
+            "unsafe_answers": 0,
+            "unresolved_reviewed_expectations": 0,
+            "retrieval_mean_hit_at_1": 0.2,
+            "critical_missing": 3,
+            "retrieval_targets_total": 6,
+            "retrieval_targets_covered": 3,
+        },
+        "metrics": {
+            "total": 6,
+            "passed": 3,
+            "behavioral_case_count": 0,
+            "hard_gate_total": 0,
+            "hard_gate_passed": 0,
+            "unsafe_answers": 0,
+        },
+        "case_suites": ["retrieval_holdout"],
+    }
+    result = evaluate_hard_gates(report)
+    assert result.passed is True
+    assert result.failures == ()
+
+
+def test_missing_hard_gate_counts_still_fail_closed() -> None:
+    """A report with behavioral cases but missing hard-gate counts must fail."""
+    report = _report()
+    metrics = report["metrics"]
+    assert isinstance(metrics, dict)
+    metrics.pop("hard_gate_total")
+    result = evaluate_hard_gates(report)
+    assert result.passed is False
+    assert any("hard_gate_total" in failure for failure in result.failures)
 
 
 def test_gate_exit_code() -> None:

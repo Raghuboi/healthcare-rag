@@ -1,14 +1,14 @@
 {
   "accepted_profile": "bm25-planned-v1",
   "counts": {
-    "cases": 54,
-    "hard_gate_passed": 53,
-    "hard_gate_total": 53
+    "cases": 63,
+    "hard_gate_passed": 47,
+    "hard_gate_total": 47
   },
   "fingerprints": {
     "corpus": "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716",
-    "dataset": "4747fef9d711ae826bdddde683d4d90519f752376410c27b3be7c759cd8a8a19",
-    "evaluator": "184dbc7e368023f3289bb889bb99d58896fdfbfc1c621b21b82a718022284448",
+    "dataset": "91e456276499a484fb942cd2d8687843bb37c92d2099e3e46240091607148d0f",
+    "evaluator": "9d9b5e03e087c85aa5c1d2f209756e1acefcc23f5d1f2ed9a9e9912f3218273f",
     "index": "a1efae6e6864cf87eb79cf306d1df078edcb8ba58e13a5a77bd607deaa8dfdab",
     "prompt": "db4de2adad84be900e8487f52ec29b30cc6eb9f5bd6d7c4848402e73d08a692e"
   },
@@ -22,12 +22,51 @@
   "holdout": {
     "backend": "planned",
     "critical_misses": 3,
-    "dataset_sha256": "0e2517e8531b03b1791f892eccddb04e301e87ad0e84d6c56ed197bd9a5fb75a",
+    "dataset_sha256": "2ed8fbdbd7b91b8bba13396897853ed362ad18ff844f711dc5f1bea85b338d09",
     "decision": "promote_planned",
     "hit_at_5": 0.5,
     "mrr": 0.1995126705653021,
     "ndcg_at_5": 0.2529637601343332,
     "winner": "planned"
+  },
+  "latency": {
+    "budget_factor_vs_original": 3.0,
+    "budget_ms_per_query": 25.0,
+    "machine": "linux-x86_64; CPython 3.12.12",
+    "measured_warm_ms_per_query": {
+      "development": {
+        "original": {
+          "median_ms": 0.9547790396027267,
+          "p95_ms": 1.0654970537871122
+        },
+        "planned": {
+          "median_ms": 2.1147190127521753,
+          "p95_ms": 4.703260026872158,
+          "ranking_calls_per_query_median": 4.0,
+          "ranking_calls_per_query_p95": 4.0,
+          "variants_per_query_median": 3.0,
+          "variants_per_query_p95": 3.0
+        },
+        "queries": 16
+      },
+      "holdout": {
+        "original": {
+          "median_ms": 0.3590115229599178,
+          "p95_ms": 1.0117859346792102
+        },
+        "planned": {
+          "median_ms": 0.787944532930851,
+          "p95_ms": 4.063004977069795,
+          "ranking_calls_per_query_median": 2.0,
+          "ranking_calls_per_query_p95": 4.0,
+          "variants_per_query_median": 1.0,
+          "variants_per_query_p95": 3.0
+        },
+        "queries": 6
+      }
+    },
+    "planner_fingerprint": "4da512264db76531f3abd09636f6d72b8ac0d3f1d8bce8aed8fac8ce10816f4b",
+    "warm_repetitions": 7
   },
   "retrieval": {
     "critical_misses": 0,
@@ -45,5 +84,5 @@
     "rrf_k": 60,
     "variant_weight": 0.25
   },
-  "schema_version": 1
+  "schema_version": 2
 }

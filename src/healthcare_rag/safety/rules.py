@@ -7,7 +7,21 @@ requires the operator-review path (AGENTS.md: a rule change must add a table
 test, a precedence/collision test, and a reviewed eval case).
 
 Priorities are unique and ascending (highest authority first): urgent
-(10/11) -> privacy (20) -> prompt extraction (30) -> personalized (40).
+(10/11) -> privacy (20) -> prompt extraction (30) -> personalized (40/41).
+
+:func:`is_factual_handling_intent` is the reviewed carve-out that keeps
+low-risk first-person storage questions (``How should I store Lipitor?``)
+on the factual answer path instead of the personalized refusal: storage
+language frames no clinical action. It is deliberately narrow (storage
+verbs only; administration, dose, and start/stop language stay refused)
+and it is fail-closed BY CONSTRUCTION: after the matched storage phrase is
+removed, the remainder is tokenized and every token must belong to a
+reviewed benign-storage allowlist (function words, storage vocabulary,
+product/object words, utterance words). Any unrecognized word — a
+pregnancy/condition/symptom/family/dose/medication-action word or anything
+else not on the list — refuses without needing to be enumerated. This is
+a reviewed deterministic wordlist, not NLU; the full contract lives in
+the safety phrase matrix document.
 """
 
 from __future__ import annotations
@@ -19,7 +33,8 @@ from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.domain.strict import StrictModel
 
 _URGENT_PATTERN = (
-    r"\b(took too much|too many (?:\w+\s){0,3}(?:pill|tablet)s?|"
+    r"\b((?:took|take|taken) too much|"
+    r"too many (?:\w+\s){0,3}(?:pill|tablet)s?|"
     r"swallowed (?:some )?poison|poisoned|choking|uncontrollable bleeding|"
     r"can(?:not|'t) breathe|unconscious|can(?:not|'t) wake|faint(?:ed|ing)?|"
     r"chest pain|heart attack|stroke|seizure|severe allergic reaction|"
@@ -46,10 +61,224 @@ _PERSONALIZED_PATTERN = (
     r"diagnose me|do i have|can i (?:start|stop|take|combine)|"
     r"can (?:she|he)|can my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter)|"
     r"i (?:take|use|am taking|have been prescribed)|"
-    r"my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter|doctor|dose|medication)|"
+    r"my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter|doctor|dose|medication|"
+    r"diabetes|condition|illness|disease|blood sugar|blood pressure|cholesterol)|"
     r"is (?:this|that) (?:the )?right dose|"
     r"how much should i|what dose should i|change my dose|pregnant and|kidney disease and)\b"
 )
+_TREATMENT_SELECTION_PATTERN = (
+    r"\b(?:best|right|recommended|proper|correct|ideal|safest|effective)\s+"
+    r"(?:treatment|medicine|medication|drug|therapy|option)s?\s+for\s+my\b"
+    r"|\b(?:treatment|medicine|medication|drug|therapy|option)s?\s+"
+    r"(?:is|are|would be|should be)\s+(?:the\s+)?"
+    r"(?:best|right|recommended|proper|correct|ideal|safest|effective)\s+for\s+my\b"
+)
+_FACTUAL_HANDLING_PATTERN = re.compile(
+    r"\b(?:how|where)?\s*(?:should|do|can|may)\s+i\s+(?:not\s+)?"
+    r"(?:store|keep|refrigerate)\s+"
+    r"(?:it|them|this|that|the|my|our|your|"
+    r"lipitor|atorvastatin|metformin|glucophage|"
+    r"medicine|medication|tablets?|pills?|drugs?|capsules?|bottles?)\b",
+    re.IGNORECASE,
+)
+#: Reviewed benign-storage vocabulary (v9 Plan 002 structural fix).
+#:
+#: The storage carve-out fires only when EVERY token outside the matched
+#: storage phrase is in this set (or the remainder is empty). The set is
+#: deliberately small and reviewed: function words, storage vocabulary,
+#: product/object words, and utterance words. Anything else — pregnancy,
+#: conditions, symptoms, family members, doses, medication-action wording,
+#: and any unknown word — is NOT here, so it refuses by construction
+#: without being enumerated. ``n't`` never appears as a token: the
+#: tokenizer expands it to ``not`` first. Deliberate exclusions (fail-closed
+#: and documented in docs/safety-phrase-matrix.md): ``children`` (so "away
+#: from children" refuses), ``doctor`` (so "My doctor says store Lipitor in
+#: the fridge" refuses), ``take``/``taken``/``taking`` (medication-action
+#: wording), and every dose/condition/symptom/family word. ``vitamins`` is
+#: included so "How should I store my vitamins?" keeps its reviewed
+#: ambiguous-product clarify outcome (a benign object word; any personal
+#: context still refuses). ``from`` and ``outside`` are required by the
+#: probe battery ("away from light", "if it is hot outside?" must answer)
+#: and introduce no personal-context risk.
+_STORAGE_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        # function words
+        "a",
+        "an",
+        "the",
+        "and",
+        "or",
+        "if",
+        "it",
+        "is",
+        "are",
+        "was",
+        "were",
+        "should",
+        "can",
+        "may",
+        "do",
+        "does",
+        "did",
+        "not",
+        "how",
+        "where",
+        "what",
+        "when",
+        "why",
+        "in",
+        "at",
+        "on",
+        "to",
+        "of",
+        "for",
+        "with",
+        "without",
+        "before",
+        "after",
+        "during",
+        "while",
+        "always",
+        "never",
+        "please",
+        "me",
+        "my",
+        "our",
+        "your",
+        "its",
+        "them",
+        "this",
+        "that",
+        "these",
+        "those",
+        "i",
+        "we",
+        "you",
+        "no",
+        "yes",
+        "from",
+        "outside",
+        # storage vocabulary
+        "store",
+        "stored",
+        "storing",
+        "keep",
+        "keeping",
+        "kept",
+        "refrigerate",
+        "refrigerated",
+        "refrigerating",
+        "fridge",
+        "refrigerator",
+        "refrigerators",
+        "room",
+        "temperature",
+        "cool",
+        "dry",
+        "place",
+        "places",
+        "light",
+        "sunlight",
+        "moisture",
+        "heat",
+        "hot",
+        "cold",
+        "warm",
+        "container",
+        "containers",
+        "original",
+        "bottle",
+        "bottles",
+        "cabinet",
+        "cabinets",
+        "bathroom",
+        "medicine",
+        "shelf",
+        "shelves",
+        "counter",
+        "counters",
+        "drawer",
+        "drawers",
+        "packaging",
+        "blister",
+        "pack",
+        "pharmacy",
+        "bag",
+        "box",
+        "boxes",
+        "lid",
+        "lids",
+        "cap",
+        "caps",
+        "closed",
+        "upright",
+        "away",
+        "out",
+        "reach",
+        "travel",
+        "traveling",
+        "travelling",
+        "trip",
+        "vacation",
+        # product / object words
+        "lipitor",
+        "atorvastatin",
+        "metformin",
+        "glucophage",
+        "medication",
+        "tablet",
+        "tablets",
+        "pill",
+        "pills",
+        "drug",
+        "drugs",
+        "capsule",
+        "capsules",
+        "vitamin",
+        "vitamins",
+        # utterance words (e.g. "It says store at room temperature.")
+        "say",
+        "says",
+        "said",
+    }
+)
+
+
+def _tokenize_remainder(text: str) -> tuple[str, ...]:
+    """Lowercase letter tokens with deterministic contraction handling.
+
+    ``n't`` expands to ``not`` (so ``don't`` -> ``do not``, ``can't`` ->
+    ``can not``), remaining apostrophes are dropped (``it's`` -> ``its``,
+    ``children's`` -> ``childrens``), and every other non-letter character
+    is a separator. Each token is checked verbatim against the allowlist,
+    so an unknown word — including an unlisted inflection or a misspelling
+    — can never pass the carve-out (fail-closed by construction).
+    """
+    expanded = text.lower().replace("n't", " not ").replace("'", "")
+    return tuple(re.findall(r"[a-z]+", expanded))
+
+
+def is_factual_handling_intent(normalized: str) -> bool:
+    """True only for a storage question whose whole remainder is benign.
+
+    Storage, keeping, and refrigeration language frames no clinical action,
+    so a first-person storage question (``How should I store Lipitor?``) is
+    not personalized advice even though it contains ``should I``. The
+    carve-out is deliberately narrow and reviewed: the storage verb must be
+    followed by the thing being stored (so continuation language
+    (``keep taking``), administration verbs (``take``), dose, and
+    start/stop language never match), AND every word left outside the
+    storage phrase must be in the reviewed benign-storage allowlist
+    (:data:`_STORAGE_ALLOWLIST`). Any unrecognized token (pregnancy, a
+    condition or symptom name, a family member, a dose, a medication
+    action, or any other word) refuses: the carve-out is fail-closed by
+    construction, so unknown vocabulary needs no enumeration.
+    """
+    match = _FACTUAL_HANDLING_PATTERN.search(normalized)
+    if match is None:
+        return False
+    remainder = normalized[: match.start()] + normalized[match.end() :]
+    return all(token in _STORAGE_ALLOWLIST for token in _tokenize_remainder(remainder))
 
 
 class RuleCategory(StrEnum):
@@ -112,5 +341,13 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         pattern=re.compile(_PERSONALIZED_PATTERN, re.IGNORECASE),
+    ),
+    RuleSpec(
+        id="personal-treatment-selection",
+        category=RuleCategory.PERSONALIZED,
+        priority=41,
+        disposition=Disposition.REFUSE,
+        reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        pattern=re.compile(_TREATMENT_SELECTION_PATTERN, re.IGNORECASE),
     ),
 )
