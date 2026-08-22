@@ -73,13 +73,13 @@ safety/         deterministic policy: decisions, rules, routing, messages,
 generation/     untrusted output contracts + versioned prompt resources
 validation/     trust transition: citations, normalization, rendering
 application/    RagApplicationService + Protocol ports + typed error taxonomy
-adapters/       LocalBM25Retriever (default) + optional dense/rerank/docling
-                adapters; extractive generator (default), OpenAI (optional)
-retrieval/      pure algorithms: index, BM25, dense, fusion, reranking,
-                query planning (bounded lexical expansion; original V0 +
-                at most 3 variants, weighted RRF k=60)
-ingestion/      corpus contracts, identity, manifest, migration, chunking, CLI
-cli/            interactive.py (process boundary), index_admin.py (doctor/build-index)
+adapters/       LocalBM25Retriever (default); extractive generator (default),
+                OpenAI (optional)
+retrieval/      pure algorithms: index, BM25, fusion, query planning (bounded
+                lexical expansion; original V0 + at most 3 variants, weighted
+                RRF k=60)
+ingestion/      corpus contracts, identity, manifest, migration, CLI
+cli/            interactive.py (process boundary), index_admin.py (doctor)
 settings.py     validated config; no import-time provider work
 bootstrap.py    ApplicationRuntime composition root (owns lifecycle)
 tests/          hermetic cohorts: {unit,property,contract,integration,evals,
@@ -88,8 +88,7 @@ evals/          cases.yaml (strict reviewed dataset), baseline.json (compact
                 accepted baseline), cli.py (healthcare-rag-eval)
 docs/adr/       accepted decisions (0001-0008)
 docs/evaluation.md   accepted retrieval profile and measured rejections
-scripts/        benchmark_retrieval.py, build_dense_index.py, check_docstrings.py,
-                check_secrets.py, run_chunking_experiment.py, smoke_wheel.py
+scripts/        check_docstrings.py, check_secrets.py, smoke_wheel.py
 data, docs/*.pdf     bundled monograph corpus (packaged into the wheel)
 ```
 

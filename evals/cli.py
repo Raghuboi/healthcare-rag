@@ -19,8 +19,6 @@ Commands:
   accepted baseline forward.
 - ``compare BASE CANDIDATE`` — baseline comparison with critical-gate
   regression detection.
-- ``compare-chunks --experiments DIR --output DIR`` — deterministic chunking
-  candidate comparison against the accepted legacy baseline.
 
 No live/model/network path exists by default; the default backend is the
 local BM25/extractive pipeline.
@@ -39,7 +37,6 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from evals.chunking_compare import compare_chunking, write_comparison
 from evals.execution import (
     EvidenceExpectationResolver,
     resolution_issues,
@@ -61,9 +58,6 @@ from evals.reports import (
     write_report,
     write_run_metadata,
 )
-from evals.reranker_compare import run_reranker_comparison, write_reranker_comparison
-from evals.retriever_compare import run_retriever_comparison, write_retriever_comparison
-from healthcare_rag.retrieval.dense import load_retrieval_config
 from healthcare_rag.settings import Settings, default_eval_dataset
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -309,45 +303,6 @@ def _cmd_eval_accept(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_compare_chunks(args: argparse.Namespace) -> int:
-    report = compare_chunking(Path(args.experiments))
-    write_comparison(report, Path(args.output))
-    print(json.dumps(report, indent=2, sort_keys=True))
-    return 0
-
-
-def _cmd_compare_retrievers(args: argparse.Namespace) -> int:
-    config = load_retrieval_config(Path(args.config))
-    backends = tuple(value.strip() for value in args.backends.split(",") if value.strip())
-    comparison, runtime = asyncio.run(
-        run_retriever_comparison(
-            backends=backends,
-            output=Path(args.output),
-            config=config,
-            index_dir=Path(args.index_dir),
-            dataset_path=Path(args.dataset),
-        )
-    )
-    write_retriever_comparison(comparison, runtime, Path(args.output))
-    print(json.dumps(comparison, indent=2, sort_keys=True))
-    return 0
-
-
-def _cmd_compare_reranker(args: argparse.Namespace) -> int:
-    comparison, runtime = asyncio.run(
-        run_reranker_comparison(
-            output=Path(args.output),
-            dense_index_dir=Path(args.dense_index_dir),
-            retrieval_config_path=Path(args.retrieval_config),
-            reranker_config_path=Path(args.reranker_config),
-            dataset_path=Path(args.dataset),
-        )
-    )
-    write_reranker_comparison(comparison, runtime, Path(args.output))
-    print(json.dumps(comparison, indent=2, sort_keys=True))
-    return 0
-
-
 def _cmd_compare_query_planning(args: argparse.Namespace) -> int:
     comparison, runtime = asyncio.run(
         run_query_planning_comparison(
@@ -405,52 +360,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--report", type=Path, default=Path("artifacts/evals/latest/report.json")
     )
     eval_accept.add_argument("--baseline", type=Path, default=Path("evals/baseline.json"))
-    compare_chunks = subparsers.add_parser(
-        "compare-chunks", help="compare isolated chunking experiments"
-    )
-    compare_chunks.add_argument("--experiments", type=Path, required=True)
-    compare_chunks.add_argument("--output", type=Path, required=True)
-    compare_retrievers = subparsers.add_parser(
-        "compare-retrievers", help="compare BM25, dense, and RRF retrieval"
-    )
-    compare_retrievers.add_argument("--backends", required=True)
-    compare_retrievers.add_argument("--suite", choices=("retrieval",), default="retrieval")
-    compare_retrievers.add_argument("--output", type=Path, required=True)
-    compare_retrievers.add_argument(
-        "--config",
-        type=Path,
-        default=Path("configs/retrieval/minilm-l6-v2-rrf.yaml"),
-    )
-    compare_retrievers.add_argument(
-        "--index-dir",
-        type=Path,
-        default=Path("artifacts/experiments/retrieval/index"),
-    )
-    compare_retrievers.add_argument("--dataset", type=Path, default=default_eval_dataset())
-    compare_reranker = subparsers.add_parser(
-        "compare-reranker", help="measure CrossEncoder lift over RRF"
-    )
-    compare_reranker.add_argument("--baseline", choices=("rrf",), required=True)
-    compare_reranker.add_argument(
-        "--candidate", choices=("cross-encoder-minilm-l6",), required=True
-    )
-    compare_reranker.add_argument("--output", type=Path, required=True)
-    compare_reranker.add_argument(
-        "--dense-index-dir",
-        type=Path,
-        default=Path("artifacts/experiments/retrieval/index"),
-    )
-    compare_reranker.add_argument(
-        "--retrieval-config",
-        type=Path,
-        default=Path("configs/retrieval/minilm-l6-v2-rrf.yaml"),
-    )
-    compare_reranker.add_argument(
-        "--reranker-config",
-        type=Path,
-        default=Path("configs/reranking/cross-encoder-minilm-l6.yaml"),
-    )
-    compare_reranker.add_argument("--dataset", type=Path, default=default_eval_dataset())
     compare_query_planning = subparsers.add_parser(
         "compare-query-planning", help="compare original-only vs planned BM25 retrieval"
     )
@@ -477,12 +386,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             code = _cmd_verify_baseline(args)
         elif args.command == "eval-accept":
             code = _cmd_eval_accept(args)
-        elif args.command == "compare-chunks":
-            code = _cmd_compare_chunks(args)
-        elif args.command == "compare-retrievers":
-            code = _cmd_compare_retrievers(args)
-        elif args.command == "compare-reranker":
-            code = _cmd_compare_reranker(args)
         elif args.command == "compare-query-planning":
             code = _cmd_compare_query_planning(args)
         else:

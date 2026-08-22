@@ -151,20 +151,6 @@ make eval               # regenerate the detailed report after a deliberate chan
 make eval-accept        # write the compact accepted baseline from that report
 ```
 
-Optional retrieval experiments (require the optional dependency groups and a
-first-run model download; they never change the default):
-
-```bash
-uv sync --group ingestion-docling
-make chunking-experiment && make compare-chunks
-
-uv sync --group retrieval-dense
-make dense-index-build && make compare-retrievers
-
-uv sync --group retrieval-rerank
-make dense-index-build && make compare-reranker
-```
-
 ## Limitations
 
 - Only the bundled Lipitor and metformin monographs are supported; the

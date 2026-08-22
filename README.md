@@ -95,29 +95,19 @@ make audit             # explicit network-dependent dependency vulnerability sca
 
 Blocking tests are hermetic. `pyproject.toml` and `uv.lock` are the dependency source of truth. Importable code lives under `src/healthcare_rag/`; the repository root contains no shadowing package directory, so an uninstalled import cannot accidentally resolve against the checkout.
 
-## Optional retrieval experiments
+## Retrieval experiments (rejected)
 
-Dense retrieval, reciprocal-rank fusion, and reranking are explicit, measured experiments — never the default. They require their optional dependency groups and are evaluated on the same frozen reviewed suite:
-
-```bash
-uv run healthcare-rag doctor --format json
-uv sync --group retrieval-dense
-uv run healthcare-rag build-index --help
-make dense-index-build
-make compare-retrievers
-```
-
-Pinned candidates are compared on the reviewed suite with full provenance; results are written to the git-ignored local directory `artifacts/evals/retriever-comparison/`. The dense and equal-weight RRF candidates failed the blocking retrieval gates, so local BM25 with bounded deterministic query planning remains the runtime default. No dense model or matrix ships in the default wheel.
-
-A bounded pinned CrossEncoder can be evaluated explicitly after building the dense index:
-
-```bash
-uv sync --group retrieval-rerank
-make dense-index-build
-make compare-reranker
-```
-
-The measured CrossEncoder candidate improved hit@5 but regressed MRR/top-1, retained one blocking miss, and exceeded the latency budget. ADR-0007 rejects promotion; model weights and matrices do not ship in the default wheel. Structured chunking (Docling) was likewise measured and rejected; the legacy chunking remains the default.
+Dense retrieval, reciprocal-rank fusion, and reranking were measured as
+explicit experiments against the same frozen reviewed suite and never became
+the default: the dense and equal-weight RRF candidates failed the blocking
+retrieval gates, and the bounded CrossEncoder candidate improved hit@5 but
+regressed MRR/top-1, retained one blocking miss, and exceeded the latency
+budget. Structured chunking (Docling) was likewise measured and rejected; the
+legacy chunking remains the default. No dense model, embedding matrix, or
+reranker ships in the default wheel. Decision records and measured results:
+`docs/adr/0006-retain-bm25-after-dense-rrf.md`,
+`docs/adr/0007-reject-cross-encoder-promotion.md`, and
+`docs/evaluation.md`.
 
 ## Known limitations
 

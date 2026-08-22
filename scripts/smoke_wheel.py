@@ -153,22 +153,24 @@ def smoke_wheel(wheel: Path) -> list[str]:
         passes.append("PASS: schema check resolves from packaged wheel schema")
 
         result = _run(
-            [
-                str(venv_bin / "healthcare-rag"),
-                "doctor",
-                "--format",
-                "json",
-                "--index-dir",
-                str(scratch / "missing-dense-index"),
-            ],
+            [str(venv_bin / "healthcare-rag"), "doctor", "--format", "json"],
             scratch,
         )
         if result.returncode != 0:
             raise RuntimeError(f"wheel doctor exited {result.returncode}: {result.stderr}")
         doctor = json.loads(result.stdout)
-        if doctor.get("prepared") is not False or doctor.get("dependency_available") is not False:
-            raise RuntimeError(f"wheel doctor did not report optional profile honestly: {doctor}")
-        passes.append("PASS: wheel doctor resolves config and reports dense profile unprepared")
+        if (
+            doctor.get("prepared") is not True
+            or doctor.get("corpus_present") is not True
+            or doctor.get("evidence_count") != 173
+            or doctor.get("product_chunk_counts") != {"lipitor": 119, "metformin": 54}
+            or not isinstance(doctor.get("corpus_fingerprint"), str)
+            or len(doctor["corpus_fingerprint"]) != 64
+        ):
+            raise RuntimeError(
+                f"wheel doctor did not report packaged BM25 corpus honestly: {doctor}"
+            )
+        passes.append("PASS: wheel doctor reports packaged local BM25 corpus state")
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     return passes

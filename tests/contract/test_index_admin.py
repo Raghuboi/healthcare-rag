@@ -1,53 +1,43 @@
-"""Dense-index doctor/build command contracts."""
+"""Local BM25 doctor command contracts."""
 
 import json
-from pathlib import Path
 
-from healthcare_rag.cli.index_admin import default_retrieval_config, doctor_payload, main
+import pytest
+
+from healthcare_rag.cli.index_admin import doctor_payload, main
 from tests.support.paths import REPO_ROOT
 
 
-def test_doctor_reports_not_prepared_without_index(tmp_path: Path) -> None:
-    config = REPO_ROOT / "configs" / "retrieval" / "minilm-l6-v2-rrf.yaml"
-    payload = doctor_payload(config, tmp_path / "missing")
-    assert payload["prepared"] is False
-    assert payload["files"] == {
-        "metadata": False,
-        "evidence_ids": False,
-        "embeddings": False,
-    }
-
-
-def test_default_retrieval_config_resolves() -> None:
-    assert default_retrieval_config().is_file()
-
-
-def test_doctor_fails_closed_on_malformed_metadata(tmp_path: Path) -> None:
-    config = REPO_ROOT / "configs" / "retrieval" / "minilm-l6-v2-rrf.yaml"
-    index = tmp_path / "index"
-    index.mkdir()
-    (index / "metadata.json").write_text("not-json")
-    payload = doctor_payload(config, index)
-    assert payload["prepared"] is False
-    assert payload["metadata_valid"] is False
-
-
-def test_doctor_json_command_is_content_safe(tmp_path: Path, capsys) -> None:
-    config = REPO_ROOT / "configs" / "retrieval" / "minilm-l6-v2-rrf.yaml"
-    assert (
-        main(
-            [
-                "doctor",
-                "--format",
-                "json",
-                "--config",
-                str(config),
-                "--index-dir",
-                str(tmp_path / "missing"),
-            ]
-        )
-        == 0
+def test_doctor_reports_prepared_checkout_corpus() -> None:
+    payload = doctor_payload()
+    assert payload["prepared"] is True
+    assert payload["corpus_present"] is True
+    assert payload["corpus_fingerprint"] == (
+        "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716"
     )
-    payload = json.loads(capsys.readouterr().out)
+    assert payload["evidence_count"] == 119 + 54
+    assert payload["product_chunk_counts"] == {"lipitor": 119, "metformin": 54}
+
+
+def test_doctor_fails_closed_on_missing_corpus(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATA_DIR", str(REPO_ROOT / "data" / "missing-data-dir"))
+    monkeypatch.setenv("DOCS_DIR", str(REPO_ROOT / "docs" / "missing-docs-dir"))
+    payload = doctor_payload()
     assert payload["prepared"] is False
+    assert payload["corpus_present"] is False
+    assert payload["corpus_fingerprint"] is None
+    assert payload["evidence_count"] == 0
+    assert payload["product_chunk_counts"] == {}
+
+
+def test_doctor_json_command_is_content_safe(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["doctor", "--format", "json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["prepared"] is True
     assert "query" not in payload
+
+
+def test_doctor_text_command_reports_state(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["doctor"]) == 0
+    output = capsys.readouterr().out
+    assert "local BM25 corpus prepared: True" in output

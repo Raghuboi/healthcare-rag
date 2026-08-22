@@ -28,25 +28,19 @@ Read root `AGENTS.md` and `CONTEXT.md` first.
 | `application/ports.py` | External ports | `PolicyEvaluator`, `Retriever`, `Reranker`, `AnswerGenerator`, `ConversationStore`, `NoOpConversationStore` |
 | `application/errors.py` | Typed failures | `HealthcareRagError`, `CorpusUnavailable`, `RetrievalUnavailable`, `GenerationUnavailable` (+ `GenerationTimedOut`, `GenerationRateLimited`, `ProviderAuthenticationError`), `ModelOutputInvalid`, `StoreUnavailable` |
 | `adapters/retrieval/local_bm25.py` | Default retriever | `LocalBM25Retriever`, `load_local_corpus` |
-| `adapters/retrieval/local_dense.py` | Dense/hybrid candidates | `LocalDenseRetriever`, `LocalHybridRetriever`, `build_dense_index`, `load_dense_index` |
 | `adapters/generation/extractive.py` | Default generator | `ExtractiveAnswerGenerator` |
 | `adapters/generation/openai.py` | Optional generator | `OpenAIAnswerGenerator`, `OwnedOpenAIGenerator`, `create_owned_generator` |
-| `adapters/reranking/cross_encoder.py` | Rerank candidates | `CrossEncoderReranker`, `RerankingRetriever`, `NoReranker` |
-| `adapters/ingestion/docling.py` | Experimental chunking | Docling converter/chunker adapters |
 | `retrieval/index.py` | Immutable lexical index | `LocalCorpusIndex` |
 | `retrieval/lexical.py` | BM25 scoring | `bm25_score`, `rank` |
-| `retrieval/dense.py` | Dense config/index | `RetrievalConfig`, `DenseIndex`, `rank_dense`, `load_retrieval_config` |
 | `retrieval/fusion.py` | RRF candidate | `reciprocal_rank_fusion` |
-| `retrieval/reranking.py` | Rerank config | `RerankerConfig`, `apply_rerank_scores`, `load_reranker_config` |
 | `retrieval/models.py` | Tokenized docs | `TokenizedDocument`, `ProductStats` |
 | `ingestion/models.py` | Corpus contracts | `ChunkRecord`, `IndexFingerprint`, `CorpusSource`, `CorpusManifest`, `MigrationMap` |
 | `ingestion/identity.py` | Stable algorithms | `make_chunk_id`, `content_sha256`, `source_sha256`, `make_index_fingerprint`, `tokenize`, `count_tokens` |
 | `ingestion/manifest.py` | Corpus validation | `load_manifest`, `validate_corpus`, `write_corpus_manifest` |
 | `ingestion/migration.py` | Legacy migration | `convert_legacy_rows`, `migrate`, `MigrationResult` |
-| `ingestion/chunking.py` | Chunk configs | `ChunkingConfig`, `load_config`, `candidate_index_fingerprint` |
 | `ingestion/cli.py` | Migration CLI | `migrate`, `main` |
 | `cli/interactive.py` | Process boundary | `main`, `_render`, `_run_query` |
-| `cli/index_admin.py` | Index admin CLI | `main` (`doctor`, `build-index` subcommands) |
+| `cli/index_admin.py` | Index admin CLI | `main` (`doctor` subcommand) |
 | `settings.py` | Validated config | `Settings`, `_corpus_path`, `default_eval_dataset` |
 | `bootstrap.py` | Composition/lifecycle | `ApplicationRuntime` |
 
@@ -88,8 +82,6 @@ never imported by adapters or services.
   metadata. Unexpected programming defects and `asyncio.CancelledError`
   propagate to the process boundary.
 - No raw health content in `repr`, logs, or serialized operational output.
-- Dense/RRF/rerank and Docling chunking are optional experiments only; they
-  never change the default runtime path.
 
 ## Focused verification
 

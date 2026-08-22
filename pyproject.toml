@@ -30,24 +30,6 @@ dev = [
   "ruff>=0.16,<1",
   "types-PyYAML>=6,<7",
 ]
-ingestion-docling = [
-  "docling-slim[feat-chunking,format-pdf,models-local]>=2.121,<2.122",
-  "opencv-python-headless>=4.10,<5",
-  "scipy>=1.14,<2",
-  "torch>=2.6",
-  "torchvision>=0.21",
-]
-retrieval-dense = [
-  "numpy>=2,<3",
-  "sentence-transformers>=6,<6.1",
-  "torch>=2.6",
-  "torchvision>=0.21",
-]
-retrieval-rerank = [
-  "sentence-transformers>=6,<6.1",
-  "torch>=2.6",
-  "torchvision>=0.21",
-]
 
 [project.scripts]
 healthcare-rag = "healthcare_rag.cli.interactive:main"
@@ -63,17 +45,6 @@ packages = ["src/healthcare_rag", "evals"]
 "docs/metformin.pdf" = "healthcare_rag/corpus/docs/metformin.pdf"
 "evals/cases.yaml" = "healthcare_rag/corpus/evals/cases.yaml"
 "evals/schema.json" = "healthcare_rag/corpus/evals/schema.json"
-"configs/retrieval/minilm-l6-v2-rrf.yaml" = "healthcare_rag/corpus/configs/retrieval/minilm-l6-v2-rrf.yaml"
-"configs/reranking/cross-encoder-minilm-l6.yaml" = "healthcare_rag/corpus/configs/reranking/cross-encoder-minilm-l6.yaml"
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
-
-[tool.uv.sources]
-torch = { index = "pytorch-cpu" }
-torchvision = { index = "pytorch-cpu" }
 
 [tool.ruff]
 target-version = "py312"
@@ -132,11 +103,6 @@ max-complexity = 20
 "tests/architecture/_import_audit.py" = ["C901"]
 "evals/models.py" = ["S506"]
 "src/healthcare_rag/application/errors.py" = ["N818"]
-"src/healthcare_rag/adapters/ingestion/docling.py" = ["N818"]
-"src/healthcare_rag/adapters/retrieval/local_dense.py" = ["N818"]
-"src/healthcare_rag/ingestion/chunking.py" = ["S506"]
-"src/healthcare_rag/retrieval/dense.py" = ["S506"]
-"src/healthcare_rag/retrieval/reranking.py" = ["S506"]
 
 [tool.mypy]
 python_version = "3.12"
