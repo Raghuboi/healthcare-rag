@@ -107,7 +107,7 @@ make dense-index-build
 make compare-retrievers
 ```
 
-Pinned candidates are compared on the reviewed suite with full provenance; results are written to the git-ignored local directory `artifacts/evals/retriever-comparison/`. The dense and equal-weight RRF candidates failed the blocking retrieval gates, so BM25 remains the runtime default. No dense model or matrix ships in the default wheel.
+Pinned candidates are compared on the reviewed suite with full provenance; results are written to the git-ignored local directory `artifacts/evals/retriever-comparison/`. The dense and equal-weight RRF candidates failed the blocking retrieval gates, so local BM25 with bounded deterministic query planning remains the runtime default. No dense model or matrix ships in the default wheel.
 
 A bounded pinned CrossEncoder can be evaluated explicitly after building the dense index:
 
@@ -124,7 +124,7 @@ The measured CrossEncoder candidate improved hit@5 but regressed MRR/top-1, reta
 - Only the bundled Lipitor and metformin monographs are supported.
 - Source currency is represented by content hashes; this repository does not automatically fetch newer regulatory documents.
 - Query planning is bounded lexical expansion (morphological families and monograph section intents); it does not add semantic understanding.
-- The local BM25 baseline is measured by reviewed cases but is not a clinical evaluation.
+- The accepted local retrieval baseline (local BM25 with bounded deterministic query planning) is measured by reviewed cases but is not a clinical evaluation.
 - No claim of clinical validation, regulatory compliance, production hosting, or patient-record suitability is made.
 
 ## References

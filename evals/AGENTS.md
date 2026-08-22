@@ -12,7 +12,7 @@ Read root `AGENTS.md` first.
 `execution.py` — stage-aware execution, typed failure injection, gold resolver,
 `reports.py` — deterministic canonical JSON/Markdown reports, fingerprints, and
 the compact accepted-baseline projection, `gates.py` — hard gates,
-`baseline.json` — the compact accepted BM25 baseline (fingerprints, hard gates,
+`baseline.json` — the compact accepted retrieval baseline (fingerprints, hard gates,
 accepted retrieval metrics, known non-blocking misses), and `cli.py` — the
 `healthcare-rag-eval` CLI.
 
@@ -49,7 +49,7 @@ accepted retrieval metrics, known non-blocking misses), and `cli.py` — the
   `compare-query-planning` compares the two with the locked non-inferiority
   criteria and writes content-safe artifacts under the ignored
   `artifacts/evals/query-planning/`.
-- The tracked `evals/baseline.json` is the compact accepted BM25 baseline,
+- The tracked `evals/baseline.json` is the compact accepted retrieval baseline,
   projected from a detailed report without the circular `source_tree`
   fingerprint. `make verify-baseline` fails on any fingerprint, hard-gate,
   accepted-metric, count, or known-miss drift. Ordinary `make eval` never

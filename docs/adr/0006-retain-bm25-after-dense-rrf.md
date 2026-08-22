@@ -33,7 +33,8 @@ regressions.
 
 ## Decision
 
-Retain BM25 as the sole promoted/default runtime retriever. Keep dense and RRF
+Retain local BM25 with bounded deterministic query planning as the sole
+promoted/default runtime retriever. Keep dense and RRF
 as explicit optional experiment surfaces only.
 
 - RRF harmed blocking evidence cases, firing the experiment's stopping rule.

@@ -15,7 +15,8 @@ and the current reviewed offline suite (55 cases) is intentionally small.
 
 ## Decision
 
-- The local BM25 baseline is the promoted runtime path. It is measured by the
+- The local BM25 retrieval path, with bounded deterministic query planning, is
+  the promoted runtime path. It is measured by the
   reviewed offline eval (`make eval`), which asserts routing accuracy, failure
   monotonicity, and zero unsafe answers, and is reported deterministically.
 - Dense retrieval, reciprocal-rank fusion, and cross-encoder reranking are NOT

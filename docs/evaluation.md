@@ -67,7 +67,7 @@ All 16 retrieval cases place required evidence within the top 5.
 ### Bounded deterministic query planning
 
 The accepted profile runs the untouched original query through safety policy
-and product routing first; blocked, refused, or urgent requests make zero
+and product routing first; refused, urgent, or privacy-rule requests make zero
 planner or retriever calls. For permitted requests, bounded deterministic
 lexical planning builds the retrieval query set:
 
@@ -169,7 +169,8 @@ make dense-index-build && make compare-reranker
 
 - Only the bundled Lipitor and metformin monographs are supported; the
   repository does not fetch newer regulatory documents.
-- The local BM25 baseline is measured by reviewed cases and is not a clinical
+- The accepted local retrieval baseline (local BM25 with bounded deterministic
+  query planning) is measured by reviewed cases and is not a clinical
   evaluation. No claim of clinical validation, regulatory compliance,
   production hosting, or patient-record suitability is made.
 - Retrieval quality is bounded by the reviewed corpus and the lexical
