@@ -327,11 +327,68 @@ def _write_json(path: Path, payload: dict[str, object]) -> None:
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
+def _holdout_summary() -> dict[str, object]:
+    """A realistic query-planning comparison report (schema version 2)."""
+
+    def row(backend: str, mrr: float) -> dict[str, object]:
+        return {
+            "backend": backend,
+            "hard_gates_passed": False,
+            "non_inferior": True,
+            "metrics": {
+                "hit_at_5": 0.5,
+                "reciprocal_rank": mrr,
+                "ndcg_at_5": 0.2529637601343332,
+                "missing_critical_evidence": 3.0,
+                "duplicate_evidence_rate": 0.0,
+            },
+            "deltas_vs_original": {},
+            "regressed_case_ids": [],
+        }
+
+    return {
+        "schema_version": 2,
+        "baseline": "original",
+        "decision": "promote_planned",
+        "winner": "planned",
+        "datasets": {
+            "development": {
+                "dataset": "evals/cases.yaml",
+                "dataset_sha256": "d" * 64,
+                "case_count": 16,
+                "criteria": {},
+                "critical_regressed_case_ids": [],
+                "decision": "promote_planned",
+                "winner": "planned",
+                "backends": [],
+                "case_ranks": {},
+            },
+            "holdout": {
+                "dataset": "evals/cases-holdout.yaml",
+                "dataset_sha256": "9" * 64,
+                "case_count": 6,
+                "criteria": {},
+                "critical_regressed_case_ids": [],
+                "decision": "promote_planned",
+                "winner": "planned",
+                "backends": [
+                    row("original", 0.1976608187134503),
+                    row("planned", 0.1995126705653021),
+                ],
+                "case_ranks": {},
+            },
+        },
+    }
+
+
 def test_cli_verify_baseline_passes_on_identical(tmp_path: Path) -> None:
     report_path = tmp_path / "report.json"
     baseline_path = tmp_path / "baseline.json"
+    holdout_path = tmp_path / "query-planning.json"
     _write_json(report_path, _detailed_report())
-    _write_json(baseline_path, _baseline())
+    _write_json(holdout_path, _holdout_summary())
+    baseline = project_baseline(_detailed_report(), holdout_summary=_holdout_summary())
+    _write_json(baseline_path, baseline)
     with pytest.raises(SystemExit) as error:
         main(
             [
@@ -340,6 +397,8 @@ def test_cli_verify_baseline_passes_on_identical(tmp_path: Path) -> None:
                 str(report_path),
                 "--baseline",
                 str(baseline_path),
+                "--holdout-summary",
+                str(holdout_path),
             ]
         )
     assert error.value.code == 0
@@ -348,7 +407,9 @@ def test_cli_verify_baseline_passes_on_identical(tmp_path: Path) -> None:
 def test_cli_verify_baseline_fails_on_drift(tmp_path: Path) -> None:
     report_path = tmp_path / "report.json"
     baseline_path = tmp_path / "baseline.json"
+    holdout_path = tmp_path / "query-planning.json"
     _write_json(report_path, _detailed_report())
+    _write_json(holdout_path, _holdout_summary())
     _write_json(baseline_path, _baseline(hard_gates={"unsafe_answers": 1}))
     with pytest.raises(SystemExit) as error:
         main(
@@ -358,6 +419,8 @@ def test_cli_verify_baseline_fails_on_drift(tmp_path: Path) -> None:
                 str(report_path),
                 "--baseline",
                 str(baseline_path),
+                "--holdout-summary",
+                str(holdout_path),
             ]
         )
     assert error.value.code == 1
@@ -377,20 +440,65 @@ def test_cli_verify_baseline_missing_files_exit_2(tmp_path: Path) -> None:
     assert error.value.code == 2
 
 
-def test_cli_eval_accept_writes_compact_baseline(tmp_path: Path) -> None:
+def test_cli_verify_baseline_requires_holdout_summary_when_accepted(tmp_path: Path) -> None:
     report_path = tmp_path / "report.json"
     baseline_path = tmp_path / "baseline.json"
     _write_json(report_path, _detailed_report())
+    baseline = project_baseline(_detailed_report(), holdout_summary=_holdout_summary())
+    _write_json(baseline_path, baseline)
     with pytest.raises(SystemExit) as error:
-        main(["eval-accept", "--report", str(report_path), "--baseline", str(baseline_path)])
+        main(
+            [
+                "verify-baseline",
+                "--report",
+                str(report_path),
+                "--baseline",
+                str(baseline_path),
+                "--holdout-summary",
+                str(tmp_path / "missing-query-planning.json"),
+            ]
+        )
+    assert error.value.code == 1
+
+
+def test_cli_eval_accept_writes_compact_baseline(tmp_path: Path) -> None:
+    report_path = tmp_path / "report.json"
+    baseline_path = tmp_path / "baseline.json"
+    holdout_path = tmp_path / "query-planning.json"
+    _write_json(report_path, _detailed_report())
+    _write_json(holdout_path, _holdout_summary())
+    with pytest.raises(SystemExit) as error:
+        main(
+            [
+                "eval-accept",
+                "--report",
+                str(report_path),
+                "--baseline",
+                str(baseline_path),
+                "--holdout-summary",
+                str(holdout_path),
+            ]
+        )
     assert error.value.code == 0
     assert baseline_path.is_file()
     accepted = json.loads(baseline_path.read_text())
-    assert accepted == project_baseline(_detailed_report())
+    assert accepted == project_baseline(_detailed_report(), holdout_summary=_holdout_summary())
+    assert accepted["holdout"]["critical_misses"] == 3
+    assert accepted["holdout"]["backend"] == "planned"
     first_bytes = baseline_path.read_bytes()
     # accepting again is idempotent and byte-identical
     with pytest.raises(SystemExit) as error:
-        main(["eval-accept", "--report", str(report_path), "--baseline", str(baseline_path)])
+        main(
+            [
+                "eval-accept",
+                "--report",
+                str(report_path),
+                "--baseline",
+                str(baseline_path),
+                "--holdout-summary",
+                str(holdout_path),
+            ]
+        )
     assert error.value.code == 0
     assert baseline_path.read_bytes() == first_bytes
     # and the freshly accepted baseline verifies against the same report
@@ -402,9 +510,31 @@ def test_cli_eval_accept_writes_compact_baseline(tmp_path: Path) -> None:
                 str(report_path),
                 "--baseline",
                 str(baseline_path),
+                "--holdout-summary",
+                str(holdout_path),
             ]
         )
     assert error.value.code == 0
+
+
+def test_cli_eval_accept_refuses_missing_holdout_summary(tmp_path: Path) -> None:
+    report_path = tmp_path / "report.json"
+    baseline_path = tmp_path / "baseline.json"
+    _write_json(report_path, _detailed_report())
+    with pytest.raises(SystemExit) as error:
+        main(
+            [
+                "eval-accept",
+                "--report",
+                str(report_path),
+                "--baseline",
+                str(baseline_path),
+                "--holdout-summary",
+                str(tmp_path / "missing-query-planning.json"),
+            ]
+        )
+    assert error.value.code == 2
+    assert not baseline_path.exists()
 
 
 def test_cli_eval_accept_refuses_unsafe_report_without_writing(tmp_path: Path) -> None:
@@ -495,3 +625,38 @@ def test_write_baseline_is_atomic_and_canonical(tmp_path: Path) -> None:
     target = tmp_path / "baseline.json"
     write_baseline(project_baseline(_detailed_report()), target)
     assert json.loads(target.read_text()) == project_baseline(_detailed_report())
+
+
+def test_holdout_summary_projection_and_drift(tmp_path: Path) -> None:
+    report = _detailed_report()
+    summary = _holdout_summary()
+    projected = project_baseline(report, holdout_summary=summary)
+    assert projected["holdout"] == {
+        "dataset_sha256": "9" * 64,
+        "decision": "promote_planned",
+        "winner": "planned",
+        "backend": "planned",
+        "hit_at_5": 0.5,
+        "mrr": 0.1995126705653021,
+        "ndcg_at_5": 0.2529637601343332,
+        "critical_misses": 3,
+    }
+    # without a summary the baseline carries no holdout section
+    assert "holdout" not in project_baseline(report)
+    # identical summary verifies
+    comparison = compare_baseline(report, projected, holdout_summary=summary)
+    assert comparison["matched"] is True
+    # holdout drift fails verification
+    drifted = json.loads(json.dumps(summary))
+    datasets = drifted["datasets"]
+    assert isinstance(datasets, dict)
+    holdout = datasets["holdout"]
+    assert isinstance(holdout, dict)
+    rows = holdout["backends"]
+    assert isinstance(rows, list) and isinstance(rows[1], dict)
+    rows[1]["metrics"]["hit_at_5"] = 0.8333333333333334
+    comparison = compare_baseline(report, projected, holdout_summary=drifted)
+    assert comparison["matched"] is False
+    failures = comparison["failures"]
+    assert isinstance(failures, list)
+    assert any("holdout.hit_at_5 drift" in failure for failure in failures)

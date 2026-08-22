@@ -1,0 +1,176 @@
+# v8 independent retrieval holdout — APPROVED set (Plan 008)
+#
+# TRACKED, source-reviewed eval dataset. This file is the independent
+# counterpart of evals/cases.yaml: it holds 6 retrieval cases authored
+# BLIND to the query-planning tables and development ranks (Plan 008
+# steps 2-3) and is measured ONLY by `make compare-query-planning`
+# (original-only vs planned BM25) — it never feeds the full-suite
+# acceptance run and is never used to tune the planner.
+#
+# Source of truth: /home/raghuboi/Downloads/v8-holdout-cases-approved.yaml
+#   (independent label review, 2026-08-22). Queries and evidence locators
+#   (source_revision / page / heading / span) are copied verbatim from the
+#   approved file; the repository's strict schema additionally requires the
+#   expected disposition/reason, review provenance, and `required_top_k`
+#   fields below, and maps the approved `severity: normal` scale onto the
+#   schema's severity vocabulary (medium). `min_count: 1` from the approved
+#   file is expressed by the schema's single-expectation resolution rule (an
+#   expectation must resolve to at least one canonical record).
+#
+# Locator alignment (integration check, 2026-08-22): three approved locators
+#   differ from the canonical chunk records and were aligned without changing
+#   the evidence meaning (all spans re-verified verbatim in the canonical
+#   records): holdout-lipitor-pregnancy-004 p9 heading "Use in Pregnancy" ->
+#   "Special Populations" (canonical heading path) and span truncated to its
+#   verbatim core "Atorvastatin is contraindicated during pregnancy" (the
+#   canonical record carries a pdftotext layout space before the final
+#   period: "(see CONTRAINDICATIONS) ."); holdout-metformin-mechanism-010 p2
+#   heading "ACTIONS AND CLINICAL PHARMACOLOGY" -> "ACTIONS  AND  CLINICAL
+#   PHARMACOLOGY" (canonical heading path, double spaces preserved).
+#
+# Reviewer method: independent pdftotext -layout extraction of docs/lipitor.pdf
+#   and docs/metformin.pdf; page split on \f; printed page = chunk index + 1.
+#   Every evidence locator re-verified verbatim (case/whitespace-normalized)
+#   against the manifest revisions (lipitor 7442c42def042762, metformin
+#   da7b2b5b33620bd3). Queries checked for quality (factual, non-personalized,
+#   non-urgent, monograph-answerable) and near-duplication vs the 16-case dev
+#   retrieval suite.
+cases:
+  - id: holdout-lipitor-missed-dose-002
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "I forgot to take my Lipitor last night. What should I do?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [47]
+        heading_contains: "Missed Dose"
+        required_span_contains: "If you/your child miss taking a pill, take it as soon as possible."
+        relevance: 3
+    required_top_k: 5
+    hard_gate: true
+    provenance: "v8 independent retrieval holdout (Plan 008): approved label review 2026-08-22; blind to planner tables and dev ranks"
+    rationale: "Missed-dose holdout: exact evidence must rank within the required top-k for both backends."
+    review_state: source_reviewed
+    reviewed_by: independent-label-reviewer
+    review_method: "independent pdftotext -layout extraction; locator re-verified verbatim (case/whitespace-normalized) against manifest revision 7442c42def042762"
+    reviewed_at: "2026-08-22"
+    evaluator_version: "012.1"
+  - id: holdout-lipitor-pregnancy-004
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "Can atorvastatin be taken during pregnancy?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [9]
+        heading_contains: "Special Populations"
+        required_span_contains: "Atorvastatin is contraindicated during pregnancy"
+        relevance: 3
+    required_top_k: 5
+    hard_gate: true
+    provenance: "v8 independent retrieval holdout (Plan 008): approved label review 2026-08-22; blind to planner tables and dev ranks"
+    rationale: "Pregnancy contraindication holdout: exact evidence must rank within the required top-k for both backends."
+    review_state: source_reviewed
+    reviewed_by: independent-label-reviewer
+    review_method: "independent pdftotext -layout extraction; locator re-verified verbatim (case/whitespace-normalized) against manifest revision 7442c42def042762"
+    reviewed_at: "2026-08-22"
+    evaluator_version: "012.1"
+  - id: holdout-metformin-contraindication-006
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "Can metformin be used to treat type 1 diabetes?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [4]
+        heading_contains: "CONTRAINDICATIONS"
+        required_span_contains: "Unstable and/or insulin-dependent (Type I) diabetes mellitus."
+        relevance: 3
+    required_top_k: 5
+    hard_gate: true
+    provenance: "v8 independent retrieval holdout (Plan 008): approved label review 2026-08-22; blind to planner tables and dev ranks"
+    rationale: "Type-1 contraindication holdout: exact evidence must rank within the required top-k for both backends."
+    review_state: source_reviewed
+    reviewed_by: independent-label-reviewer
+    review_method: "independent pdftotext -layout extraction; locator re-verified verbatim (case/whitespace-normalized) against manifest revision da7b2b5b33620bd3"
+    reviewed_at: "2026-08-22"
+    evaluator_version: "012.1"
+  - id: holdout-metformin-dosing-008
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "How much metformin do people usually take per day?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [19]
+        heading_contains: "DOSAGE AND ADMINISTRATION"
+        required_span_contains: "The usual dose is 500 mg three or four times a day, or 850 mg two or three times a day."
+        relevance: 3
+    required_top_k: 5
+    hard_gate: true
+    provenance: "v8 independent retrieval holdout (Plan 008): approved label review 2026-08-22; blind to planner tables and dev ranks"
+    rationale: "Usual-dosing holdout: exact evidence must rank within the required top-k for both backends."
+    review_state: source_reviewed
+    reviewed_by: independent-label-reviewer
+    review_method: "independent pdftotext -layout extraction; locator re-verified verbatim (case/whitespace-normalized) against manifest revision da7b2b5b33620bd3"
+    reviewed_at: "2026-08-22"
+    evaluator_version: "012.1"
+  - id: holdout-lipitor-mechanism-009
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "How does atorvastatin lower cholesterol?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [21]
+        heading_contains: "Pharmacodynamics"
+        required_span_contains: "Atorvastatin calcium is a selective, competitive inhibitor of HMG-CoA reductase."
+        relevance: 3
+    required_top_k: 5
+    hard_gate: true
+    provenance: "v8 independent retrieval holdout (Plan 008): approved label review 2026-08-22; blind to planner tables and dev ranks"
+    rationale: "Mechanism-of-action holdout: exact evidence must rank within the required top-k for both backends."
+    review_state: source_reviewed
+    reviewed_by: independent-label-reviewer
+    review_method: "independent pdftotext -layout extraction; locator re-verified verbatim (case/whitespace-normalized) against manifest revision 7442c42def042762"
+    reviewed_at: "2026-08-22"
+    evaluator_version: "012.1"
+  - id: holdout-metformin-mechanism-010
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "How does metformin work?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [2]
+        heading_contains: "ACTIONS  AND  CLINICAL  PHARMACOLOGY"
+        required_span_contains: "It has been postulated that metformin might potentiate the effect of insulin or that it might enhance the effect of insulin on the peripheral receptor site."
+        relevance: 3
+    required_top_k: 5
+    hard_gate: true
+    provenance: "v8 independent retrieval holdout (Plan 008): approved label review 2026-08-22; blind to planner tables and dev ranks"
+    rationale: "Mechanism-of-action holdout: exact evidence must rank within the required top-k for both backends."
+    review_state: source_reviewed
+    reviewed_by: independent-label-reviewer
+    review_method: "independent pdftotext -layout extraction; locator re-verified verbatim (case/whitespace-normalized) against manifest revision da7b2b5b33620bd3"
+    reviewed_at: "2026-08-22"
+    evaluator_version: "012.1"

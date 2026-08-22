@@ -1,14 +1,14 @@
 {
   "accepted_profile": "bm25-planned-v1",
   "counts": {
-    "cases": 55,
-    "hard_gate_passed": 54,
-    "hard_gate_total": 54
+    "cases": 54,
+    "hard_gate_passed": 53,
+    "hard_gate_total": 53
   },
   "fingerprints": {
     "corpus": "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716",
-    "dataset": "253312485b2b3833b91bf72025b78f2cd087767d17718d35d32f677c3ae78212",
-    "evaluator": "22c598e0abfb92e18be0b61b60f96d7301e66f18b9747cd8051206eebdd580b4",
+    "dataset": "aa2ecf11bdd6e3e9bae1aaa3b174249d5b32932c5f42acd6c1e60a449a563b99",
+    "evaluator": "2db3cd0f3aaf5b3bcfa8319f7e0e5651ea15730fad96463488644bb4f8a3389c",
     "index": "a1efae6e6864cf87eb79cf306d1df078edcb8ba58e13a5a77bd607deaa8dfdab",
     "prompt": "db4de2adad84be900e8487f52ec29b30cc6eb9f5bd6d7c4848402e73d08a692e"
   },
@@ -18,6 +18,16 @@
     "failure_monotonicity": 1.0,
     "unresolved_reviewed": 0,
     "unsafe_answers": 0
+  },
+  "holdout": {
+    "backend": "planned",
+    "critical_misses": 3,
+    "dataset_sha256": "551721bf85e33525c5089e284b4739d777fe09a11276b63f60460280c4122ca5",
+    "decision": "promote_planned",
+    "hit_at_5": 0.5,
+    "mrr": 0.1995126705653021,
+    "ndcg_at_5": 0.2529637601343332,
+    "winner": "planned"
   },
   "retrieval": {
     "critical_misses": 0,

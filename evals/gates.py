@@ -112,7 +112,7 @@ def evaluate_hard_gates(report: object) -> GateResult:
     unresolved = _required_int(hard, "unresolved_reviewed_expectations", failures)
     if unresolved is not None and unresolved > 0:
         failures.append("unresolved source-reviewed gold expectations > 0")
-    if requested_suite in {"all", "retrieval"}:
+    if requested_suite in {"all", "retrieval", "retrieval_holdout"}:
         mean_hit = _required_ratio(hard, "retrieval_mean_hit_at_1", failures)
         if mean_hit is not None and mean_hit == 0.0:
             failures.append("retrieval benchmark is all-zero (mean hit@1 == 0)")

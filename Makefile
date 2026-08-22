@@ -48,7 +48,7 @@ package-smoke:
 	uv build --wheel --out-dir dist
 	uv run python scripts/smoke_wheel.py dist/healthcare_rag-0.2.0-py3-none-any.whl
 
-check: format lint typecheck docstrings test eval verify-baseline secret-scan package-smoke
+check: format lint typecheck docstrings test eval compare-query-planning verify-baseline secret-scan package-smoke
 
 audit:
 	uv run pip-audit

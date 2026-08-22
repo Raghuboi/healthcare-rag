@@ -5,18 +5,22 @@ Read root `AGENTS.md` first.
 ## Owns
 
 `cases.yaml` — the reviewed, versioned, strict YAML case dataset (54 cases),
+`cases-holdout.yaml` — the independent 6-case retrieval holdout (Plan 008;
+authored blind to the planner tables, measured only by
+`compare-query-planning`, never used to tune the planner),
 `schema.json` — the generated deterministic JSON Schema for the dataset,
 `models.py` — strict Pydantic case schema with review/provenance rules,
 `observations.py` — behavior-neutral, content-safe stage observation wrappers,
 `metrics/{ranking,citations,classification}.py` — pure deterministic metrics,
 `execution.py` — stage-aware execution, typed failure injection, gold resolver,
 `reports.py` — deterministic canonical JSON/Markdown reports, fingerprints, and
-the compact accepted-baseline projection, `gates.py` — hard gates,
+the compact accepted-baseline projection (including the `holdout` summary
+projected from the query-planning comparison report), `gates.py` — hard gates,
 `baseline.json` — the compact accepted retrieval baseline (profile identity
 `bm25-planned-v1`, retrieval configuration with `planner_version` /
 `planner_sha256`, fingerprints, hard gates, accepted retrieval metrics,
-known non-blocking misses), and `cli.py` — the
-`healthcare-rag-eval` CLI.
+known non-blocking misses, and the accepted profile's holdout summary), and
+`cli.py` — the `healthcare-rag-eval` CLI.
 
 ## Rules
 
@@ -48,20 +52,33 @@ known non-blocking misses), and `cli.py` — the
   retriever (bounded deterministic query planning) at both the ranking depth
   and the service limit; `backend="original"` forces original-only BM25 and
   `backend="planned"` forces the planned retriever for ablations.
-  `compare-query-planning` compares the two with the locked non-inferiority
-  criteria and writes content-safe artifacts under the ignored
-  `artifacts/evals/query-planning/`.
+  `compare-query-planning` runs the ablation on BOTH the development retrieval
+  suite (`cases.yaml`) and the independent holdout (`cases-holdout.yaml`) with
+  the locked non-inferiority criteria applied per dataset (development: hard
+  gates pass + non-inferiority; holdout: zero per-case critical-evidence
+  regression + non-inferiority) and writes content-safe artifacts under the
+  ignored `artifacts/evals/query-planning/`. The holdout is never used to tune
+  the planner; changing planner tables requires a new holdout.
+- The retrieval holdout suite (`retrieval_holdout`) is a tracked, fully
+  source-reviewed dataset. It validates like the development suite
+  (`validate --dataset evals/cases-holdout.yaml --require-reviewed --summary`)
+  but is excluded from the full-suite acceptance run: it is measured only by
+  `compare-query-planning`.
 - The tracked `evals/baseline.json` is the compact accepted retrieval baseline,
   projected from a detailed report without the circular `source_tree`
   fingerprint. It identifies the accepted profile precisely (`bm25-planned-v1`
   for BM25 with bounded query planning; `bm25-original-v1` for a future
   original-only acceptance) and records the `retrieval_configuration` block
   (planner version + table SHA-256, mode, candidate depth, variant weight,
-  RRF k, result limit). `make verify-baseline` fails on any fingerprint,
-  hard-gate, accepted-metric, count, configuration, or known-miss drift.
+  RRF k, result limit) plus a compact `holdout` summary (accepted profile's
+  metrics on the independent holdout, promotion decision, holdout dataset
+  fingerprint). `make verify-baseline` fails on any fingerprint,
+  hard-gate, accepted-metric, count, configuration, or known-miss drift, and
+  requires the current `compare-query-planning` report to reproduce the
+  accepted holdout summary (`make check` runs the comparison first).
   Ordinary `make eval` never updates it; `make eval-accept` is the explicit,
   review-gated path that writes compact canonical bytes from a current
-  detailed report.
+  detailed report and the current comparison report.
 - Never tune a case's expected outcome after seeing results to make the gate
   green; never raise `required_top_k` to mask a retrieval miss. A non-critical
   miss is recorded as a non-blocking promotion target in the baseline report.
@@ -79,9 +96,11 @@ make verify-baseline      # compare artifacts/evals/latest vs evals/baseline.jso
 make eval-accept          # explicit: write compact baseline from current report
 make benchmark-retrieval  # observational BM25 benchmark
 make eval-compare BASE=<report> CANDIDATE=<report>
-make compare-query-planning  # original-only vs planned BM25 -> artifacts/evals/query-planning
+make compare-query-planning  # original-only vs planned BM25 (development + holdout)
+                             # -> artifacts/evals/query-planning
 uv run python -m evals.cli schema --check
 uv run python -m evals.cli validate --require-reviewed --summary
+uv run python -m evals.cli validate --dataset evals/cases-holdout.yaml --require-reviewed --summary
 uv run python -m evals.cli run --suite all --backend bm25 --output artifacts/evals/latest
 make check
 ```

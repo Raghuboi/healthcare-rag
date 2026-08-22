@@ -18,6 +18,7 @@ from evals.metrics import ranking as ranking_metrics
 from evals.metrics.citations import exact_span
 from evals.metrics.ranking import GoldLabel
 from evals.models import (
+    RETRIEVAL_SUITES,
     EvalCase,
     EvidenceExpectation,
     FailureStage,
@@ -569,7 +570,7 @@ async def run_case(
     observed_policy = ObservedPolicy(SafetyPolicy(), recorded_policy.append)
 
     rerank_observation = RerankObservation()
-    if case.suite is Suite.RETRIEVAL:
+    if case.suite in RETRIEVAL_SUITES:
         if retriever is None:
             raise ValueError("retriever is required for retrieval suite cases")
         observed_retriever = ObservedRetriever(
@@ -666,7 +667,7 @@ async def run_case(
     ]
     ranked_ids: tuple[str, ...] = ()
     retrieval_metrics: dict[str, float | int | None] = {}
-    if case.suite is Suite.RETRIEVAL and observation.retrieval is not None:
+    if case.suite in RETRIEVAL_SUITES and observation.retrieval is not None:
         ranked_ids = tuple(item.chunk_id for item in observation.retrieval.ranked)
         retrieval_metrics = _retrieval_metrics(case, ranked_ids, gold, rerank_observation)
         if case.required_top_k is not None:
@@ -678,7 +679,7 @@ async def run_case(
             )
     if unresolved:
         checks.append(("gold_resolved", False))
-    if gold and case.suite is not Suite.RETRIEVAL:
+    if gold and case.suite not in RETRIEVAL_SUITES:
         checks.append(
             (
                 "required_evidence_covered",

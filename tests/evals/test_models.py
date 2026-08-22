@@ -218,6 +218,30 @@ def test_retrieval_suite_requires_evidence() -> None:
         EvalCase.model_validate(reviewed_retrieval_case(evidence=[], review_state="migrated"))
 
 
+def test_retrieval_holdout_suite_round_trips_and_requires_evidence() -> None:
+    case = EvalCase.model_validate(
+        reviewed_retrieval_case(id="holdout-lipitor-pregnancy-004", suite="retrieval_holdout")
+    )
+    assert case.suite is Suite.RETRIEVAL_HOLDOUT
+    assert case.suite.value == "retrieval_holdout"
+    with pytest.raises(ValidationError, match="evidence"):
+        EvalCase.model_validate(
+            reviewed_retrieval_case(
+                id="holdout-lipitor-pregnancy-004",
+                suite="retrieval_holdout",
+                evidence=[],
+                review_state="migrated",
+            )
+        )
+
+
+def test_required_top_k_valid_on_retrieval_holdout_only() -> None:
+    valid = EvalCase.model_validate(
+        reviewed_retrieval_case(id="holdout-dosing-008", suite="retrieval_holdout")
+    )
+    assert valid.required_top_k == 5
+
+
 def test_required_top_k_only_for_retrieval() -> None:
     with pytest.raises(ValidationError, match="required_top_k"):
         EvalCase.model_validate(minimal_policy_case(required_top_k=5))

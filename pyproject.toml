@@ -44,6 +44,7 @@ packages = ["src/healthcare_rag", "evals"]
 "docs/lipitor.pdf" = "healthcare_rag/corpus/docs/lipitor.pdf"
 "docs/metformin.pdf" = "healthcare_rag/corpus/docs/metformin.pdf"
 "evals/cases.yaml" = "healthcare_rag/corpus/evals/cases.yaml"
+"evals/cases-holdout.yaml" = "healthcare_rag/corpus/evals/cases-holdout.yaml"
 "evals/schema.json" = "healthcare_rag/corpus/evals/schema.json"
 
 [tool.ruff]

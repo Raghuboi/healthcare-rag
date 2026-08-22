@@ -181,7 +181,9 @@ def build_report(
     entries.sort(key=lambda entry: str(entry["id"]))
     cases = tuple(results)
     suites = sorted({result.suite for result in cases})
-    retrieval_cases = [result for result in cases if result.suite == "retrieval"]
+    retrieval_cases = [
+        result for result in cases if result.suite in ("retrieval", "retrieval_holdout")
+    ]
     retrieval_aggregates: dict[str, float | int | None] = {}
     if retrieval_cases:
         for metric in _RETRIEVAL_AGGREGATES:
@@ -447,6 +449,14 @@ BASELINE_SCHEMA_VERSION = 1
 # acceptance would project to ``bm25-original-v1`` instead.
 _ACCEPTED_PROFILE_NAMES = {"bm25": "bm25-planned-v1"}
 
+# Accepted profile -> comparison backend row in the query-planning comparison
+# report (``artifacts/evals/query-planning/report.json``), which measures both
+# the original-only and the planned retriever on every dataset.
+_HOLDOUT_BACKEND_BY_PROFILE = {
+    "bm25-planned-v1": "planned",
+    "bm25-original-v1": "original",
+}
+
 _BASELINE_FINGERPRINT_KEYS = ("dataset", "corpus", "index", "prompt", "evaluator")
 
 
@@ -483,6 +493,39 @@ def _baseline_str(value: object, label: str) -> str:
     return value
 
 
+def _project_holdout(comparison: object, accepted_backend: str) -> dict[str, object]:
+    """Project the compact holdout summary from the query-planning comparison.
+
+    The comparison report (``artifacts/evals/query-planning/report.json``)
+    measures original-only and planned retrieval on the independent holdout
+    dataset; the accepted profile's own backend row is projected here, so the
+    baseline's ``holdout`` section always reflects the accepted retriever.
+    """
+    payload = _typed(comparison, dict)
+    datasets = _typed(payload.get("datasets"), dict)
+    holdout = _typed(datasets.get("holdout"), dict)
+    rows = _typed(holdout.get("backends"), list)
+    row = next(
+        (item for item in rows if _typed(item, dict).get("backend") == accepted_backend),
+        None,
+    )
+    if row is None:
+        raise ValueError(f"holdout comparison missing backend {accepted_backend!r}")
+    metrics = _typed(_typed(row, dict).get("metrics"), dict)
+    return {
+        "dataset_sha256": _baseline_str(holdout.get("dataset_sha256"), "holdout.dataset_sha256"),
+        "decision": _baseline_str(payload.get("decision"), "holdout.decision"),
+        "winner": _baseline_str(payload.get("winner"), "holdout.winner"),
+        "backend": accepted_backend,
+        "hit_at_5": _baseline_ratio(metrics.get("hit_at_5"), "holdout.hit_at_5"),
+        "mrr": _baseline_ratio(metrics.get("reciprocal_rank"), "holdout.mrr"),
+        "ndcg_at_5": _baseline_ratio(metrics.get("ndcg_at_5"), "holdout.ndcg_at_5"),
+        "critical_misses": _baseline_count(
+            metrics.get("missing_critical_evidence"), "holdout.critical_misses"
+        ),
+    }
+
+
 def _baseline_int(value: object, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"baseline projection: {label} must be an integer")
@@ -495,13 +538,26 @@ def _baseline_ratio(value: object, label: str) -> float:
     return float(value)
 
 
-def project_baseline(report: object) -> dict[str, object]:
+def _baseline_count(value: object, label: str) -> int:
+    """Integral count projected from a possibly float-typed metric value."""
+    ratio = _baseline_ratio(value, label)
+    if not ratio.is_integer():
+        raise ValueError(f"baseline projection: {label} must be an integer")
+    return int(ratio)
+
+
+def project_baseline(report: object, holdout_summary: object | None = None) -> dict[str, object]:
     """Project a detailed canonical report into the compact accepted baseline.
 
     The projection is a pure gating-relevant subset: fingerprints (without the
     circular ``source_tree`` entry), hard gates, accepted retrieval metrics,
     and the known non-blocking retrieval misses. No raw queries, evidence
     text, absolute paths, timestamps, commit, or runtime metadata is copied.
+
+    When ``holdout_summary`` (the query-planning comparison report) is
+    supplied, the baseline also carries a compact ``holdout`` section: the
+    accepted profile's backend metrics on the independent retrieval holdout
+    dataset plus the promotion decision and holdout dataset fingerprint.
     """
     try:
         report_map = _typed(report, dict)
@@ -520,7 +576,7 @@ def project_baseline(report: object) -> dict[str, object]:
         and _typed(entry, dict).get("hard_gate") is False
         and _typed(entry, dict).get("passed") is not True
     )
-    return {
+    baseline = {
         "schema_version": BASELINE_SCHEMA_VERSION,
         "accepted_profile": _accepted_profile(configuration.get("backend")),
         "retrieval_configuration": _retrieval_configuration(),
@@ -565,6 +621,11 @@ def project_baseline(report: object) -> dict[str, object]:
             ),
         },
     }
+    if holdout_summary is not None:
+        profile = _baseline_str(baseline["accepted_profile"], "accepted_profile")
+        accepted_backend = _HOLDOUT_BACKEND_BY_PROFILE.get(profile, "planned")
+        baseline["holdout"] = _project_holdout(holdout_summary, accepted_backend)
+    return baseline
 
 
 def baseline_json_bytes(baseline: dict[str, object]) -> bytes:
@@ -580,24 +641,37 @@ def write_baseline(baseline: dict[str, object], path: Path) -> None:
     temporary.replace(path)
 
 
-def compare_baseline(report: object, baseline: object) -> dict[str, object]:
+def compare_baseline(
+    report: object, baseline: object, holdout_summary: object | None = None
+) -> dict[str, object]:
     """Compare a current detailed report against the accepted compact baseline.
 
     Returns ``{"matched": bool, "failures": list[str]}``. Any drift in the
     projected fingerprints, hard gates, accepted retrieval metrics, or known
-    non-blocking misses fails the comparison. ``eval-accept`` is the only path
-    that moves the accepted baseline forward.
+    non-blocking misses fails the comparison. When the accepted baseline
+    carries a ``holdout`` section, the current query-planning comparison
+    (``holdout_summary``) must be supplied and must reproduce the accepted
+    holdout summary; ``eval-accept`` is the only path that moves the accepted
+    baseline forward.
     """
     try:
-        projected = project_baseline(report)
+        projected = project_baseline(report, holdout_summary=holdout_summary)
     except (KeyError, TypeError, ValueError) as error:
         return {"matched": False, "failures": [f"report projection failed: {error}"]}
     try:
         accepted = _typed(baseline, dict)
     except ValueError as error:
         return {"matched": False, "failures": [str(error)]}
+    if "holdout" in accepted and holdout_summary is None:
+        return {
+            "matched": False,
+            "failures": [
+                "accepted baseline has a holdout summary but none was supplied; "
+                "run 'make compare-query-planning' first"
+            ],
+        }
     failures: list[str] = []
-    for key in (
+    sections: list[str] = [
         "schema_version",
         "accepted_profile",
         "retrieval_configuration",
@@ -605,7 +679,10 @@ def compare_baseline(report: object, baseline: object) -> dict[str, object]:
         "hard_gates",
         "retrieval",
         "counts",
-    ):
+    ]
+    if "holdout" in accepted:
+        sections.append("holdout")
+    for key in sections:
         if key not in accepted:
             failures.append(f"accepted baseline is missing {key!r}")
     if failures:
@@ -614,7 +691,10 @@ def compare_baseline(report: object, baseline: object) -> dict[str, object]:
         failures.append("schema_version drift")
     if projected["accepted_profile"] != accepted["accepted_profile"]:
         failures.append("accepted_profile drift")
-    for section in ("fingerprints", "hard_gates", "retrieval", "counts"):
+    dict_sections = ["fingerprints", "hard_gates", "retrieval", "counts"]
+    if "holdout" in accepted:
+        dict_sections.append("holdout")
+    for section in dict_sections:
         current_section = projected[section]
         accepted_section = accepted[section]
         if not isinstance(current_section, dict) or not isinstance(accepted_section, dict):

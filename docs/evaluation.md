@@ -46,8 +46,10 @@ pass while citing unrelated evidence.
 ## Accepted retrieval profile
 
 The tracked `evals/baseline.json` records the accepted profile: dataset /
-corpus / index / prompt / evaluator fingerprints, the hard gates above, and
-the retrieval metrics below. It contains no raw queries, evidence text, paths,
+corpus / index / prompt / evaluator fingerprints, the hard gates above, the
+retrieval metrics below, and a compact `holdout` section with the accepted
+profile's metrics on the independent 6-case retrieval holdout plus the
+promotion decision. It contains no raw queries, evidence text, paths,
 timestamps, commit, or runtime metadata, and it deliberately excludes the
 circular source-tree fingerprint.
 
@@ -82,7 +84,67 @@ review-gated `make eval-accept`.
 | critical misses | 0 |
 | known non-blocking misses | none |
 
-All 16 retrieval cases place required evidence within the top 5.
+All 16 development retrieval cases place required evidence within the top 5.
+The independent retrieval holdout (6 cases, see below) is reported separately
+and deliberately samples harder paraphrase and mechanism queries outside the
+development suite's coverage.
+
+### Independent retrieval holdout
+
+A 6-case independent holdout (`evals/cases-holdout.yaml`) was authored blind
+to the query-planning tables and the development ranks and independently
+reviewed (locators re-verified against the canonical corpus). It is measured
+ONLY by `make compare-query-planning` (original-only vs planned BM25 on both
+datasets) and is never used to tune the planner.
+
+**Development suite (16 cases):**
+
+| backend | hard gates | non-inferior | hit@5 | MRR | nDCG@5 | critical misses | regressions |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| original | pass | — | 0.9375 | 0.6865 | 0.7397 | 1 | — |
+| planned | pass | true | 1.0000 | 0.7646 | 0.8229 | 0 | none |
+
+**Holdout suite (6 cases):**
+
+| backend | hard gates | non-inferior | hit@5 | MRR | nDCG@5 | critical misses | regressions |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| original | fail (3/6) | — | 0.5000 | 0.1977 | 0.2530 | 3 | — |
+| planned | fail (3/6) | true | 0.5000 | 0.1995 | 0.2530 | 3 | none |
+
+Per-case first-gold ranks (original → planned): missed-dose 002 miss → miss;
+pregnancy 004 rank 2 → 2; metformin contraindication 006 rank 10 → 9;
+metformin dosing 008 rank 5 → 5; lipitor mechanism 009 rank 19 → 19;
+metformin mechanism 010 rank 3 → 3. No holdout case loses critical evidence
+(per-case top-5 presence is identical between backends) and no development
+case regresses.
+
+**Locked gate (Plan 008 step 5):** (a) zero healthcare/grounding regression —
+development hard gates pass and the planned backend is non-inferior on the
+development suite; (b) zero holdout critical regression — the per-case
+critical-evidence top-5 roster is unchanged; (c) planned is non-inferior on
+holdout hit@5/MRR/nDCG vs original-only (0.5 ≥ 0.5, MRR 0.1995 ≥ 0.1977,
+nDCG@5 equal); (d) no product-routing change — routing always runs on the
+untouched original query before planning (contract-tested). **Decision:
+PROMOTE** — the accepted profile stays `bm25-planned-v1`, and the baseline's
+`holdout` section records the accepted profile's holdout summary.
+
+The holdout is small (6 cases) and the planner is curated lexical expansion:
+it passed the independent holdout by non-inferiority, not by improvement. The
+holdout also exposes the boundary of the lexical system — three independent
+paraphrase/mechanism queries (missed-dose paraphrase, mechanism-of-action,
+type-1 contraindication) place their evidence outside the top 5 for BOTH
+backends. That is recorded as a limitation, not tuned away: changing the
+planner tables would require a new holdout.
+
+`make verify-baseline` compares every freshly generated detailed report
+against the accepted baseline and exits nonzero on any fingerprint, hard-gate,
+metric, count, or known-miss drift; when the accepted baseline carries a
+`holdout` section it also requires the current query-planning comparison
+report to reproduce the accepted holdout summary. `make check` runs
+`compare-query-planning` before `verify-baseline`, so the holdout is a locked,
+re-measured part of the quality gate. Ordinary runs never update the baseline;
+`make eval-accept` is the explicit command that writes compact canonical
+baseline bytes from a current detailed report after human review.
 
 ### Bounded deterministic query planning
 
@@ -114,13 +176,8 @@ resolved: the required evidence moves from outside the top 5 to rank 1-3 for
 that query. Missing critical evidence drops from 1 case to 0, hit@5 rises from
 0.9375 to 1.0, MRR from 0.6865 to 0.7646, and nDCG@5 from 0.7397 to 0.8229,
 with no regression in any other case. The comparison is reproducible with
-`make compare-query-planning`.
-
-`make verify-baseline` compares every freshly generated detailed report
-against the accepted baseline and exits nonzero on any fingerprint, hard-gate,
-metric, count, or known-miss drift. Ordinary runs never update the baseline;
-`make eval-accept` is the explicit command that writes compact canonical
-baseline bytes from a current detailed report after human review.
+`make compare-query-planning`, which now reports the development suite and
+the independent holdout separately in `artifacts/evals/query-planning/`.
 
 ## Rejected candidates
 
@@ -157,19 +214,24 @@ From a fresh clone:
 
 ```bash
 uv sync --locked
-make check              # format, lint, type checks, tests, eval, baseline verify, secrets, wheel smoke
+make check              # format, lint, type checks, tests, eval, query-planning comparison,
+                        # baseline verify, secrets, wheel smoke
 make eval               # full offline run -> ignored artifacts/evals/latest
 make verify-baseline    # compare the run against evals/baseline.json
-make compare-query-planning  # original-only vs planned ablation -> artifacts/evals/query-planning
+make compare-query-planning  # original-only vs planned ablation (development + holdout)
+                            # -> artifacts/evals/query-planning
 uv run python -m evals.cli schema --check
 uv run python -m evals.cli validate --require-reviewed --summary
+uv run python -m evals.cli validate --dataset evals/cases-holdout.yaml \
+    --require-reviewed --summary
 ```
 
 Baseline acceptance is explicit and review-gated:
 
 ```bash
 make eval               # regenerate the detailed report after a deliberate change
-make eval-accept        # write the compact accepted baseline from that report
+make compare-query-planning  # regenerate the comparison report (holdout summary source)
+make eval-accept        # write the compact accepted baseline (incl. holdout summary) from those
 ```
 
 ## Limitations
@@ -184,3 +246,9 @@ make eval-accept        # write the compact accepted baseline from that report
   retriever; query planning adds bounded lexical variants (morphological
   families and monograph section intents) and does not add semantic
   understanding.
+- The independent holdout is small (6 cases) and the planner passed it by
+  non-inferiority, not improvement: three independent paraphrase/mechanism
+  queries (missed-dose paraphrase, mechanism-of-action, type-1
+  contraindication) place their evidence outside the top 5 for BOTH the
+  original and the planned backend. The planner is curated lexical expansion
+  that passed a small independent holdout — it is not universally better.

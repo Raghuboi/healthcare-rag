@@ -46,6 +46,17 @@ def default_eval_dataset() -> Path:
     raise FileNotFoundError("reviewed eval dataset not found")
 
 
+def default_holdout_dataset() -> Path:
+    """Resolve the reviewed independent retrieval holdout dataset."""
+    packaged = resources.files("healthcare_rag").joinpath("corpus", "evals", "cases-holdout.yaml")
+    if packaged.is_file():
+        return Path(str(packaged))
+    checkout = Path(__file__).resolve().parents[2] / "evals" / "cases-holdout.yaml"
+    if checkout.is_file():
+        return checkout
+    raise FileNotFoundError("reviewed retrieval holdout dataset not found")
+
+
 class Settings(BaseSettings):
     """Deferred, environment-backed runtime settings with validated resource paths."""
 

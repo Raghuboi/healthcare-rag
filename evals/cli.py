@@ -15,10 +15,16 @@ Commands:
   the tracked compact ``evals/baseline.json``; exit nonzero on any
   fingerprint/hard-gate/accepted-metric/known-miss drift.
 - ``eval-accept`` — explicitly write compact canonical baseline bytes from a
-  current detailed report after human review; the only path that moves the
-  accepted baseline forward.
+  current detailed report after human review; requires the current
+  query-planning comparison report so the baseline records the independent
+  retrieval-holdout summary (see ``compare-query-planning``).
 - ``compare BASE CANDIDATE`` — baseline comparison with critical-gate
   regression detection.
+- ``compare-query-planning`` — original-only vs planned BM25 ablation over
+  BOTH the development retrieval suite (``evals/cases.yaml``) and the
+  independent retrieval holdout (``evals/cases-holdout.yaml``), with the
+  locked non-inferiority criteria applied per dataset and per-case
+  first-gold ranks.
 
 No live/model/network path exists by default; the default backend is the
 local BM25/extractive pipeline.
@@ -43,7 +49,13 @@ from evals.execution import (
     run_suite,
 )
 from evals.gates import evaluate_hard_gates
-from evals.models import EvalCase, ReviewState, Suite, load_cases_bytes, schema_bytes
+from evals.models import (
+    RETRIEVAL_SUITES,
+    EvalCase,
+    ReviewState,
+    load_cases_bytes,
+    schema_bytes,
+)
 from evals.query_planning_compare import (
     run_query_planning_comparison,
     write_query_planning_comparison,
@@ -58,7 +70,11 @@ from evals.reports import (
     write_report,
     write_run_metadata,
 )
-from healthcare_rag.settings import Settings, default_eval_dataset
+from healthcare_rag.settings import (
+    Settings,
+    default_eval_dataset,
+    default_holdout_dataset,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -127,7 +143,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         unreviewed = [
             case.id
             for case in cases
-            if case.suite is Suite.RETRIEVAL
+            if case.suite in RETRIEVAL_SUITES
             and case.hard_gate
             and case.review_state is not ReviewState.SOURCE_REVIEWED
         ]
@@ -258,7 +274,11 @@ def _cmd_verify_baseline(args: argparse.Namespace) -> int:
         raise ValueError("verify-baseline requires an existing detailed report and baseline")
     report = _load_json(report_path, "detailed report")
     baseline = _load_json(baseline_path, "accepted baseline")
-    comparison = compare_baseline(report, baseline)
+    holdout_summary: dict[str, object] | None = None
+    holdout_path = Path(args.holdout_summary)
+    if holdout_path.is_file():
+        holdout_summary = _load_json(holdout_path, "query-planning comparison")
+    comparison = compare_baseline(report, baseline, holdout_summary=holdout_summary)
     print(json.dumps(comparison, indent=2, sort_keys=True))
     if comparison["matched"]:
         print("baseline verification: OK")
@@ -297,7 +317,16 @@ def _cmd_eval_accept(args: argparse.Namespace) -> int:
         for failure in gate_result.failures:
             print(f"  - {failure}", file=sys.stderr)
         return 1
-    baseline = project_baseline(report)
+    holdout_path = Path(args.holdout_summary)
+    if not holdout_path.is_file():
+        print(
+            "baseline acceptance refused: query-planning comparison report not found at "
+            f"{holdout_path}; run 'make compare-query-planning' first",
+            file=sys.stderr,
+        )
+        return 2
+    holdout_summary = _load_json(holdout_path, "query-planning comparison")
+    baseline = project_baseline(report, holdout_summary=holdout_summary)
     write_baseline(baseline, baseline_path)
     print(f"accepted baseline written to {baseline_path}")
     return 0
@@ -308,6 +337,7 @@ def _cmd_compare_query_planning(args: argparse.Namespace) -> int:
         run_query_planning_comparison(
             output=Path(args.output),
             dataset_path=Path(args.dataset),
+            holdout_dataset_path=Path(args.holdout_dataset),
         )
     )
     write_query_planning_comparison(comparison, runtime, Path(args.output))
@@ -352,6 +382,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--report", type=Path, default=Path("artifacts/evals/latest/report.json")
     )
     verify_baseline.add_argument("--baseline", type=Path, default=Path("evals/baseline.json"))
+    verify_baseline.add_argument(
+        "--holdout-summary",
+        type=Path,
+        default=Path("artifacts/evals/query-planning/report.json"),
+        help="query-planning comparison report used to verify the accepted holdout summary",
+    )
 
     eval_accept = subparsers.add_parser(
         "eval-accept", help="write the compact accepted baseline from a detailed report"
@@ -360,6 +396,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--report", type=Path, default=Path("artifacts/evals/latest/report.json")
     )
     eval_accept.add_argument("--baseline", type=Path, default=Path("evals/baseline.json"))
+    eval_accept.add_argument(
+        "--holdout-summary",
+        type=Path,
+        default=Path("artifacts/evals/query-planning/report.json"),
+        help="query-planning comparison report projected into the baseline holdout summary",
+    )
     compare_query_planning = subparsers.add_parser(
         "compare-query-planning", help="compare original-only vs planned BM25 retrieval"
     )
@@ -367,6 +409,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", type=Path, default=Path("artifacts/evals/query-planning")
     )
     compare_query_planning.add_argument("--dataset", type=Path, default=default_eval_dataset())
+    compare_query_planning.add_argument(
+        "--holdout-dataset", type=Path, default=default_holdout_dataset()
+    )
     return parser
 
 

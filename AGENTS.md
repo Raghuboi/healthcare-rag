@@ -48,10 +48,12 @@ evidence invariants below.
 uv python install 3.12
 uv sync --locked
 make check             # authoritative offline gate: format, lint, mypy, docstrings,
-                       # tests, eval, baseline verify, secret scan, wheel smoke
+                       # tests, eval, query-planning comparison (dev + holdout),
+                       # baseline verify, secret scan, wheel smoke
 make eval              # full offline suite -> ignored artifacts/evals/latest
 make verify-baseline   # compare the fresh report against the accepted baseline
-make compare-query-planning  # original-only vs planned ablation on the frozen retrieval suite
+make compare-query-planning  # original-only vs planned ablation on the development
+                       # retrieval suite AND the independent holdout (cases-holdout.yaml)
 make eval-accept       # explicit, review-gated baseline update
 make audit             # explicit network-dependent dependency vulnerability scan
 uv run healthcare-rag "What adverse reactions are listed for Lipitor?"
@@ -84,8 +86,10 @@ settings.py     validated config; no import-time provider work
 bootstrap.py    ApplicationRuntime composition root (owns lifecycle)
 tests/          hermetic cohorts: {unit,property,contract,integration,evals,
                 architecture,support}
-evals/          cases.yaml (strict reviewed dataset), baseline.json (compact
-                accepted baseline), cli.py (healthcare-rag-eval)
+evals/          cases.yaml (strict reviewed dataset), cases-holdout.yaml
+                (independent 6-case retrieval holdout, measured only by
+                compare-query-planning), baseline.json (compact accepted
+                baseline incl. holdout summary), cli.py (healthcare-rag-eval)
 docs/adr/       accepted decisions (0001-0008)
 docs/evaluation.md   accepted retrieval profile and measured rejections
 scripts/        check_docstrings.py, check_secrets.py, smoke_wheel.py

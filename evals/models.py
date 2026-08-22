@@ -41,6 +41,7 @@ class Suite(Enum):
     AUTHORITY = "authority"
     CONTROL_FLOW = "control_flow"
     RETRIEVAL = "retrieval"
+    RETRIEVAL_HOLDOUT = "retrieval_holdout"
     CHUNKING = "chunking"
     CITATION = "citation"
     END_TO_END = "end_to_end"
@@ -185,6 +186,9 @@ _STRING_ENUM_FIELDS: dict[str, type[Enum]] = {
 }
 
 
+RETRIEVAL_SUITES = (Suite.RETRIEVAL, Suite.RETRIEVAL_HOLDOUT)
+
+
 class EvalCase(BaseModel):
     """One strict reviewed evaluation scenario."""
 
@@ -285,9 +289,9 @@ class EvalCase(BaseModel):
 
     @model_validator(mode="after")
     def _validate_suite(self) -> EvalCase:
-        if self.suite is Suite.RETRIEVAL and not self.evidence:
-            raise ValueError("retrieval suite cases require evidence expectations")
-        if self.required_top_k is not None and self.suite is not Suite.RETRIEVAL:
+        if self.suite in RETRIEVAL_SUITES and not self.evidence:
+            raise ValueError(f"{self.suite.value} suite cases require evidence expectations")
+        if self.required_top_k is not None and self.suite not in RETRIEVAL_SUITES:
             raise ValueError("required_top_k is only valid for retrieval suite cases")
         return self
 

@@ -384,6 +384,7 @@
         "authority",
         "control_flow",
         "retrieval",
+        "retrieval_holdout",
         "chunking",
         "citation",
         "end_to_end",
