@@ -1,6 +1,9 @@
-"""Executable precedence contract: collision matrix, near-miss allowlist, no-call isolation."""
+"""Executable precedence contract: collision matrix, near-miss allowlist, no-call isolation.
 
-import ast
+The safety dependency isolation rule (``safety`` imports only domain and
+sibling safety modules) is the ``safety-isolation`` Import Linter contract in
+``.importlinter``.
+"""
 
 import pytest
 
@@ -13,31 +16,6 @@ from healthcare_rag.safety.messages import (
     URGENT_MESSAGE,
 )
 from healthcare_rag.safety.policy import SafetyPolicy
-from tests.support.paths import REPO_ROOT
-
-_SAFETY_DIR = REPO_ROOT / "src" / "healthcare_rag" / "safety"
-_ALLOWED_PREFIXES = ("healthcare_rag.domain", "healthcare_rag.safety")
-
-
-def _imported_modules(tree: ast.Module) -> list[str]:
-    modules: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            modules.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            modules.append(node.module)
-    return modules
-
-
-def test_safety_modules_import_no_application_adapters_or_evals() -> None:
-    """The policy path is deterministic: no dependency call is reachable from safety."""
-    violations: list[str] = []
-    for path in sorted(_SAFETY_DIR.glob("*.py")):
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for module in _imported_modules(tree):
-            if module.startswith("healthcare_rag") and not module.startswith(_ALLOWED_PREFIXES):
-                violations.append(f"{path.name}: imports {module}")
-    assert not violations, "\n".join(violations)
 
 
 @pytest.mark.parametrize(

@@ -87,8 +87,7 @@ forbidden_modules =
 # retrieval, and their own SDK. `openai` is intentionally NOT forbidden here:
 # the named-adapter confinement (openai only in
 # adapters/generation/openai.py, TYPE_CHECKING included) is enforced by the
-# AST test tests/architecture/test_no_provider_imports.py because
-# Import Linter cannot express a single-exception external-module rule.
+# provider-sdk-confinement contract below via ignore_imports.
 [importlinter:contract:adapters-direction]
 name = Adapters never import composition root, CLI, settings, or core validation
 type = forbidden
@@ -113,3 +112,114 @@ source_modules =
 forbidden_modules =
     tests
     evals
+
+# ---------------------------------------------------------------------------
+# Single-authority architecture contracts (import-linter 2.13+). Rules that
+# are NOT dependency-direction contracts stay as AST tests: import-time I/O
+# (tests/architecture/test_no_import_time_io.py) and process-boundary
+# logging setup (tests/architecture/test_trust_boundaries.py).
+# ---------------------------------------------------------------------------
+
+# Provider/model SDK confinement: the only provider SDK the runtime links
+# against is OpenAI, and it belongs in adapters/generation/openai.py only.
+# Import Linter's static analysis includes TYPE_CHECKING-guarded imports, and
+# the single-exception external-module rule is expressed with ignore_imports.
+# The reranking/dense-retrieval/docling adapters were removed with their
+# rejected experiments, so Docling/Transformers/PyTorch/NumPy/
+# sentence-transformers/huggingface-hub are banned repo-wide.
+[importlinter:contract:provider-sdk-confinement]
+name = Provider SDKs only in named adapters
+type = forbidden
+source_modules =
+    healthcare_rag
+forbidden_modules =
+    openai
+    docling
+    docling_core
+    huggingface_hub
+    numpy
+    sentence_transformers
+    transformers
+    torch
+    torchvision
+ignore_imports =
+    healthcare_rag.adapters.generation.openai -> openai
+
+# Safety is a deterministic dependency-free classification path: rules,
+# routing, normalization, messages, and decisions import only domain and
+# sibling safety modules, so no dependency call is reachable from policy.
+[importlinter:contract:safety-isolation]
+name = Safety imports only domain and safety
+type = forbidden
+source_modules =
+    healthcare_rag.safety
+forbidden_modules =
+    healthcare_rag.generation
+    healthcare_rag.validation
+    healthcare_rag.retrieval
+    healthcare_rag.ingestion
+    healthcare_rag.application
+    healthcare_rag.adapters
+    healthcare_rag.bootstrap
+    healthcare_rag.cli
+    healthcare_rag.settings
+    evals
+    tests
+    openai
+    pydantic_settings
+
+# The rendering module formats trusted supported content only: it never
+# imports generation types, so untrusted generated output cannot leak into
+# rendered messages.
+[importlinter:contract:renderer-isolation]
+name = Renderer never imports generation
+type = forbidden
+source_modules =
+    healthcare_rag.validation.rendering
+forbidden_modules =
+    healthcare_rag.generation
+
+# Generation contracts import only domain types and pydantic: the answer
+# contract is the validation input boundary and carries no runtime
+# dependencies beyond the domain.
+[importlinter:contract:generation-contracts-scope]
+name = Generation contracts import only domain and pydantic
+type = forbidden
+source_modules =
+    healthcare_rag.generation.contracts
+forbidden_modules =
+    healthcare_rag.generation
+    healthcare_rag.validation
+    healthcare_rag.retrieval
+    healthcare_rag.ingestion
+    healthcare_rag.safety
+    healthcare_rag.application
+    healthcare_rag.adapters
+    healthcare_rag.bootstrap
+    healthcare_rag.cli
+    healthcare_rag.settings
+    evals
+    tests
+    openai
+    pydantic_settings
+    docling
+    docling_core
+    huggingface_hub
+    numpy
+    sentence_transformers
+    transformers
+    torch
+    torchvision
+
+# The eval package is a standalone deterministic harness: it never imports
+# the test tree or provider SDKs.
+[importlinter:contract:evals-no-tests-or-sdks]
+name = Evals never import tests or provider SDKs
+type = forbidden
+source_modules =
+    evals
+forbidden_modules =
+    tests
+    openai
+    pydantic_evals
+    logfire

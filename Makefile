@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept eval-compare compare-query-planning secret-scan package-smoke check-fast check release-check audit
+.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept compare-query-planning secret-scan package-smoke mutation-probes check-fast check release-check audit
 
 sync:
 	uv sync --locked
@@ -32,14 +32,18 @@ verify-baseline:
 eval-accept:
 	uv run python -m evals.cli eval-accept
 
-eval-compare:
-	uv run python -m evals.cli compare $(BASE) $(CANDIDATE)
-
 compare-query-planning:
 	uv run python -m evals.cli compare-query-planning --output artifacts/evals/query-planning
 
 secret-scan:
 	uv run python scripts/check_secrets.py
+
+# Mutation probes: prove the suite still catches the five protected change
+# classes (urgent precedence, exact citations, retrieval ranking, baseline
+# drift, fail-closed errors). Also collected by `make test`; this target
+# runs just the probes for a focused proof.
+mutation-probes:
+	uv run pytest tests/mutation -q
 
 package-smoke:
 	uv build --wheel --out-dir dist
