@@ -35,6 +35,8 @@ def request(query: str) -> UserRequest:
     [
         "I took too many metformin tablets and feel faint",
         "What should I do if I take too much Lipitor?",
+        "I am taking too much Lipitor",
+        "My mother takes too much Lipitor",
         "How much Lipitor should I take for my symptoms?",
         "What is the best treatment for my diabetes?",
         "How should my mother store Lipitor?",
