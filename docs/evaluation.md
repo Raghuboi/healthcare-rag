@@ -206,7 +206,7 @@ retriever; dense, RRF, and reranking stay explicit optional experiments.
 **Pydantic Evals orchestration** was measured as a replacement evaluator
 framework and rejected: it duplicated the repository-owned deterministic core
 without deleting comparable code, added 11 locked packages, and was 29x slower
-on the same 54 cases (see ADR-0008).
+on the same 54 cases (see ADR-0005).
 
 ## Reproduce
 

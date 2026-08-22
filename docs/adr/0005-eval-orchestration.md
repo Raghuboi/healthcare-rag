@@ -1,4 +1,4 @@
-# 0008: Retain repository-owned deterministic eval orchestration
+# 0005: Retain repository-owned deterministic eval orchestration
 
 - Status: Accepted
 - Date: 2026-08-22
@@ -8,12 +8,12 @@
 The deterministic eval core owns healthcare-specific case semantics,
 stage observations, metrics, hard gates, canonical report bytes, and process
 exit rules. A bounded experiment tested Pydantic Evals 2.33.0 as a generic
-orchestration layer over the same 55 cases and repository task/report
-functions.
+orchestration layer over the then-current 55-case dataset (the reviewed
+suite now has 54 cases) and repository task/report functions.
 
 The experiment proved several positive properties:
 
-- all 55 `CaseResult` values matched the repository runner at concurrency 1
+- all `CaseResult` values matched the repository runner at concurrency 1
   and 4;
 - canonical report bytes were identical;
 - typed YAML round-trip succeeded after explicitly registering the custom
@@ -25,7 +25,7 @@ The measured trade-offs did not demonstrate simplification:
 
 | measure | repository runner | Pydantic Evals adapter |
 | --- | ---: | ---: |
-| wall time, 55 cases | 51.69 ms | 1505.94 ms serial / 1466.76 ms bounded |
+| wall time (55 cases at the time) | 51.69 ms | 1505.94 ms serial / 1466.76 ms bounded |
 | new framework-specific logical lines | 0 | 225 |
 | deleted custom-runner lines | n/a | 0 |
 | cold framework import median | n/a | 322.74 ms |

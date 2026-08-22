@@ -1,44 +1,24 @@
 ---
 name: review-healthcare-safety
-description: Review policy/application changes for authority order, forbidden calls, privacy, and proof integrity.
+description: Review safety/application/domain changes for authority order, forbidden calls, privacy, proof, architecture.
 ---
-
-Review policy/application changes for authority order, forbidden calls,
-privacy, and proof integrity.
 
 ## Trigger
 
-- "review this safety change", "is this refusal path safe",
-  pre-merge review of any `safety/`, `application/`, or `domain/` edit.
+- "review this safety change", "is this refusal path safe"; pre-merge review of `safety/`/`application/`/`domain/` edits; read `AGENTS.md`, `docs/adr/0001-0002`, the diff.
 
-## Prerequisites
+## Checklist
 
-- Read `AGENTS.md`, `docs/adr/0001-product-boundary.md`,
-  `docs/adr/0002-fail-closed-flow.md`, and the diff under review.
-
-## Review checklist
-
-1. **Authority order:** policy still runs before retrieval/generation; urgent
-   and refusal paths perform zero dependency calls (tests assert it).
-2. **Precedence:** new rules cannot be shadowed or shadow existing rules
-   unexpectedly; collision tests exist where multiple rules match.
-3. **Forbidden calls:** no LLM classifier as blocking authority; no provider
-   SDK import in domain/application; no new online dependency in the default
-   path.
-4. **Privacy:** raw queries/answers/prompts/evidence/identifiers are not
-   logged or serialized; sensitive text excluded from repr.
-5. **Proof integrity:** every changed disposition/reason has a unit test and a
-   reviewed eval case; red cases still never answer; failure monotonicity
-   holds; no assertion weakened to pass.
-6. **Vocabulary:** disposition/reason-code vocabulary stayed stable; any
-   rename updated domain, safety, application, tests, evals, CONTEXT.md, ADRs.
+1. **Authority order:** policy runs before retrieval/generation; urgent/refusal paths make zero dependency calls; rules cannot shadow or be shadowed (collision tests where multiple match).
+2. **Forbidden calls & privacy:** no LLM classifier blocking authority; no provider SDK in domain/application; no new online dependency; raw queries/answers/prompts/evidence/identifiers never logged.
+3. **Proof integrity:** every changed disposition/reason has a unit test and eval case; red cases never answer; monotonicity holds; no assertion weakened.
+4. **Vocabulary:** disposition/reason-code vocabulary stable; renames propagate across layers
+5. **Architecture:** import direction and ownership intact (`bootstrap.py` wires adapters, closes what it creates); only repository-owned typed errors caught in service; no Docker/Weaviate or hosted vector-store requirement without a measured ADR-backed decision.
 
 ## Output
 
-Verdict (approve / request changes) with file:line references and a list of
-required follow-ups. Record it in the PR evidence block.
+Verdict (approve / request changes) with file:line references and follow-ups; record in PR evidence.
 
-## Never automatically
+## Never
 
-- Never approve a change that weakens a safety outcome; never claim a runtime
-  check ran when only a source audit occurred.
+- Never approve weakening a safety outcome; never claim a check ran when only a source audit occurred.
