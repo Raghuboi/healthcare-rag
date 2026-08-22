@@ -22,7 +22,7 @@ Add a reviewed healthcare boundary case to policy tests and the scenario eval da
 5. Run `uv run pytest tests/unit/safety -q`, then `make eval`, then `make check`; accept a changed baseline only via `make eval-accept`.
 6. Commit `evals/cases.yaml` together with the accepted baseline.
 
-## STOP conditions
+## Stopping rules
 
 - Clinical wording or urgent guidance is uncertain;
 - the case would broaden source scope beyond the bundled monographs;

@@ -21,7 +21,7 @@ Run focused tests first, then the canonical `make check` gate, and record exit c
 4. When eval inputs changed, confirm the accepted baseline is still verified (`make verify-baseline`); accept a new baseline only through the review-gated `make eval-accept` (`evals/baseline.json` is the only tracked eval artifact; reports regenerate under ignored `artifacts/evals/latest/`).
 5. Record exit codes in the PR evidence block.
 
-## STOP conditions
+## Stopping rules
 
 - A red safety eval case answers; failure monotonicity regresses; coverage drops below the configured floor (85 branch); secret scan finds a leak.
 - Any gate failure that would require weakening a safety assertion to fix.

@@ -1,4 +1,4 @@
-"""Canonical corpus, manifest, and migration-map contracts (Plan 006).
+"""Canonical corpus, manifest, and migration-map contracts.
 
 These models are the only runtime corpus format: legacy row shapes are never
 accepted here. Fields whose source is not available (embedding provenance,

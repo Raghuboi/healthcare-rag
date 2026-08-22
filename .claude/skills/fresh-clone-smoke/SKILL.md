@@ -26,7 +26,7 @@ Verify the repository from a cold clone and installed wheel without secrets.
 
 `artifacts/fresh-clone/report.json`: `sha`, `commands`, `wheel_sha256`, `report_sha256`, `passed`.
 
-## STOP conditions
+## Stopping rules
 
 - Dirty tree, secret request, model download, live provider call, or command mismatch.
 - Never point the wheel smoke at a production/real key; never install into the active environment; never run OpenAI generation; never modify the clone's eval dataset or tracked baseline.

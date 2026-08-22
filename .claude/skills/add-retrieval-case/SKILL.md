@@ -21,7 +21,7 @@ Add a reviewed retrieval/evaluation case to `evals/cases.yaml` with evidence lab
 4. Do not tune gold labels after seeing results.
 5. Commit `evals/cases.yaml`; accept a new baseline only via `make eval-accept` after review.
 
-## STOP conditions
+## Stopping rules
 
 - The expected evidence label depends on a chunk ID that regeneration would change; the case would require weakening an existing expected label.
 
