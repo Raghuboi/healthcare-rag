@@ -8,10 +8,12 @@ until :class:`healthcare_rag.bootstrap.ApplicationRuntime` starts.
 
 from __future__ import annotations
 
+import math
 from importlib import resources
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -55,3 +57,15 @@ class Settings(BaseSettings):
     data_dir: Path = Field(default_factory=lambda: _corpus_path("data"))
     docs_dir: Path = Field(default_factory=lambda: _corpus_path("docs"))
     retrieval_limit: int = 4
+    query_planning: Literal["none", "section", "full"] = "full"
+    query_planning_candidate_depth: int = Field(default=20, gt=0)
+    query_planning_variant_weight: float = Field(default=0.25, gt=0, le=1.0)
+    query_planning_rrf_k: int = Field(default=60, gt=0)
+
+    @field_validator("query_planning_variant_weight")
+    @classmethod
+    def _finite_variant_weight(cls, value: float) -> float:
+        """Reject non-finite weights before they reach fusion arithmetic."""
+        if not math.isfinite(value):
+            raise ValueError("query_planning_variant_weight must be finite")
+        return value

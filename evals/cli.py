@@ -47,6 +47,10 @@ from evals.execution import (
 )
 from evals.gates import evaluate_hard_gates
 from evals.models import EvalCase, ReviewState, Suite, load_cases_bytes, schema_bytes
+from evals.query_planning_compare import (
+    run_query_planning_comparison,
+    write_query_planning_comparison,
+)
 from evals.reports import (
     build_report,
     compare_baseline,
@@ -344,6 +348,18 @@ def _cmd_compare_reranker(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_compare_query_planning(args: argparse.Namespace) -> int:
+    comparison, runtime = asyncio.run(
+        run_query_planning_comparison(
+            output=Path(args.output),
+            dataset_path=Path(args.dataset),
+        )
+    )
+    write_query_planning_comparison(comparison, runtime, Path(args.output))
+    print(json.dumps(comparison, indent=2, sort_keys=True))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="evals.cli", description="Deterministic offline evaluation core"
@@ -435,6 +451,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("configs/reranking/cross-encoder-minilm-l6.yaml"),
     )
     compare_reranker.add_argument("--dataset", type=Path, default=default_eval_dataset())
+    compare_query_planning = subparsers.add_parser(
+        "compare-query-planning", help="compare original-only vs planned BM25 retrieval"
+    )
+    compare_query_planning.add_argument(
+        "--output", type=Path, default=Path("artifacts/evals/query-planning")
+    )
+    compare_query_planning.add_argument("--dataset", type=Path, default=default_eval_dataset())
     return parser
 
 
@@ -460,6 +483,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             code = _cmd_compare_retrievers(args)
         elif args.command == "compare-reranker":
             code = _cmd_compare_reranker(args)
+        elif args.command == "compare-query-planning":
+            code = _cmd_compare_query_planning(args)
         else:
             code = 2
     except SystemExit:

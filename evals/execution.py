@@ -40,7 +40,11 @@ from evals.observations import (
     ValidationObservation,
 )
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
-from healthcare_rag.adapters.retrieval.local_bm25 import LocalBM25Retriever
+from healthcare_rag.adapters.retrieval.local_bm25 import (
+    DeterministicQueryPlanner,
+    LocalBM25Retriever,
+    PlannedBM25Retriever,
+)
 from healthcare_rag.application.errors import (
     GenerationUnavailable,
     ModelOutputInvalid,
@@ -58,6 +62,7 @@ from healthcare_rag.ingestion.manifest import load_manifest, validate_corpus
 from healthcare_rag.ingestion.models import ChunkRecord, IndexFingerprint
 from healthcare_rag.retrieval.index import LocalCorpusIndex
 from healthcare_rag.safety.policy import SafetyPolicy
+from healthcare_rag.safety.routing import route_products
 from healthcare_rag.settings import Settings
 
 RANK_LIMIT = 20
@@ -790,6 +795,28 @@ def load_corpus_index(
     return records, index
 
 
+def _planned_retriever(
+    index: LocalCorpusIndex, settings: Settings, limit: int
+) -> PlannedBM25Retriever:
+    """Build the production planned retriever from validated settings."""
+    return PlannedBM25Retriever(
+        index,
+        limit=limit,
+        candidate_depth=settings.query_planning_candidate_depth,
+        mode=settings.query_planning,
+        variant_weight=settings.query_planning_variant_weight,
+        rrf_k=settings.query_planning_rrf_k,
+        planner=DeterministicQueryPlanner(route=route_products),
+    )
+
+
+def _bm25_retriever(index: LocalCorpusIndex, settings: Settings, limit: int) -> Retriever:
+    """Production default BM25: planned unless the kill switch is set."""
+    if settings.query_planning == "none":
+        return LocalBM25Retriever(index, limit=limit)
+    return _planned_retriever(index, settings, limit)
+
+
 async def run_suite(
     cases: Sequence[EvalCase],
     *,
@@ -800,10 +827,18 @@ async def run_suite(
     retriever_override: Retriever | None = None,
     index_fingerprint_override: str | None = None,
 ) -> tuple[tuple[CaseResult, ...], CorpusContext]:
-    """Run cases against BM25 or an explicit, independently built retriever."""
-    if backend not in {"bm25", "dense", "rrf", "rerank"}:
+    """Run cases against BM25 or an explicit, independently built retriever.
+
+    ``backend="bm25"`` is the production path: it exercises the planned
+    retriever (or the original-only kill switch) exactly as the runtime
+    builds it, at both the ranking depth and the service limit.
+    ``backend="original"`` forces the original-only BM25 retriever and
+    ``backend="planned"`` forces the planned retriever, so ablations can
+    compare the two without touching settings.
+    """
+    if backend not in {"bm25", "dense", "rrf", "rerank", "original", "planned"}:
         raise ValueError(f"unsupported backend: {backend}")
-    if backend != "bm25" and retriever_override is None:
+    if backend in {"dense", "rrf", "rerank"} and retriever_override is None:
         raise ValueError(f"backend {backend} requires an explicit retriever")
     manifest = load_manifest(settings.data_dir / "manifest.json")
     records, index = load_corpus_index(
@@ -812,10 +847,18 @@ async def run_suite(
         expected_index_fingerprint=expected_index_fingerprint,
     )
     resolver = EvidenceExpectationResolver(records)
-    retriever = retriever_override or LocalBM25Retriever(index, limit=rank_limit)
-    service_retriever = retriever_override or LocalBM25Retriever(
-        index, limit=settings.retrieval_limit
-    )
+    if retriever_override is not None:
+        retriever = retriever_override
+        service_retriever = retriever_override
+    elif backend == "original":
+        retriever = LocalBM25Retriever(index, limit=rank_limit)
+        service_retriever = LocalBM25Retriever(index, limit=settings.retrieval_limit)
+    elif backend == "planned":
+        retriever = _planned_retriever(index, settings, rank_limit)
+        service_retriever = _planned_retriever(index, settings, settings.retrieval_limit)
+    else:
+        retriever = _bm25_retriever(index, settings, rank_limit)
+        service_retriever = _bm25_retriever(index, settings, settings.retrieval_limit)
     generator = ExtractiveAnswerGenerator()
     active_revisions = {
         product_value: entry.source_revision for product_value, entry in manifest.products.items()

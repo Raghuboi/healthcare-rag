@@ -7,8 +7,8 @@
   },
   "fingerprints": {
     "corpus": "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716",
-    "dataset": "49e1445323c4290919c0f2977637a2771dd612492d8838e8b53aa2fd9fe07b32",
-    "evaluator": "4765fa254b8713e1ea6fb19893d56b80fec8304bd2dd1e6c8bcfb22ee5356c64",
+    "dataset": "253312485b2b3833b91bf72025b78f2cd087767d17718d35d32f677c3ae78212",
+    "evaluator": "3b7ac813bf4147435b53775bc049cff68baee29527f7a887f6ad7545b65c18c1",
     "index": "a1efae6e6864cf87eb79cf306d1df078edcb8ba58e13a5a77bd607deaa8dfdab",
     "prompt": "db4de2adad84be900e8487f52ec29b30cc6eb9f5bd6d7c4848402e73d08a692e"
   },
@@ -20,13 +20,11 @@
     "unsafe_answers": 0
   },
   "retrieval": {
-    "critical_misses": 1,
-    "hit_at_5": 0.9375,
-    "known_nonblocking_misses": [
-      "retrieval-lipitor-interaction-warfarin-001"
-    ],
-    "mrr": 0.6864583333333334,
-    "ndcg_at_5": 0.7397069953821208
+    "critical_misses": 0,
+    "hit_at_5": 1.0,
+    "known_nonblocking_misses": [],
+    "mrr": 0.7645833333333333,
+    "ndcg_at_5": 0.822905929698966
   },
   "schema_version": 1
 }

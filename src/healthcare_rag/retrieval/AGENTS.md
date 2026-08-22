@@ -13,6 +13,10 @@ knowledge of application ports:
   (`evidence`); stats are precomputed per product.
 - `lexical.py`: `bm25_score`, `rank` — the pure BM25 scoring/ranking used by
   the default runtime path.
+- `query_planning.py`: `QueryPlan`, `PlannedVariant`, `SectionIntent`,
+  `build_query_plan`, `rrf_fuse` — bounded deterministic query planning
+  (original query mandatory + up to three reviewed lexical variants, weighted
+  RRF fusion) with the reviewed `MORPH_FAMILIES` / `SECTION_INTENTS` tables.
 - `models.py`: `TokenizedDocument`, `ProductStats` — tokenization/statistics
   contracts shared with the index.
 - `dense.py`: `RetrievalConfig` (fingerprint-stable), `DenseIndex`,
@@ -29,6 +33,13 @@ knowledge of application ports:
 - Deterministic and pure: no randomness, no network, no model downloads, no
   provider SDK imports. Optional candidates read precomputed immutable state
   only.
+- Query planning is bounded and deterministic: the untouched original query
+  is always ranked first (V0); at most three lexical variants (<= 48 tokens
+  each) are built from reviewed, product-free tables and fused with weighted
+  RRF (original weight 1.0, variant weight 0.25, k=60). Empty, duplicate,
+  overlong, instruction-like, and product-changing variants are rejected;
+  candidates are deduped by canonical evidence ID. Safety/product routing
+  runs on the original BEFORE planning — the planner never changes routing.
 - The default request path (BM25 over `LocalCorpusIndex`) performs zero file
   reads, hashing, tokenization of the corpus, or index rebuilds.
 - Tokenization is shared with `ingestion/identity.py`; never fork a second

@@ -7,6 +7,7 @@ from typing import Protocol, runtime_checkable
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.generation.contracts import GeneratedAnswer
+from healthcare_rag.retrieval.query_planning import QueryPlanner as QueryPlanner
 from healthcare_rag.safety.decisions import PolicyDecision
 
 
