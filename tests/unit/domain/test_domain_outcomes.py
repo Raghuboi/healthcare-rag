@@ -33,7 +33,6 @@ EVIDENCE = Evidence(
 SUPPORTED = SupportedAnswer(
     claims=(
         SupportedClaim(
-            text="The monograph states storage guidance.",
             citations=(
                 Citation(
                     evidence_id=EVIDENCE.evidence_id,
