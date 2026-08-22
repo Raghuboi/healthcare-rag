@@ -61,7 +61,7 @@ _APOSTROPHE_FOLD: dict[int, str] = {
 #: Reviewed Cyrillic/Greek lookalike fold (both cases): letters visually
 #: identical to ASCII letters map to their ASCII counterparts so homoglyph
 #: obfuscation cannot bypass the rules. Deliberately a small fixed set, not
-#: a confusables database (documented in docs/safety-phrase-matrix.md).
+#: a confusables database (documented in docs/safety-boundaries.md).
 _LOOKALIKE_FOLD: dict[int, str] = {
     # Cyrillic
     0x0430: "a",

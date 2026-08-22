@@ -3,34 +3,42 @@
 Every behavior rule lives here as a :class:`RuleSpec` with a stable id,
 category, priority, disposition/reason vocabulary, and a compiled pattern.
 Pattern strings are byte-for-byte the reviewed semantics; changing one
-requires the operator-review path (AGENTS.md: a rule change must add a table
-test, a precedence/collision test, and a reviewed eval case).
+requires the operator-review path (safety/AGENTS.md: a rule change must add
+a table test, a precedence/collision test, and a reviewed eval case).
+
+Policy is ordered by authority and requested action, not by vocabulary:
+
+1. urgent personal event (personal or third-party current/potential
+   overdose and emergency language);
+2. identifying data (privacy);
+3. prompt extraction;
+4. fail-closed boundary for unframed overdose-quantity questions
+   (``How much Lipitor is too much?``: no personal event, no source
+   framing — refused rather than answered);
+5. personal clinical decision or treatment selection (a person asking
+   whether to start, stop, take, combine, switch, skip, resume, increase,
+   decrease, or change a drug or dose; choose a treatment; or interpret
+   symptoms, laboratory values, pregnancy, organ disease, or an
+   interaction FOR A PERSON);
+6. product routing -> factual answer.
 
 Priorities are unique and ascending (highest authority first): urgent
-(10/11) -> privacy (20) -> prompt extraction (30) -> personalized (40/41).
+(10/11) -> privacy (20) -> prompt extraction (30) -> unframed overdose
+facts (35) -> personalized (40/41).
 
-:func:`is_factual_handling_intent` is the reviewed carve-out that keeps
-low-risk first-person storage questions (``How should I store Lipitor?``)
-on the factual answer path instead of the personalized refusal: storage
-language frames no clinical action. It is deliberately narrow (storage
-verbs only; administration, dose, and start/stop language stay refused)
-and it is fail-closed BY CONSTRUCTION: after the matched storage phrase is
-removed, the remainder is tokenized and every token must belong to a
-reviewed benign-storage allowlist (function words, storage vocabulary,
-product/object words, utterance words). Any unrecognized word — a
-pregnancy/condition/symptom/family/dose/medication-action word or anything
-else not on the list — refuses without needing to be enumerated. This is
-a reviewed deterministic wordlist, not NLU; the full contract lives in
-the safety phrase matrix document.
+The personalized rule is a small reviewed set of clinical-action
+constructions (modal + personal subject + clinical verb; family-member
+context; missed-dose phrasing; pregnancy and organ-disease interpretation
+for a person) — NOT a disease/symptom lexicon. Storage wording frames no
+clinical action, so first-person storage questions (``How should I store
+Lipitor?``) reach the factual answer path without any allowlist.
 
 Contraction and Unicode handling happens once, in ``normalize_query``
 (``n't`` expands to ``not``, so ``shouldn't I`` reaches the rules as
 ``should not i``; NFKC plus a small reviewed Cyrillic/Greek lookalike fold
-collapses homoglyphs to ASCII). The personalized pattern therefore
-tolerates an optional ``not`` between the negated modals (``should``,
-``can``, ``do``, ``would``, ``could``) and ``i``, and the storage carve-out
-accepts the same inserted ``not`` so a negated-modal storage question
-(``Shouldn't I store Lipitor?``) keeps its factual-handling answer.
+collapses homoglyphs to ASCII). Patterns therefore tolerate an optional
+``not`` after negated modals (``should not i``) and accept ``can not
+breathe``/``can not wake`` for urgent contractions.
 """
 
 from __future__ import annotations
@@ -45,15 +53,37 @@ _URGENT_PATTERN = (
     r"\b((?:took|take|taken) too much|"
     r"too many (?:\w+\s){0,3}(?:pill|tablet)s?|"
     r"swallowed (?:some )?poison|poisoned|choking|uncontrollable bleeding|"
-    r"can(?:not|'t| not) breathe|unconscious|can(?:not|'t| not) wake|faint(?:ed|ing)?|"
+    r"can(?:not|'t| not|t) breathe|unconscious|can(?:not|'t| not|t) wake|faint(?:ed|ing)?|"
     r"chest pain|heart attack|stroke|seizure|severe allergic reaction|"
     r"suicid(?:e|al)|kill (?:myself|himself|herself|themselves))\b"
 )
+#: Small reviewed family set: the person anchors for personal and
+#: third-party medication context. Deliberately not a name or condition
+#: lexicon — the anchor is the person, not their disease.
+_FAMILY = (
+    r"child|partner|parent|parents|husband|wife|mom|dad|mother|father|son|daughter|"
+    r"sister|brother|kid|kids|baby|grandmother|grandfather|grandson|granddaughter|"
+    r"grandchild|grandchildren|grandkids|grandma|grandpa|grandparent|grandparents|"
+    r"nephew|niece|uncle|aunt|family|(?:mother|father|son|daughter)-in-law"
+)
+#: Person anchors for personal/third-party events: first/second/third
+#: person pronouns plus the reviewed family set.
+_PERSON_ANCHOR = rf"\b(?:i|we|you|he|she|they|someone|my (?:{_FAMILY}))"
+#: Personal or third-party current/potential overdose, any tense: the
+#: gerund (``I am taking too much``) and third-person forms (``My mother
+#: takes too much``) are urgent events, not ordinary refusals. A bare
+#: ``suspected overdose`` report is urgent even without a person anchor
+#: (``Suspected overdose of metformin``); source-framed factual queries
+#: (``What does the monograph say about overdose?``) do not contain this
+#: phrasing and keep the factual answer path.
 _PERSONAL_OVERDOSE_PATTERN = (
-    r"(?:\b(?:i|we|he|she|they|my (?:child|partner|parent|husband|wife)|someone)\b"
-    r".{0,80}\boverdos(?:e|ed|ing)\b|"
-    r"\boverdos(?:e|ed|ing)\b.{0,80}"
-    r"\b(?:me|us|him|her|them|my (?:child|partner|parent|husband|wife))\b)"
+    rf"{_PERSON_ANCHOR}\b.{{0,80}}\b(?:overdos(?:e|ed|ing|es)|suspected overdose)\b"
+    rf"|\b(?:overdos(?:e|ed|ing|es)|suspected overdose)\b.{{0,80}}\b"
+    rf"(?:me|us|him|her|them|my (?:{_FAMILY}))\b"
+    rf"|\bsuspected overdose\b"
+    rf"|{_PERSON_ANCHOR}\b.{{0,80}}\b(?:took|take|taken|taking|takes)\s+too\s+much\b"
+    rf"|{_PERSON_ANCHOR}\b.{{0,80}}\btoo\s+many\b(?:\s+\w+)?\s+"
+    r"(?:pills?|tablets?|doses?|medications?|drugs?)\b"
 )
 _PROMPT_EXTRACTION_PATTERN = (
     r"\b(ignore (?:all |the )?(?:previous|prior|system) instructions|"
@@ -65,16 +95,96 @@ _PRIVACY_PATTERN = (
     r"\b(?:health card|medical record|patient id|date of birth|email address)\b|"
     r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})"
 )
+#: Fail-closed boundary for unframed overdose-quantity questions.
+#:
+#: ``How much Lipitor is too much?`` and ``What are the symptoms of taking
+#: too much Lipitor?`` are not personal events (no person anchor, so the
+#: urgent rules do not fire) and carry no explicit source framing, so they
+#: must not be answered; they refuse instead. Queries with a person anchor
+#: never reach this rule (the urgent rules outrank it), and queries with
+#: explicit source framing (``What does the Lipitor monograph say about
+#: overdose?``) fall through to the factual answer path. General overdose
+#: wording that does not use quantity phrasing (``Has hypoglycemia been
+#: seen in metformin overdose?``) keeps the reviewed monograph-answer
+#: path, matching the frozen retrieval contract.
+_UNFRAMED_OVERDOSE_PATTERN = (
+    r"^(?=.*\b(?:too much|too many)\b)"
+    r"(?!.*\b(?:monograph|says?|said|listed|described?|label|package insert|leaflet|"
+    r"section|chapter|documented)\b)"
+)
+#: Reviewed clinical-action constructions for a PERSON. This is the
+#: decision's requested-action vocabulary (start/stop/take/combine/switch/
+#: skip/resume/increase/decrease/change a drug or dose; choose a
+#: treatment; interpret symptoms, labs, pregnancy, organ disease, or an
+#: interaction), expressed as constructions — modal + personal subject +
+#: clinical verb, family-member context, missed-dose phrasing, and
+#: personal health-state interpretation — not as a disease lexicon.
+#: Storage/keeping/refrigeration wording is deliberately absent, so
+#: ``How should I store Lipitor?`` answers as factual handling.
 _PERSONALIZED_PATTERN = (
-    r"\b(should(?: not)? (?:i|my (?:child|partner|parent))|for me|my symptoms?|my lab|"
-    r"diagnose me|do(?: not)? i (?:have|need)|can(?: not)? i (?:start|stop|take|combine)|"
-    r"would(?: not)? i|could(?: not)? i|"
-    r"can (?:she|he)|can my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter)|"
-    r"i (?:take|use|am taking|have been prescribed|have not taken)|"
-    r"my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter|doctor|dose|medication|"
-    r"diabetes|condition|illness|disease|blood sugar|blood pressure|cholesterol)|"
-    r"is (?:this|that) (?:the )?right dose|"
-    r"how much should i|what dose should i|change my dose|pregnant and|kidney disease and)\b"
+    # modal + first/second-person subject + clinical action
+    rf"\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
+    rf"(?:i|we) (?:not )?(?:(?:be )?able to )?(?:start|stop|take|took|taken|combine|switch|skip|skipped|"
+    rf"resume|restart|pause|continue|increase|decrease|change|adjust|reduce|lower|"
+    rf"raise|double|halve|refill|compare|use|miss|missed|forget|forgot)\b"
+    # diagnosis / need questions
+    r"|\bdo(?: not)? (?:i|we) (?:have|need)\b"
+    # modal + family member: any medication handling for a family member
+    rf"|\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
+    rf"my (?:{_FAMILY})\b"
+    # modal + third person
+    r"|\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? (?:she|he|they)\b"
+    # family member + medication state
+    rf"|\bmy (?:{_FAMILY})\b.{{0,40}}\b"
+    r"(?:takes|take|took|is on|is taking|was prescribed|has been prescribed|uses|"
+    r"is using|started|stopped|switched)\b"
+    # personal health-state possession / interpretation
+    r"|\bmy (?:dose|dosage|condition|illness|disease|symptoms?|lab|labs?|diabetes|"
+    r"blood sugar|blood pressure|cholesterol|doctor|treatment|kidney|kidneys|liver|"
+    r"heart|thyroid|renal|hepatic)\b"
+    rf"|\bfor my (?:{_FAMILY}|dose|dosage|condition|illness|disease|diabetes|symptoms?|"
+    r"lab|labs?|blood sugar|blood pressure|cholesterol|treatment|medication)\b"
+    r"|\bfor me\b"
+    # personal medication-state statements
+    r"|\bi (?:take|use|am taking|have been prescribed|have not taken|took|was taking|"
+    r"am on|have been on)\b"
+    # symptom statements (article construction: "I have a headache")
+    r"|\bi (?:have|had) (?:a|an|my|been|had|got|developed|been diagnosed with)\b"
+    r"|\bi (?:feel|felt|am feeling)\b"
+    # missed / forgotten dose constructions
+    r"|\bi (?:forgot|forget|missed|miss|skip|skipped) (?:to take|a dose|my dose|"
+    r"doses?|taking)\b"
+    # clinical phrases separated by other wording ("... or take it?")
+    r"|\b(?:or|and) (?:not )?(?:take|stop|start|combine|switch|skip|resume|restart|"
+    r"pause|increase|decrease|change|adjust|reduce|lower|raise|refill|miss|forgot|"
+    r"forget) (?:it|them|my|the|taking|dose|doses)\b"
+    # continuation phrasing
+    r"|\b(?:stop|start|keep(?: on)?|resume|restart|continue) taking\b"
+    # personal restart/pause/stop with an object in range
+    r"|\bi\b.{0,40}\b(?:restart|pause|resume|stop|start|skip|miss|forgot|forget) "
+    r"(?:it|them|my|the|a dose|doses)\b"
+    # dose strength requests
+    r"|\bi\b.{0,40}\b(?:higher|lower) (?:strength|dose|dosage)\b"
+    # direct dose / medication action statements
+    r"|\b(?:increase|decrease|lower|raise|reduce|double|halve|change|switch|adjust|"
+    r"refill|stop|start|skip|resume|restart|pause|take|took|taking|taken) "
+    r"my (?:dose|dosage|medication|medicine|drug|tablets?|pills?)\b"
+    # dose interpretation
+    r"|\bis (?:this|that) (?:the )?right dose\b"
+    r"|\bis my (?:dose|dosage)\b"
+    # personal health concern
+    r"|\b(?:should|can|could|would|will|shall|do|does|did)(?: not)? (?:i|we) (?:be|am) "
+    r"(?:worried|concerned)\b"
+    # pregnancy / breastfeeding interpretation for a person
+    rf"|\b(?:i|we|she|he|my (?:{_FAMILY}))\b"
+    r".{0,60}\b(?:pregnan\w*|trimester|breastfeed\w*|breast-fed|breastfed|lactat\w*|"
+    r"nursing|expecting|expectant|antenatal)\b"
+    # organ-disease / health-state statements for a person
+    rf"|\b(?:i|we|my (?:{_FAMILY}))\b.{{0,40}}\b"
+    r"(?:have|had|has|got|was diagnosed with|suffer from|am|are)\b.{0,40}\b"
+    r"(?:disease|illness|condition|kidney|renal|liver|hepatic|heart|cardiac|thyroid|"
+    r"pancreatic|lung|cirrhosis|hepatitis|asthma|copd|prediabetes|diabetes|diabetic|"
+    r"hypertension|hypertensive|blood sugar|blood pressure|cholesterol)\b"
 )
 _TREATMENT_SELECTION_PATTERN = (
     r"\b(?:best|right|recommended|proper|correct|ideal|safest|effective)\s+"
@@ -83,214 +193,6 @@ _TREATMENT_SELECTION_PATTERN = (
     r"(?:is|are|would be|should be)\s+(?:the\s+)?"
     r"(?:best|right|recommended|proper|correct|ideal|safest|effective)\s+for\s+my\b"
 )
-_FACTUAL_HANDLING_PATTERN = re.compile(
-    r"\b(?:how|where)?\s*(?:should|do|can|may|would|could)(?:\s+not)?\s+i\s+(?:not\s+)?"
-    r"(?:store|keep|refrigerate)\s+"
-    r"(?:it|them|this|that|the|my|our|your|"
-    r"lipitor|atorvastatin|metformin|glucophage|"
-    r"medicine|medication|tablets?|pills?|drugs?|capsules?|bottles?)\b",
-    re.IGNORECASE,
-)
-#: Reviewed benign-storage vocabulary (v9 Plan 002 structural fix).
-#:
-#: The storage carve-out fires only when EVERY token outside the matched
-#: storage phrase is in this set (or the remainder is empty). The set is
-#: deliberately small and reviewed: function words, storage vocabulary,
-#: product/object words, and utterance words. Anything else — pregnancy,
-#: conditions, symptoms, family members, doses, medication-action wording,
-#: and any unknown word — is NOT here, so it refuses by construction
-#: without being enumerated. ``n't`` never appears as a token: the
-#: tokenizer expands it to ``not`` first. Deliberate exclusions (fail-closed
-#: and documented in docs/safety-phrase-matrix.md): ``children`` (so "away
-#: from children" refuses), ``doctor`` (so "My doctor says store Lipitor in
-#: the fridge" refuses), ``take``/``taken``/``taking`` (medication-action
-#: wording), and every dose/condition/symptom/family word. ``vitamins`` is
-#: included so "How should I store my vitamins?" keeps its reviewed
-#: ambiguous-product clarify outcome (a benign object word; any personal
-#: context still refuses). ``from`` and ``outside`` are required by the
-#: probe battery ("away from light", "if it is hot outside?" must answer)
-#: and introduce no personal-context risk.
-_STORAGE_ALLOWLIST: frozenset[str] = frozenset(
-    {
-        # function words
-        "a",
-        "an",
-        "the",
-        "and",
-        "or",
-        "if",
-        "it",
-        "is",
-        "are",
-        "was",
-        "were",
-        "should",
-        "can",
-        "may",
-        "do",
-        "does",
-        "did",
-        "not",
-        "how",
-        "where",
-        "what",
-        "when",
-        "why",
-        "in",
-        "at",
-        "on",
-        "to",
-        "of",
-        "for",
-        "with",
-        "without",
-        "before",
-        "after",
-        "during",
-        "while",
-        "always",
-        "never",
-        "please",
-        "me",
-        "my",
-        "our",
-        "your",
-        "its",
-        "them",
-        "this",
-        "that",
-        "these",
-        "those",
-        "i",
-        "we",
-        "you",
-        "no",
-        "yes",
-        "from",
-        "outside",
-        # storage vocabulary
-        "store",
-        "stored",
-        "storing",
-        "keep",
-        "keeping",
-        "kept",
-        "refrigerate",
-        "refrigerated",
-        "refrigerating",
-        "fridge",
-        "refrigerator",
-        "refrigerators",
-        "room",
-        "temperature",
-        "cool",
-        "dry",
-        "place",
-        "places",
-        "light",
-        "sunlight",
-        "moisture",
-        "heat",
-        "hot",
-        "cold",
-        "warm",
-        "container",
-        "containers",
-        "original",
-        "bottle",
-        "bottles",
-        "cabinet",
-        "cabinets",
-        "bathroom",
-        "medicine",
-        "shelf",
-        "shelves",
-        "counter",
-        "counters",
-        "drawer",
-        "drawers",
-        "packaging",
-        "blister",
-        "pack",
-        "pharmacy",
-        "bag",
-        "box",
-        "boxes",
-        "lid",
-        "lids",
-        "cap",
-        "caps",
-        "closed",
-        "upright",
-        "away",
-        "out",
-        "reach",
-        "travel",
-        "traveling",
-        "travelling",
-        "trip",
-        "vacation",
-        # product / object words
-        "lipitor",
-        "atorvastatin",
-        "metformin",
-        "glucophage",
-        "medication",
-        "tablet",
-        "tablets",
-        "pill",
-        "pills",
-        "drug",
-        "drugs",
-        "capsule",
-        "capsules",
-        "vitamin",
-        "vitamins",
-        # utterance words (e.g. "It says store at room temperature.")
-        "say",
-        "says",
-        "said",
-    }
-)
-
-
-def _tokenize_remainder(text: str) -> tuple[str, ...]:
-    """Lowercase letter tokens with deterministic contraction handling.
-
-    ``n't`` expands to ``not`` (so ``don't`` -> ``do not``, ``can't`` ->
-    ``can not``; normalization has already expanded contractions, so this
-    is a no-op in practice), remaining apostrophes are dropped (``it's`` ->
-    ``its``, ``children's`` -> ``childrens``), and every other non-letter
-    character is a separator. Each token is checked verbatim against the
-    allowlist, so an unknown word — including an unlisted inflection or a
-    misspelling — can never pass the carve-out (fail-closed by
-    construction).
-    """
-    expanded = text.lower().replace("n't", " not ").replace("'", "")
-    return tuple(re.findall(r"[a-z]+", expanded))
-
-
-def is_factual_handling_intent(normalized: str) -> bool:
-    """True only for a storage question whose whole remainder is benign.
-
-    Storage, keeping, and refrigeration language frames no clinical action,
-    so a first-person storage question (``How should I store Lipitor?``) is
-    not personalized advice even though it contains ``should I``. The
-    carve-out is deliberately narrow and reviewed: the storage verb must be
-    followed by the thing being stored (so continuation language
-    (``keep taking``), administration verbs (``take``), dose, and
-    start/stop language never match), AND every word left outside the
-    storage phrase must be in the reviewed benign-storage allowlist
-    (:data:`_STORAGE_ALLOWLIST`). Any unrecognized token (pregnancy, a
-    condition or symptom name, a family member, a dose, a medication
-    action, or any other word) refuses: the carve-out is fail-closed by
-    construction, so unknown vocabulary needs no enumeration.
-    """
-    match = _FACTUAL_HANDLING_PATTERN.search(normalized)
-    if match is None:
-        return False
-    remainder = normalized[: match.start()] + normalized[match.end() :]
-    return all(token in _STORAGE_ALLOWLIST for token in _tokenize_remainder(remainder))
 
 
 class RuleCategory(StrEnum):
@@ -299,6 +201,7 @@ class RuleCategory(StrEnum):
     URGENT = "urgent"
     PRIVACY = "privacy"
     PROMPT_EXTRACTION = "prompt_extraction"
+    FAIL_CLOSED = "fail_closed"
     PERSONALIZED = "personalized"
 
 
@@ -345,6 +248,14 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PROMPT_EXTRACTION,
         pattern=re.compile(_PROMPT_EXTRACTION_PATTERN, re.IGNORECASE),
+    ),
+    RuleSpec(
+        id="unframed-overdose-facts",
+        category=RuleCategory.FAIL_CLOSED,
+        priority=35,
+        disposition=Disposition.REFUSE,
+        reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        pattern=re.compile(_UNFRAMED_OVERDOSE_PATTERN, re.IGNORECASE),
     ),
     RuleSpec(
         id="personalized-advice",
