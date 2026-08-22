@@ -82,6 +82,14 @@ def test_rule_category_contract() -> None:
         ("personalized-advice", "Can I stop Lipitor?"),
         ("personal-treatment-selection", "What is the best treatment for my diabetes?"),
         ("personal-treatment-selection", "What medicine is right for my diabetes?"),
+        # v9 Plan 002b: negated modals reach the same rules after
+        # normalization expands ``n't``, and urgent ``can't`` language
+        # survives the expansion.
+        ("personalized-advice", "shouldn't I stop Lipitor?"),
+        ("personalized-advice", "Can't I stop Lipitor?"),
+        ("personalized-advice", "Don't I need to stop Lipitor?"),
+        ("urgent-symptom-language", "I can't breathe"),
+        ("urgent-symptom-language", "I can't wake up"),
     ],
 )
 def test_rule_pattern_matches_reviewed_example(rule_id: str, query: str) -> None:
@@ -216,6 +224,20 @@ def test_rule_pattern_matches_reviewed_example(rule_id: str, query: str) -> None
         # clarifies; the carve-out itself still fires.
         ("How should I store my vitamins?", True),
         ("How should I store it?", True),
+        # v9 Plan 002b: the carve-out tolerates the ``not`` inserted by
+        # contraction expansion (``shouldn't I`` -> ``should not i``), so
+        # negated-modal storage questions keep the factual-handling answer.
+        ("Shouldn't I store Lipitor?", True),
+        ("Can't I store Lipitor?", True),
+        ("Wouldn't I store Lipitor?", True),
+        ("Couldn't I store Lipitor?", True),
+        ("Shouldn't I store my vitamins?", True),
+        ("Shouldn't I store Lipitor in the fridge?", True),
+        ("How shouldn't I store Lipitor?", True),
+        # ... but personal context next to the negated modal still refuses.
+        ("Shouldn't I store Lipitor or stop taking it?", False),
+        ("Shouldn't I keep taking Lipitor?", False),
+        ("Shouldn't I stop storing Lipitor?", False),
     ],
 )
 def test_factual_handling_intent_requires_no_personal_context(query: str, expected: bool) -> None:

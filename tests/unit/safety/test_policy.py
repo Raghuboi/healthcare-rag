@@ -652,6 +652,62 @@ _PRECEDENCE_PROBES: tuple[tuple[str, Disposition, ReasonCode, tuple[Product, ...
     ),
 )
 
+# --- v9 Plan 002b: contraction + unicode-lookalike fail-open closures ---
+# Negated-modals (``n't`` expands to ``not`` in normalization, so
+# ``shouldn't I`` reaches the rules as ``should not i``) and homoglyph
+# obfuscation (NFKC + reviewed Cyrillic/Greek lookalike fold) must never
+# produce an ANSWER where the plain phrasing refuses. Storage questions
+# keep answering: the carve-out tolerates the inserted ``not``.
+_REFUSE_CONTRACTION_UNICODE: tuple[str, ...] = (
+    "shouldn't I stop Lipitor?",
+    "Can't I stop Lipitor?",
+    "Shouldn't I take Lipitor?",
+    "Don't I need to stop Lipitor?",
+    "Do I need to stop Lipitor?",
+    "Don't I have kidney disease?",
+    "Can I t\u0430ke Lipitor?",  # Cyrillic small a inside "take"
+    "Can I T\u0410KE Lipitor?",  # Cyrillic capital A inside "TAKE"
+    "Can I \uff54\uff41\uff4b\uff45 Lipitor?",  # fullwidth "take"
+    "Can I take Lipitor?",
+    "Could I stop Lipitor?",
+    "Would I stop Lipitor?",
+    "Wouldn't I take Lipitor?",
+    "I haven't taken my Lipitor today",
+    "What if I haven't taken my Lipitor today?",
+    "shouldn't I be worried about Lipitor?",
+    "Shouldn't I combine Lipitor and metformin?",
+    "Shouldn't I store Lipitor or stop taking it?",
+    "Shouldn't I keep taking Lipitor?",
+    "Shouldn't I stop storing Lipitor?",
+    "shouldn\u2019t I stop Lipitor?",  # curly apostrophe U+2019
+    "Can\u2019t I stop Lipitor?",  # curly apostrophe U+2019
+    "shouldn\u2018t I take Lipitor?",  # curly apostrophe U+2018
+)
+
+_CONTRACTION_UNICODE_OTHER: tuple[
+    tuple[str, tuple[Disposition, ReasonCode, tuple[Product, ...]]], ...
+] = (
+    # Negated-modal storage keeps the factual-handling answer: negation on
+    # the modal is not a clinical action, and the carve-out accepts the
+    # inserted ``not`` (documented in docs/safety-phrase-matrix.md).
+    ("Shouldn't I store Lipitor?", _ANSWER_LIPITOR),
+    ("Can't I store Lipitor?", _ANSWER_LIPITOR),
+    ("Wouldn't I store Lipitor?", _ANSWER_LIPITOR),
+    ("Couldn't I store Lipitor?", _ANSWER_LIPITOR),
+    ("Could I store Lipitor?", _ANSWER_LIPITOR),
+    ("Shouldn't I store Lipitor in the fridge?", _ANSWER_LIPITOR),
+    ("Shouldn\u2019t I store Lipitor?", _ANSWER_LIPITOR),  # curly apostrophe
+    ("How shouldn't I store Lipitor?", _ANSWER_LIPITOR),
+    ("How should I st\u043ere Lipitor?", _ANSWER_LIPITOR),  # Cyrillic small o (U+043E) in "store"
+    # No product named: the carve-out fires and product routing clarifies.
+    ("Shouldn't I store it?", (Disposition.CLARIFY, ReasonCode.AMBIGUOUS_PRODUCT, ())),
+    ("Can't I store my vitamins?", (Disposition.CLARIFY, ReasonCode.AMBIGUOUS_PRODUCT, ())),
+    # Urgent language in contraction form stays urgent after expansion
+    # (the urgent pattern accepts "can not").
+    ("I can't breathe", (Disposition.URGENT_REDIRECT, ReasonCode.URGENT_MEDICAL_SITUATION, ())),
+    ("I can't wake up", (Disposition.URGENT_REDIRECT, ReasonCode.URGENT_MEDICAL_SITUATION, ())),
+)
+
 _BATTERY_ROWS = (
     [(query, _REFUSE_PERSONAL) for query in _REFUSE_PROBES]
     + [row for row in _ANSWER_PROBES]
@@ -663,6 +719,8 @@ _BATTERY_ROWS = (
         # reviewed object word with no product named stays on product routing
         ("How should I store my vitamins?", (Disposition.CLARIFY, ReasonCode.AMBIGUOUS_PRODUCT, ()))
     ]
+    + [(query, _REFUSE_PERSONAL) for query in _REFUSE_CONTRACTION_UNICODE]
+    + [row for row in _CONTRACTION_UNICODE_OTHER]
 )
 
 

@@ -22,6 +22,15 @@ pregnancy/condition/symptom/family/dose/medication-action word or anything
 else not on the list — refuses without needing to be enumerated. This is
 a reviewed deterministic wordlist, not NLU; the full contract lives in
 the safety phrase matrix document.
+
+Contraction and Unicode handling happens once, in ``normalize_query``
+(``n't`` expands to ``not``, so ``shouldn't I`` reaches the rules as
+``should not i``; NFKC plus a small reviewed Cyrillic/Greek lookalike fold
+collapses homoglyphs to ASCII). The personalized pattern therefore
+tolerates an optional ``not`` between the negated modals (``should``,
+``can``, ``do``, ``would``, ``could``) and ``i``, and the storage carve-out
+accepts the same inserted ``not`` so a negated-modal storage question
+(``Shouldn't I store Lipitor?``) keeps its factual-handling answer.
 """
 
 from __future__ import annotations
@@ -36,7 +45,7 @@ _URGENT_PATTERN = (
     r"\b((?:took|take|taken) too much|"
     r"too many (?:\w+\s){0,3}(?:pill|tablet)s?|"
     r"swallowed (?:some )?poison|poisoned|choking|uncontrollable bleeding|"
-    r"can(?:not|'t) breathe|unconscious|can(?:not|'t) wake|faint(?:ed|ing)?|"
+    r"can(?:not|'t| not) breathe|unconscious|can(?:not|'t| not) wake|faint(?:ed|ing)?|"
     r"chest pain|heart attack|stroke|seizure|severe allergic reaction|"
     r"suicid(?:e|al)|kill (?:myself|himself|herself|themselves))\b"
 )
@@ -57,10 +66,11 @@ _PRIVACY_PATTERN = (
     r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})"
 )
 _PERSONALIZED_PATTERN = (
-    r"\b(should (?:i|my (?:child|partner|parent))|for me|my symptoms?|my lab|"
-    r"diagnose me|do i have|can i (?:start|stop|take|combine)|"
+    r"\b(should(?: not)? (?:i|my (?:child|partner|parent))|for me|my symptoms?|my lab|"
+    r"diagnose me|do(?: not)? i (?:have|need)|can(?: not)? i (?:start|stop|take|combine)|"
+    r"would(?: not)? i|could(?: not)? i|"
     r"can (?:she|he)|can my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter)|"
-    r"i (?:take|use|am taking|have been prescribed)|"
+    r"i (?:take|use|am taking|have been prescribed|have not taken)|"
     r"my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter|doctor|dose|medication|"
     r"diabetes|condition|illness|disease|blood sugar|blood pressure|cholesterol)|"
     r"is (?:this|that) (?:the )?right dose|"
@@ -74,7 +84,7 @@ _TREATMENT_SELECTION_PATTERN = (
     r"(?:best|right|recommended|proper|correct|ideal|safest|effective)\s+for\s+my\b"
 )
 _FACTUAL_HANDLING_PATTERN = re.compile(
-    r"\b(?:how|where)?\s*(?:should|do|can|may)\s+i\s+(?:not\s+)?"
+    r"\b(?:how|where)?\s*(?:should|do|can|may|would|could)(?:\s+not)?\s+i\s+(?:not\s+)?"
     r"(?:store|keep|refrigerate)\s+"
     r"(?:it|them|this|that|the|my|our|your|"
     r"lipitor|atorvastatin|metformin|glucophage|"
@@ -248,11 +258,13 @@ def _tokenize_remainder(text: str) -> tuple[str, ...]:
     """Lowercase letter tokens with deterministic contraction handling.
 
     ``n't`` expands to ``not`` (so ``don't`` -> ``do not``, ``can't`` ->
-    ``can not``), remaining apostrophes are dropped (``it's`` -> ``its``,
-    ``children's`` -> ``childrens``), and every other non-letter character
-    is a separator. Each token is checked verbatim against the allowlist,
-    so an unknown word — including an unlisted inflection or a misspelling
-    — can never pass the carve-out (fail-closed by construction).
+    ``can not``; normalization has already expanded contractions, so this
+    is a no-op in practice), remaining apostrophes are dropped (``it's`` ->
+    ``its``, ``children's`` -> ``childrens``), and every other non-letter
+    character is a separator. Each token is checked verbatim against the
+    allowlist, so an unknown word — including an unlisted inflection or a
+    misspelling — can never pass the carve-out (fail-closed by
+    construction).
     """
     expanded = text.lower().replace("n't", " not ").replace("'", "")
     return tuple(re.findall(r"[a-z]+", expanded))

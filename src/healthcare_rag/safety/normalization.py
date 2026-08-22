@@ -1,20 +1,131 @@
+# ruff: noqa: RUF002, RUF003 -- this module intentionally documents homoglyph
+# characters (Cyrillic/Greek lookalike glyphs) in comments and docstrings;
+# the ambiguous-character checks are the opposite of what this file needs.
 """Single deterministic normalization for every policy check.
 
-This is the only normalization applied to policy input: all Unicode
-whitespace runs collapse to single ASCII spaces and the string is stripped.
-Case folding is deliberately left to the compiled IGNORECASE rule patterns so
-rule semantics stay byte-for-byte identical to the reviewed table. Rules,
+This is the only normalization applied to policy input. In order:
+
+1. NFKC Unicode normalization folds compatibility characters (full-width
+   Latin, ligatures, and similar) to their NFKC forms.
+2. A small reviewed lookalike fold maps Cyrillic and Greek letters that are
+   visually identical to ASCII letters (e.g. Cyrillic ``а`` U+0430, Greek
+   ``α``) onto their ASCII counterparts, so homoglyph obfuscation cannot
+   hide medication-action wording from the rules.
+3. Curly/smart apostrophe variants (U+2018/U+2019/U+201A/U+201B) fold to the
+   ASCII apostrophe, so keyboard punctuation cannot defeat contraction
+   expansion.
+4. Contractions expand deterministically (``n't`` -> `` not `` with the
+   irregular ``won't``/``shan't``/``can't`` handled first), so negated
+   modals (``shouldn't I`` -> ``should not I``) reach the same rules as
+   their plain forms.
+5. All Unicode whitespace runs collapse to single ASCII spaces and the
+   string is stripped.
+
+Case folding is deliberately left to the compiled IGNORECASE rule patterns
+so rule semantics stay byte-for-byte identical to the reviewed table. Rules,
 routing, and the orchestrator never re-normalize.
 """
 
 from __future__ import annotations
 
+import re
+import unicodedata
+
+#: Irregular contractions: ``can't`` has no word boundary before ``n't``
+#: (the ``n`` is glued to ``can``), and ``won't``/``shan't`` have irregular
+#: stems. Reviewed and deliberately small; the generic rule below expands
+#: every other ``n't`` form (shouldn't, don't, isn't, haven't, ...).
+_IRREGULAR_CONTRACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bwon't\b", re.IGNORECASE), "will not"),
+    (re.compile(r"\bshan't\b", re.IGNORECASE), "shall not"),
+    (re.compile(r"\bcan't\b", re.IGNORECASE), "can not"),
+)
+
+#: Generic ``n't`` expansion. ``n''t`` (a doubled apostrophe) expands the
+#: same as ``n't`` so a stray apostrophe cannot defeat the expansion; the
+#: replacement inserts spaces so tokens stay separate. Single-pass: the
+#: result never contains ``n't`` again, so there is no double expansion.
+_NT_CONTRACTION = re.compile(r"n'+t\b", re.IGNORECASE)
+
+#: Curly/smart apostrophe variants fold to the ASCII apostrophe so
+#: contraction expansion cannot be defeated by keyboard punctuation
+#: (NFKC does not fold U+2018/U+2019; U+FF07 full-width apostrophe is
+#: already folded by NFKC). Deliberately a small reviewed set.
+_APOSTROPHE_FOLD: dict[int, str] = {
+    0x2018: "'",
+    0x2019: "'",
+    0x201A: "'",
+    0x201B: "'",
+}
+
+#: Reviewed Cyrillic/Greek lookalike fold (both cases): letters visually
+#: identical to ASCII letters map to their ASCII counterparts so homoglyph
+#: obfuscation cannot bypass the rules. Deliberately a small fixed set, not
+#: a confusables database (documented in docs/safety-phrase-matrix.md).
+_LOOKALIKE_FOLD: dict[int, str] = {
+    # Cyrillic
+    0x0430: "a",
+    0x0410: "A",  # а А
+    0x0435: "e",
+    0x0415: "E",  # е Е
+    0x043E: "o",
+    0x041E: "O",  # о О
+    0x0440: "p",
+    0x0420: "P",  # р Р
+    0x0441: "c",
+    0x0421: "C",  # с С
+    0x0443: "y",
+    0x0423: "Y",  # у У
+    0x0445: "x",
+    0x0425: "X",  # х Х
+    0x0456: "i",
+    0x0406: "I",  # і І
+    0x0458: "j",
+    0x0408: "J",  # ј Ј
+    0x0455: "s",
+    0x0405: "S",  # ѕ Ѕ
+    # Greek
+    0x03B1: "a",
+    0x0391: "A",  # α Α
+    0x03B5: "e",
+    0x0395: "E",  # ε Ε
+    0x03B9: "i",
+    0x0399: "I",  # ι Ι
+    0x03BA: "k",
+    0x039A: "K",  # κ Κ
+    0x03BF: "o",
+    0x039F: "O",  # ο Ο
+    0x03C1: "p",
+    0x03A1: "P",  # ρ Ρ
+    0x03C4: "t",
+    0x03A4: "T",  # τ Τ
+    0x03C5: "u",
+    0x03A5: "Y",  # υ Υ
+    0x03C7: "x",
+    0x03A7: "X",  # χ Χ
+    0x03BD: "v",
+    0x039D: "N",  # ν Ν
+    0x03B7: "n",
+    0x0397: "H",  # η Η
+}
+
+
+def _expand_contractions(text: str) -> str:
+    """Expand English contractions deterministically before rule matching."""
+    for pattern, replacement in _IRREGULAR_CONTRACTIONS:
+        text = pattern.sub(replacement, text)
+    return _NT_CONTRACTION.sub(" not ", text)
+
 
 def normalize_query(query: str) -> str:
-    """Collapse all Unicode whitespace runs to single ASCII spaces.
+    """Normalize once for every policy check (NFKC, fold, contractions, whitespace).
 
     ``str.split()`` with no arguments treats every Unicode whitespace
     character (including NBSP, thin space, and full-width space) as a
-    separator, so this one call handles tabs, newlines, and exotic spaces.
+    separator, so the final join handles tabs, newlines, and exotic spaces.
     """
-    return " ".join(query.split())
+    folded = (
+        unicodedata.normalize("NFKC", query).translate(_LOOKALIKE_FOLD).translate(_APOSTROPHE_FOLD)
+    )
+    expanded = _expand_contractions(folded)
+    return " ".join(expanded.split())
