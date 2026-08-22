@@ -487,7 +487,7 @@ def compare_reports(base: dict[str, object], candidate: dict[str, object]) -> di
 BASELINE_SCHEMA_VERSION = 2
 
 # Latency evidence is recorded in the accepted baseline as measured
-# promotion evidence (v9 reviewer finding 4): the planner fingerprint and
+# promotion evidence: the planner fingerprint and
 # declared budget are deterministic and gate-compared; the measured warm
 # medians/p95s and the machine note are machine-dependent evidence and are
 # intentionally NOT gate-compared (verify-baseline must never flake on

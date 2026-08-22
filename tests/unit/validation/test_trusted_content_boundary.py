@@ -1,4 +1,4 @@
-"""Trusted-content boundary tests (R003).
+"""Trusted-content boundary tests.
 
 A citation proves that a quote occurs in evidence; it never proves arbitrary
 generated prose. These tests pin the invariant that untrusted

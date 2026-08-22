@@ -1,4 +1,4 @@
-"""Split generator adapter tests (Plan 007).
+"""Split generator adapter tests.
 
 ``adapters/generation/extractive.py`` and ``adapters/generation/openai.py``
 both satisfy the :class:`AnswerGenerator` port contract, return typed
@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-pytest.importorskip("openai")  # optional generation-openai group (Plan 012)
+pytest.importorskip("openai")  # optional generation-openai group
 
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
 from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator

@@ -41,7 +41,7 @@ def test_normalization_does_not_strip_punctuation() -> None:
     assert normalize_query("What does aspirin interact with?") == "What does aspirin interact with?"
 
 
-# --- v9 Plan 002b: deterministic contraction expansion + unicode folding ---
+# --- deterministic contraction expansion + unicode folding ---
 
 
 def test_expands_negated_modal_contractions() -> None:

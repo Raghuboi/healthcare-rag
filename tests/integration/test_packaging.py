@@ -1,4 +1,4 @@
-"""Packaging-layout contract tests for the mechanical src/ migration (Plan 002)."""
+"""Packaging-layout contract tests for the mechanical src/ layout migration."""
 
 from __future__ import annotations
 

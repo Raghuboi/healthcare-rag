@@ -1,4 +1,4 @@
-"""``normalize_span`` invariants (Plan 011).
+"""``normalize_span`` invariants.
 
 The citation validator's span normalization must be idempotent and must
 collapse every Unicode whitespace run to a single space while preserving

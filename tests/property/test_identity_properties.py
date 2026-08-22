@@ -1,4 +1,4 @@
-"""Chunk identity and index-fingerprint invariants (Plan 011).
+"""Chunk identity and index-fingerprint invariants.
 
 Property tests target real invariants only: chunk IDs are deterministic,
 insensitive to whitespace runs, and collision-resistant to material changes

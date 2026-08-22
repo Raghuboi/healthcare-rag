@@ -1,4 +1,4 @@
-"""ApplicationRuntime resource-ownership and lifecycle contract tests (Plan 004/007 repair).
+"""ApplicationRuntime resource-ownership and lifecycle contract tests.
 
 The runtime accepts an optional *borrowed* :class:`AnswerGenerator` (never a
 provider client) and closes only the adapter-owned generator it created
@@ -8,7 +8,7 @@ closed here.
 
 import pytest
 
-pytest.importorskip("openai")  # optional generation-openai group (Plan 012)
+pytest.importorskip("openai")  # optional generation-openai group
 
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
 from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator

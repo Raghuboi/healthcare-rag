@@ -13,7 +13,8 @@ structured chunking were proposed as improvements; each adds model
 download, memory, latency, and dependency-surface cost to the
 credential-free clone story. Raw BM25 and cosine scores are not calibrated,
 and the reviewed offline suite is intentionally small (54 development
-cases). Every candidate was measured on the frozen reviewed suite with
+cases at the time; now 67 development cases plus a separate 6-case
+retrieval holdout). Every candidate was measured on the frozen reviewed suite with
 pinned models and full provenance; after measurement the experimental
 implementations were removed from the supported tree, and their evidence is
 preserved here, in `docs/evaluation.md`, and in git history (metadata only -

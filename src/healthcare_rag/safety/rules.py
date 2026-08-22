@@ -3,7 +3,7 @@
 Every behavior rule lives here as a :class:`RuleSpec` with a stable id,
 category, priority, disposition/reason vocabulary, and a compiled pattern.
 Pattern strings are byte-for-byte the reviewed semantics; changing one
-requires the operator-review path (safety/AGENTS.md: a rule change must add
+requires the human-review path (safety/AGENTS.md: a rule change must add
 a table test, a precedence/collision test, and a reviewed eval case).
 
 Policy is ordered by authority and requested action, not by vocabulary:

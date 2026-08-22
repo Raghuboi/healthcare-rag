@@ -1,4 +1,4 @@
-"""Deterministic citation validator tests (Plan 007).
+"""Deterministic citation validator tests.
 
 ``support_answer`` creates a :class:`SupportedAnswer` only when every claim
 cites known unique evidence IDs with exact normalized spans of raw authority
