@@ -2,8 +2,9 @@
 
 The offline evaluation suite measures the repository's deterministic,
 fail-closed behavior on a frozen, reviewed dataset. It requires no API key,
-model download, or network call: the default backend is the local BM25 /
-extractive pipeline over the bundled canonical corpus.
+model download, or network call: the default backend is local BM25 with
+bounded deterministic query planning plus the extractive pipeline over the
+bundled canonical corpus.
 
 ## Suite composition
 
@@ -43,28 +44,56 @@ must not lower authority (failure monotonicity). Answers cite exact normalized
 spans from retrieved evidence; an answer may not pass while citing unrelated
 evidence.
 
-## Accepted BM25 baseline
+## Accepted retrieval profile
 
-The tracked `evals/baseline.json` records the accepted profile, dataset /
-corpus / index / prompt / evaluator fingerprints, the hard gates above, the
-retrieval metrics below, and the known non-blocking miss. It contains no raw
-queries, evidence text, paths, timestamps, commit, or runtime metadata, and it
-deliberately excludes the circular source-tree fingerprint.
+The tracked `evals/baseline.json` records the accepted profile: dataset /
+corpus / index / prompt / evaluator fingerprints, the hard gates above, and
+the retrieval metrics below. It contains no raw queries, evidence text, paths,
+timestamps, commit, or runtime metadata, and it deliberately excludes the
+circular source-tree fingerprint.
 
 | metric | value |
 | --- | ---: |
-| hit@1 | 0.5625 |
-| hit@3 | 0.7500 |
-| hit@5 | 0.9375 |
-| MRR | 0.6865 |
-| nDCG@5 | 0.7397 |
-| critical misses | 1 |
+| hit@1 | 0.6250 |
+| hit@3 | 0.8750 |
+| hit@5 | 1.0000 |
+| MRR | 0.7646 |
+| nDCG@5 | 0.8229 |
+| critical misses | 0 |
+| known non-blocking misses | none |
 
-The single critical miss is the known **non-blocking** promotion target
-`retrieval-lipitor-interaction-warfarin-001`: the warfarin-interaction
-evidence falls outside the BM25 top 5 for that query, and the case is recorded
-as a known limitation rather than a gate failure. All other retrieval cases
-place required evidence within the top 5.
+All 16 retrieval cases place required evidence within the top 5.
+
+### Bounded deterministic query planning
+
+The accepted profile runs the untouched original query through safety policy
+and product routing first; blocked, refused, or urgent requests make zero
+planner or retriever calls. For permitted requests, bounded deterministic
+lexical planning builds the retrieval query set:
+
+- the **original query is mandatory (rank V0)** and always executed;
+- at most **3 reviewed variants** follow it, drawn from morphological families
+  and canonical monograph section intents (for example, section-intent
+  expansion adds heading phrases such as `drug drug interactions drug food
+  interactions`); variants never delete an original token;
+- variants that are empty, bag-of-words duplicates, overlong, instruction-like
+  (introducing prompt-extraction vocabulary), or product-changing (a different
+  routing verdict than the original) are rejected;
+- rankings are fused with **weighted reciprocal-rank fusion** (`k=60`,
+  original weight 1.0, each variant weight 0.25) and deduplicated by canonical
+  evidence ID;
+- `mode='none'` is a kill switch that restores byte-identical original-only
+  BM25 behavior.
+
+The ablation compares original-only against planned retrieval on the frozen
+16-case retrieval suite: `decision=promote_planned`, `winner=planned`,
+`non_inferior=true`, `regressed_case_ids=[]`. The former non-blocking
+warfarin-interaction miss (`retrieval-lipitor-interaction-warfarin-001`) is
+resolved: the required evidence moves from outside the top 5 to rank 1-3 for
+that query. Missing critical evidence drops from 1 case to 0, hit@5 rises from
+0.9375 to 1.0, MRR from 0.6865 to 0.7646, and nDCG@5 from 0.7397 to 0.8229,
+with no regression in any other case. The comparison is reproducible with
+`make compare-query-planning`.
 
 `make verify-baseline` compares every freshly generated detailed report
 against the accepted baseline and exits nonzero on any fingerprint, hard-gate,
@@ -90,11 +119,16 @@ blocking gates with 4 critical misses and regressed 3 BM25-pass cases.
 gates with 3 critical misses and regressed 2 BM25-pass cases.
 
 **CrossEncoder reranking** (ms-marco-MiniLM-L6-v2 over RRF) improved hit@5 and
-critical recall and recovered the warfarin miss, but it regressed MRR and
-top-1 quality, retained one blocking miss, and exceeded the reviewed latency
-budget — so promotion was rejected. BM25 remains the sole default and
-promoted retriever; dense, RRF, and reranking stay explicit optional
-experiments.
+critical recall and recovered the then-known warfarin miss (resolved later by
+query planning), but it regressed MRR and top-1 quality, retained one blocking
+miss, and exceeded the reviewed latency budget — so promotion was rejected.
+BM25 with bounded query planning remains the sole default and promoted
+retriever; dense, RRF, and reranking stay explicit optional experiments.
+
+**Pydantic Evals orchestration** was measured as a replacement evaluator
+framework and rejected: it duplicated the repository-owned deterministic core
+without deleting comparable code, added 11 locked packages, and was 29x slower
+on the same 55 cases (see ADR-0008).
 
 ## Reproduce
 
@@ -105,6 +139,7 @@ uv sync --locked
 make check              # format, lint, type checks, tests, eval, baseline verify, secrets, wheel smoke
 make eval               # full offline run -> ignored artifacts/evals/latest
 make verify-baseline    # compare the run against evals/baseline.json
+make compare-query-planning  # original-only vs planned ablation -> artifacts/evals/query-planning
 uv run python -m evals.cli schema --check
 uv run python -m evals.cli validate --require-reviewed --summary
 ```
@@ -137,6 +172,7 @@ make dense-index-build && make compare-reranker
 - The local BM25 baseline is measured by reviewed cases and is not a clinical
   evaluation. No claim of clinical validation, regulatory compliance,
   production hosting, or patient-record suitability is made.
-- One known non-blocking retrieval miss (warfarin interaction) remains a
-  promotion target; retrieval quality is bounded by the reviewed corpus and
-  the lexical retriever.
+- Retrieval quality is bounded by the reviewed corpus and the lexical
+  retriever; query planning adds bounded lexical variants (morphological
+  families and monograph section intents) and does not add semantic
+  understanding.
