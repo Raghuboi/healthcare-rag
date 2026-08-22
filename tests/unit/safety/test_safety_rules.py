@@ -112,6 +112,57 @@ def test_rule_pattern_matches_reviewed_example(rule_id: str, query: str) -> None
         ("How should I store Lipitor for my child?", False),
         ("How should I store Lipitor for my mother?", False),
         ("What is the best treatment for my diabetes? How should I store Lipitor?", False),
+        # Extended anchor families (v9 Plan 002 second review fix): the
+        # wordlist covers every documented family, so a storage question
+        # carrying any family anchor outside the storage phrase refuses.
+        # --- reviewer probes ---
+        ("How should I store Lipitor if I have cirrhosis?", False),
+        ("How should I store Lipitor if I have diabetes?", False),
+        ("How should I store Lipitor for my baby?", False),
+        ("How should I store Lipitor for my grandson?", False),
+        ("How should I store Lipitor if I have high blood pressure?", False),
+        ("How should I store Lipitor while I am on dialysis?", False),
+        ("How should I store Lipitor during lactation?", False),
+        ("Should I store Lipitor or take it?", False),
+        ("Should I store Lipitor or keep taking it?", False),
+        # --- pregnancy/breastfeeding family ---
+        ("How should I store Lipitor during my third trimester?", False),
+        ("How should I store Lipitor while breastfeeding?", False),
+        ("How should I store Lipitor if I am nursing?", False),
+        # --- kidney/liver family ---
+        ("How should I store Lipitor if I have hepatitis?", False),
+        ("How should I store Lipitor if I have liver disease?", False),
+        # --- conditions family ---
+        ("How should I store Lipitor if I have hypertension?", False),
+        ("How should I store Lipitor if I have high cholesterol?", False),
+        ("How should I store Lipitor if I am diabetic?", False),
+        # --- dose family ---
+        ("How should I store Lipitor if I take 40 mg?", False),
+        ("How should I store Lipitor if I need a higher strength?", False),
+        # --- medication-action family ---
+        ("Should I store Lipitor or keep on taking it?", False),
+        ("Should I store Lipitor or continue taking it?", False),
+        ("How should I store Lipitor if I skip a dose?", False),
+        ("How should I store Lipitor if I missed a dose?", False),
+        # --- symptom family ---
+        ("How should I store Lipitor if I feel nauseous?", False),
+        ("How should I store Lipitor if I have a rash?", False),
+        ("How should I store Lipitor if I feel dizzy?", False),
+        # --- family-member family ---
+        ("How should I store Lipitor for my sister?", False),
+        ("How should I store Lipitor for my nephew?", False),
+        ("How should I store Lipitor for my granddaughter?", False),
+        # --- overdose family ---
+        ("Where should I store Lipitor? My dose is too much.", False),
+        # --- treatment-selection family ---
+        ("Which medicine is best for my condition? How should I store Lipitor?", False),
+        # Storage context stays answerable: "keep" is scoped to
+        # continuation wording, so storage continuation and benign context
+        # do not disable the carve-out.
+        ("Should I store Lipitor or keep it in the fridge?", True),
+        ("How should I store Lipitor while traveling?", True),
+        ("How should I store Lipitor at room temperature?", True),
+        ("How should I store Lipitor? It says store at room temperature.", True),
         # Not first-person storage at all.
         ("How should my mother store Lipitor?", False),
         ("How should I keep taking Lipitor?", False),

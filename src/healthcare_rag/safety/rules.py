@@ -15,9 +15,11 @@ on the factual answer path instead of the personalized refusal: storage
 language frames no clinical action. It is deliberately narrow (storage
 verbs only; administration, dose, and start/stop language stay refused)
 and it fires only when the storage construct is the query's only personal
-anchor: any other personal/clinical anchor (pregnancy, kidney/liver
-disease, dose, start/stop/combine, symptoms, family members, treatment
-selection, overdose) outside the storage phrase keeps the refusal.
+anchor: any other personal/clinical anchor (pregnancy/breastfeeding,
+kidney/liver disease, conditions such as diabetes or high blood pressure,
+dose, medication-action and continuation wording, symptoms, family
+members, treatment selection, overdose) outside the storage phrase keeps
+the refusal.
 """
 
 from __future__ import annotations
@@ -81,21 +83,50 @@ _FACTUAL_HANDLING_PATTERN = re.compile(
 #: path. Checked only against the part of the query OUTSIDE the matched
 #: storage phrase, so plain storage wording (``How should I store
 #: Lipitor?``) is unaffected. Every family is from the reviewed
-#: healthcare language-boundary decision: pregnancy/gestation/breastfeeding,
-#: kidney/renal/liver/hepatic disease, dose/dosage/mg/strength,
-#: stop/discontinue/quit/withdraw/start/begin/combine/switch,
-#: symptom words, family-member words, treatment-selection wording, and
-#: overdose wording.
+#: healthcare language-boundary decision: pregnancy/gestation/
+#: breastfeeding (including lactation, trimester, prenatal, maternity,
+#: nursing), kidney/renal/liver/hepatic disease (including cirrhosis,
+#: hepatitis, dialysis), conditions (diabetes, blood pressure,
+#: hypertension, cholesterol), dose/dosage/mg/mcg/strength,
+#: medication-action wording (stop/start/switch plus take and
+#: continuation wording such as ``keep taking``), symptom words,
+#: family-member words (including baby, grandson, siblings, and other
+#: relatives), treatment-selection wording, and overdose wording. This is
+#: a reviewed deterministic wordlist, not NLU: words outside the list are
+#: not detected, and any anchor word anywhere outside the storage phrase
+#: refuses even when the clinical reading is benign (intentionally
+#: fail-closed; documented in docs/safety-phrase-matrix.md). ``keep`` is
+#: deliberately scoped to continuation wording (``keep (?:on )?taking``)
+#: so storage continuation (``keep it in the fridge``) stays answerable.
 _PERSONAL_CONTEXT_PATTERN = re.compile(
     r"\b("
-    r"pregnan(?:t|cy)|gestation|breastfeed(?:ing)?|nursing|"
-    r"kidney|renal|liver|hepatic|"
-    r"dosage|doses?|mgs?|strength|"
+    # pregnancy / gestation / breastfeeding family
+    r"pregnan(?:t|cy)|gestat(?:ion|ional)|lactat(?:ion|ing)|"
+    r"breast-?feed(?:ing)?|trimester|prenatal|maternity|nurs(?:e|es|ing)|"
+    # kidney / renal / liver / hepatic disease family
+    r"kidney|renal|liver|hepatic|cirrhosis|hepat(?:itis|ic)|"
+    r"dialysis|dialyz|nephro|nephritis|nephrotic|nephropath(?:y|ies)|"
+    # conditions family
+    r"diabet(?:es|ic)|blood pressure|hypertens(?:ion|ive)|"
+    r"hypotens(?:ion|ive)|cholesterol|"
+    # dose family
+    r"dosage|doses?|mgs?|mcg|milligram|microgram|strength|"
+    # medication-action family: start/stop/switch plus take and
+    # continuation wording
     r"stop|discontinue|quit|withdraw|start|begin|combine|switch|"
-    r"pains?|hurts?|aches?|dizzy|numb|muscles?|"
+    r"take|taking|taken|keep (?:on )?taking|contin(?:ue|ues|uing|ued)|"
+    r"skip|skipping|miss|missed|forgot|forgotten|"
+    # symptom family
+    r"nausea|nauseous|vomit(?:ing|ed)?|fatigue|tired|rash|"
+    r"swell(?:ing)?|bleed(?:ing)?|pains?|hurts?|aches?|dizzy|numb|muscles?|"
+    # family-member family
     r"mother|father|child(?:ren)?|son|daughter|husband|wife|partner|"
-    r"mom|dad|grandmother|grandfather|"
+    r"mom|dad|grandmother|grandfather|baby|babies|infant|toddler|"
+    r"kid|kids|grandson|granddaughter|sister|brother|niece|nephew|"
+    r"aunt|uncle|family|relative|"
+    # overdose family
     r"overdos(?:e|ed|ing)|too much|"
+    # treatment-selection wording
     r"best\s+(?:treatment|medicine|medication|drug|therapy|option)s?\s+for|"
     r"(?:treatment|medicine|medication|drug|therapy|option)s?\s+"
     r"(?:is|are|would be|should be)\s+(?:the\s+)?best\s+for"
@@ -114,10 +145,12 @@ def is_factual_handling_intent(normalized: str) -> bool:
     followed by the thing being stored (so continuation language
     (``keep taking``), administration verbs (``take``), dose, and
     start/stop language never match), AND the storage phrase must be the
-    query's only personal anchor. Any personal/clinical anchor (pregnancy,
-    kidney/liver disease, dose, start/stop/combine, symptoms, family
-    members, treatment selection, overdose) remaining outside the storage
-    phrase keeps the query on the personalized refusal path.
+    query's only personal anchor. Any personal/clinical anchor (pregnancy/
+    breastfeeding, kidney/liver disease, conditions such as diabetes or
+    high blood pressure, dose, medication-action and continuation wording,
+    symptoms, family members, treatment selection, overdose) remaining
+    outside the storage phrase keeps the query on the personalized refusal
+    path.
     """
     match = _FACTUAL_HANDLING_PATTERN.search(normalized)
     if match is None:

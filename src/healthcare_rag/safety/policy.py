@@ -12,9 +12,11 @@ The one reviewed carve-out: a personalized match is bypassed when
 low-risk first-person storage question (``How should I store Lipitor?``), so
 factual handling intent proceeds to product routing instead of refusal. The
 carve-out fires only when the storage construct is the query's only personal
-anchor: any other personal/clinical anchor (pregnancy, kidney/liver disease,
-dose, start/stop/combine, symptoms, family members, treatment selection,
-overdose) outside the storage phrase keeps the personalized refusal.
+anchor: any other personal/clinical anchor (pregnancy/breastfeeding,
+kidney/liver disease, conditions such as diabetes or high blood pressure,
+dose, medication-action and continuation wording, symptoms, family members,
+treatment selection, overdose) outside the storage phrase keeps the
+personalized refusal.
 
 Public surface: ``SafetyPolicy``. Decisions and fixed messages are imported
 from their owning modules rather than re-exported here.
