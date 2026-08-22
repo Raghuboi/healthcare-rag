@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline verify-baseline eval-accept eval-compare compare-query-planning secret-scan package-smoke check audit
+.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline verify-baseline eval-accept eval-compare compare-query-planning secret-scan package-smoke check-fast check release-check audit
 
 sync:
 	uv sync --locked
@@ -48,7 +48,23 @@ package-smoke:
 	uv build --wheel --out-dir dist
 	uv run python scripts/smoke_wheel.py dist/healthcare_rag-0.2.0-py3-none-any.whl
 
-check: format lint typecheck docstrings test eval compare-query-planning verify-baseline secret-scan package-smoke
+# Fast inner loop: static gates plus the focused high-signal test cohorts.
+# No coverage run and no wheel build here; offline after sync.
+check-fast: format lint typecheck docstrings
+	uv run pytest tests/unit tests/contract tests/property
+
+# Authoritative offline gate: check-fast, then the full suite with coverage,
+# the deterministic eval, the query-planning comparison (the holdout is part
+# of the accepted baseline and verify-baseline refuses to run without its
+# report), baseline verification, and the secret scan. Wheel build/smoke and
+# the network-dependent audit stay out of the inner loop on purpose.
+check: check-fast test eval compare-query-planning verify-baseline secret-scan
+
+# Release gate: full check, then a non-editable wheel build + smoke and a
+# clean-tree assertion (git status must be empty; artifacts/ and dist/ are
+# git-ignored build products, not tracked state).
+release-check: check package-smoke
+	@test -z "$$(git status --porcelain)" || { echo "FAIL: tree not clean after release-check"; git status --porcelain; exit 1; }
 
 audit:
 	uv run pip-audit

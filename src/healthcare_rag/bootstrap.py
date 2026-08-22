@@ -5,17 +5,16 @@ application graph once, creates an adapter-owned generator (which owns its
 provider client) when configured, and closes only the resources it created.
 A caller-supplied generator is borrowed and never closed here. No import-time
 network or provider I/O happens anywhere in this module, and the provider SDK
-is never imported or referenced here; provider construction happens inside
-the OpenAI adapter factory.
+is never imported at module load: the OpenAI adapter is imported lazily inside
+:func:`create_owned_generator`, which runs only in the ``GENERATOR=openai``
+configuration branch with the optional ``generation-openai`` group installed.
 """
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
-from healthcare_rag.adapters.generation.openai import (
-    OwnedOpenAIGenerator,
-    create_owned_generator,
-)
 from healthcare_rag.adapters.retrieval.local_bm25 import (
     DeterministicQueryPlanner,
     LocalBM25Retriever,
@@ -27,6 +26,26 @@ from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.safety.routing import route_products
 from healthcare_rag.settings import Settings
+
+if TYPE_CHECKING:
+    # Annotation-only reference: never executed, so importing this module
+    # never touches the optional ``generation-openai`` SDK.
+    from healthcare_rag.adapters.generation.openai import OwnedOpenAIGenerator
+
+
+def create_owned_generator(api_key: str, model: str) -> OwnedOpenAIGenerator:
+    """Create an adapter-owned OpenAI generator, importing the adapter lazily.
+
+    The default install has no ``openai`` SDK: the adapter module is imported
+    only when this factory is actually called (``GENERATOR=openai`` with the
+    ``generation-openai`` group installed). Keeping the name module-level lets
+    tests patch the composition-root factory without importing the SDK.
+    """
+    from healthcare_rag.adapters.generation.openai import (
+        create_owned_generator as _create_owned_generator,
+    )
+
+    return _create_owned_generator(api_key, model)
 
 
 class ApplicationRuntime:

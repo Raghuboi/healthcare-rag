@@ -37,16 +37,23 @@ invariants below.
 ```bash
 uv python install 3.12
 uv sync --locked
-make check             # authoritative offline gate
-make eval              # full offline suite -> ignored artifacts/evals/latest
-make verify-baseline   # compare fresh report vs accepted baseline
+make check-fast       # fast inner loop: format, lint, mypy, docstrings, focused tests
+make check            # authoritative offline gate: check-fast + full tests with coverage
+                      # + eval + query-planning comparison + baseline verify + secret scan
+make release-check    # release gate: check + wheel build + wheel smoke + clean tree
+make eval             # full offline suite -> ignored artifacts/evals/latest
+make verify-baseline  # compare fresh report vs accepted baseline
 make compare-query-planning  # original-only vs planned ablation (dev + holdout)
-make eval-accept       # explicit, review-gated baseline update
-make audit             # explicit network-dependent dependency scan
+make eval-accept      # explicit, review-gated baseline update
+make audit            # explicit network-dependent dependency scan
 uv run healthcare-rag "What adverse reactions are listed for Lipitor?"
 ```
 
-`make check` runs all gates above; hermetic and offline after sync. `make audit` is the only network-dependent gate.
+`make check` runs all static, test, and eval gates above; hermetic and
+offline after sync. Wheel build/smoke run only in `make release-check`.
+`make audit` is the only network-dependent gate. OpenAI generation is opt-in
+(`uv sync --locked --group generation-openai`); the default sync, CLI, eval,
+and wheel smoke run fully without the SDK.
 
 ## Tests, evals, completion
 

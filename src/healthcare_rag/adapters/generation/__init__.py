@@ -1,11 +1,12 @@
 """Bounded answer generators, one module per adapter.
 
-Both adapters satisfy the :class:`AnswerGenerator` port and return untrusted
-:class:`GeneratedAnswer` content; validation is left to trusted application
-code. Provider SDK types never leave ``openai.py``.
+The extractive adapter is the default runtime path. The OpenAI adapter is an
+opt-in extra (``generation-openai`` group): its module imports the provider
+SDK, so it is never imported at package load — the composition root imports
+it lazily only when ``GENERATOR=openai`` is configured. Provider SDK types
+never leave ``openai.py``.
 """
 
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
-from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator
 
-__all__ = ["ExtractiveAnswerGenerator", "OpenAIAnswerGenerator"]
+__all__ = ["ExtractiveAnswerGenerator"]

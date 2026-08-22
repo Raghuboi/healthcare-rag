@@ -18,7 +18,6 @@ import re
 import pytest
 from pydantic import ValidationError
 
-from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.generation.contracts import (
@@ -198,9 +197,11 @@ def test_evidence_block_rendering_is_deterministic_and_ordered() -> None:
 @pytest.mark.asyncio
 async def test_openai_adapter_uses_versioned_prompt_resources() -> None:
     """The OpenAI adapter must build its messages from the versioned resources."""
+    pytest.importorskip("openai")  # optional generation-openai group (Plan 012)
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
+    from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator
     from healthcare_rag.domain.evidence import Citation
 
     parsed = GeneratedAnswer(
@@ -243,7 +244,10 @@ async def test_openai_adapter_uses_versioned_prompt_resources() -> None:
 def test_openai_adapter_rejects_prompt_schema_version_drift(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    pytest.importorskip("openai")  # optional generation-openai group (Plan 012)
     from types import SimpleNamespace
+
+    from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator
 
     drifted = PromptSpec(
         id="answer.system",
