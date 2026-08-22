@@ -10,8 +10,9 @@ Read root `AGENTS.md` first.
   dense/RRF, 0007 rejected CrossEncoder promotion, 0008 eval orchestration)
   with context, decision, consequences, alternatives, and reopen triggers.
   ADRs do not repeat implementation instructions.
-- `docs/evaluation.md` — the accepted BM25 baseline and the measured
-  rejections (chunking, dense, RRF, reranking). Keep it consistent with
+- `docs/evaluation.md` — the accepted retrieval profile (BM25 with bounded
+  deterministic query planning) and the measured rejections (chunking, dense,
+  RRF, reranking, eval orchestration). Keep it consistent with
   `evals/baseline.json` and the ADRs.
 - `docs/*.pdf` — the bundled source monographs (also packaged into the wheel).
 
