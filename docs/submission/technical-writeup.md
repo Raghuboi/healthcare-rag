@@ -68,7 +68,7 @@ The default runtime uses the committed corpus, deterministic product routing, lo
 
 I removed unused Docling, Transformers, Weaviate, vector-store, and RAG-framework dependencies from the active project after preserving baseline evidence in Git history. The lightweight ingestion contract records source SHA-256, schema/parser/chunker fingerprints, embedding model, headings, pages, and deterministic content/provenance chunk IDs. The migration command writes atomically and produces byte-identical output for identical inputs.
 
-Three ADRs record the product boundary, the fail-closed sequential flow, and the deterministic local baseline.
+Four ADRs record the product boundary, the fail-closed sequential flow, the deterministic local baseline, and the measured-retrieval scope (BM25 baseline promoted; dense/rerank candidates gated on a reviewed evidence set).
 
 ### Direction 3: regression and evaluation safety net
 

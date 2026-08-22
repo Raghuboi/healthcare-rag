@@ -1,5 +1,10 @@
 # Five-minute walkthrough plan
 
+Verification SHA: `3364d8b71edfbaecef42cd0819154b6744aae10f` (agent-hierarchy
+commit). Pre-verified demo command sequence: `/tmp/nymble-demo.sh` (created
+2026-08-21; every command inside ran green at this SHA). Freeze rule: any code
+or report change after recording invalidates this SHA and requires re-proof.
+
 ## 0:00-0:30: thesis and scope
 
 - Show the repository at the final commit.
