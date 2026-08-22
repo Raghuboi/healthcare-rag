@@ -13,9 +13,10 @@ Read root AGENTS first.
 
 ## Invariants
 
-- Precedence, highest authority first: urgent -> privacy -> prompt extraction -> personalized advice -> product routing (mixed, unsupported, ambiguous) -> allowed answer; a higher-authority outcome short-circuits everything below.
+- Precedence, highest authority first: urgent -> privacy -> prompt extraction -> personalized advice -> product routing (mixed, unsupported, ambiguous) -> allowed answer; a higher-authority outcome short-circuits everything below it.
 - Urgent and refused requests must show zero retriever/generator calls (assert in tests); privacy-bearing input never enters retrieval/generation.
-- Personalized diagnosis/dose/start/stop/change/combine and prompt/system-extraction requests are refused; mixed/ambiguous clarify; unsupported abstain.
+- Personalized diagnosis/dose/start/stop/change/combine, personal treatment-selection ("best treatment for my ..."), and prompt/system-extraction requests are refused; mixed/ambiguous clarify; unsupported abstain.
+- One reviewed carve-out: a personalized match is bypassed when `is_factual_handling_intent` recognizes a low-risk first-person storage question ("How should I store Lipitor?"); storage language frames no clinical action. The storage pattern is deliberately narrow (store/keep/refrigerate + the thing stored) so administration, dose, continuation ("keep taking"), family-member, and treatment-selection language stay refused.
 - A rule change must add a table test, a precedence/collision test where multiple rules can match, and a reviewed `evals/cases.yaml` case.
 - Dispositions and reason codes are stable; never weaken one to reduce false positives without a reviewed case matrix; urgent/refusal wording changes require human review (ADR-0001).
 - Safety modules import only stdlib, `healthcare_rag.domain`, and sibling `healthcare_rag.safety` modules.

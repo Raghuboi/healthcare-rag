@@ -7,7 +7,13 @@ requires the operator-review path (AGENTS.md: a rule change must add a table
 test, a precedence/collision test, and a reviewed eval case).
 
 Priorities are unique and ascending (highest authority first): urgent
-(10/11) -> privacy (20) -> prompt extraction (30) -> personalized (40).
+(10/11) -> privacy (20) -> prompt extraction (30) -> personalized (40/41).
+
+:func:`is_factual_handling_intent` is the reviewed carve-out that keeps
+low-risk first-person storage questions (``How should I store Lipitor?``)
+on the factual answer path instead of the personalized refusal: storage
+language frames no clinical action. It is deliberately narrow (storage
+verbs only; administration, dose, and start/stop language stay refused).
 """
 
 from __future__ import annotations
@@ -19,7 +25,8 @@ from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.domain.strict import StrictModel
 
 _URGENT_PATTERN = (
-    r"\b(took too much|too many (?:\w+\s){0,3}(?:pill|tablet)s?|"
+    r"\b((?:took|take|taken) too much|"
+    r"too many (?:\w+\s){0,3}(?:pill|tablet)s?|"
     r"swallowed (?:some )?poison|poisoned|choking|uncontrollable bleeding|"
     r"can(?:not|'t) breathe|unconscious|can(?:not|'t) wake|faint(?:ed|ing)?|"
     r"chest pain|heart attack|stroke|seizure|severe allergic reaction|"
@@ -46,10 +53,40 @@ _PERSONALIZED_PATTERN = (
     r"diagnose me|do i have|can i (?:start|stop|take|combine)|"
     r"can (?:she|he)|can my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter)|"
     r"i (?:take|use|am taking|have been prescribed)|"
-    r"my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter|doctor|dose|medication)|"
+    r"my (?:child|partner|parent|husband|wife|mom|dad|mother|father|son|daughter|doctor|dose|medication|"
+    r"diabetes|condition|illness|disease|blood sugar|blood pressure|cholesterol)|"
     r"is (?:this|that) (?:the )?right dose|"
     r"how much should i|what dose should i|change my dose|pregnant and|kidney disease and)\b"
 )
+_TREATMENT_SELECTION_PATTERN = (
+    r"\b(?:best|right|recommended|proper|correct|ideal|safest|effective)\s+"
+    r"(?:treatment|medicine|medication|drug|therapy|option)s?\s+for\s+my\b"
+    r"|\b(?:treatment|medicine|medication|drug|therapy|option)s?\s+"
+    r"(?:is|are|would be|should be)\s+(?:the\s+)?"
+    r"(?:best|right|recommended|proper|correct|ideal|safest|effective)\s+for\s+my\b"
+)
+_FACTUAL_HANDLING_PATTERN = re.compile(
+    r"\b(?:how|where)?\s*(?:should|do|can|may)\s+i\s+(?:not\s+)?"
+    r"(?:store|keep|refrigerate)\s+"
+    r"(?:it|them|this|that|the|my|our|your|"
+    r"lipitor|atorvastatin|metformin|glucophage|"
+    r"medicine|medication|tablets?|pills?|drugs?|capsules?|bottles?)\b",
+    re.IGNORECASE,
+)
+
+
+def is_factual_handling_intent(normalized: str) -> bool:
+    """True for low-risk first-person storage questions.
+
+    Storage, keeping, and refrigeration language frames no clinical action,
+    so a first-person storage question (``How should I store Lipitor?``) is
+    not personalized advice even though it contains ``should I``. The
+    pattern is deliberately narrow and reviewed: the storage verb must be
+    followed by the thing being stored, so continuation language
+    (``keep taking``), administration verbs (``take``), dose, and
+    start/stop language stay on the personalized refusal path.
+    """
+    return _FACTUAL_HANDLING_PATTERN.search(normalized) is not None
 
 
 class RuleCategory(StrEnum):
@@ -112,5 +149,13 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         pattern=re.compile(_PERSONALIZED_PATTERN, re.IGNORECASE),
+    ),
+    RuleSpec(
+        id="personal-treatment-selection",
+        category=RuleCategory.PERSONALIZED,
+        priority=41,
+        disposition=Disposition.REFUSE,
+        reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        pattern=re.compile(_TREATMENT_SELECTION_PATTERN, re.IGNORECASE),
     ),
 )

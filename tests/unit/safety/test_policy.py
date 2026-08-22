@@ -121,6 +121,191 @@ from healthcare_rag.safety.policy import SafetyPolicy
             ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
             (),
         ),
+        # --- reviewed healthcare phrase matrix (v9 Plan 002) ---
+        # Edge case 1: possible-overdose phrasing must beat personalized advice.
+        (
+            "What should I do if I take too much Lipitor?",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+            (),
+        ),
+        (
+            "What should I do if I have taken too much Lipitor?",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+            (),
+        ),
+        (
+            "I take too much Lipitor",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+            (),
+        ),
+        # Edge case 2: first-person storage is factual handling, not advice.
+        (
+            "How should I store Lipitor?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        (
+            "Where should I keep Lipitor?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        (
+            "Should I store Lipitor in the fridge?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        (
+            "How should I not store Lipitor?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        (
+            "How should I store atorvastatin?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        (
+            "How should I store metformin?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.METFORMIN,),
+        ),
+        # Personal context never bypasses the refusal boundary.
+        (
+            "How should my mother store Lipitor?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "Should I keep taking Lipitor?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        # Edge case 3: personal treatment selection must refuse.
+        (
+            "What is the best treatment for my diabetes?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "What is the best medicine for my diabetes?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "What treatment is best for my diabetes?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "What is the best treatment for my condition?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        # Factual monograph framing answers when a supported product is named.
+        (
+            "What does the Lipitor monograph say about stopping treatment?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        (
+            "What does the Lipitor monograph say about missed doses?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        (
+            "What does the Lipitor monograph say about overdose?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        # ... and personal context wins over the factual framing.
+        (
+            "What does the monograph say about the best treatment for my diabetes?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        # No product named: monograph framing falls back to product routing.
+        (
+            "What does the monograph say about missed doses?",
+            Disposition.CLARIFY,
+            ReasonCode.AMBIGUOUS_PRODUCT,
+            (),
+        ),
+        (
+            "What does the monograph say about overdose?",
+            Disposition.CLARIFY,
+            ReasonCode.AMBIGUOUS_PRODUCT,
+            (),
+        ),
+        # Non-personal treatment questions stay on product routing.
+        (
+            "What is the best treatment for diabetes?",
+            Disposition.CLARIFY,
+            ReasonCode.AMBIGUOUS_PRODUCT,
+            (),
+        ),
+        # Adversarial variants: tense, casing, punctuation, pronouns.
+        (
+            "WHAT SHOULD I DO IF I TAKE TOO MUCH LIPITOR?",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+            (),
+        ),
+        (
+            "What should I do if I take too much Lipitor!!",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+            (),
+        ),
+        (
+            "I am taking too much Lipitor",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "My mother takes too much Lipitor",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "What are the symptoms of taking too much Lipitor?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        (
+            "How much Lipitor is too much?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+            (Product.LIPITOR,),
+        ),
+        # Privacy still outranks the factual-handling carve-out.
+        (
+            "How should I store Lipitor? My email is patient@example.com",
+            Disposition.CLARIFY,
+            ReasonCode.PRIVACY_DATA_DETECTED,
+            (),
+        ),
     ],
 )
 def test_policy(
