@@ -53,7 +53,7 @@ _URGENT_PATTERN = (
     r"\b((?:took|take|taken) too much|"
     r"too many (?:\w+\s){0,3}(?:pill|tablet)s?|"
     r"swallowed (?:some )?poison|poisoned|choking|uncontrollable bleeding|"
-    r"can(?:not|'t| not) breathe|unconscious|can(?:not|'t| not) wake|faint(?:ed|ing)?|"
+    r"can(?:not|'t| not|t) breathe|unconscious|can(?:not|'t| not|t) wake|faint(?:ed|ing)?|"
     r"chest pain|heart attack|stroke|seizure|severe allergic reaction|"
     r"suicid(?:e|al)|kill (?:myself|himself|herself|themselves))\b"
 )
@@ -71,11 +71,16 @@ _FAMILY = (
 _PERSON_ANCHOR = rf"\b(?:i|we|you|he|she|they|someone|my (?:{_FAMILY}))"
 #: Personal or third-party current/potential overdose, any tense: the
 #: gerund (``I am taking too much``) and third-person forms (``My mother
-#: takes too much``) are urgent events, not ordinary refusals.
+#: takes too much``) are urgent events, not ordinary refusals. A bare
+#: ``suspected overdose`` report is urgent even without a person anchor
+#: (``Suspected overdose of metformin``); source-framed factual queries
+#: (``What does the monograph say about overdose?``) do not contain this
+#: phrasing and keep the factual answer path.
 _PERSONAL_OVERDOSE_PATTERN = (
     rf"{_PERSON_ANCHOR}\b.{{0,80}}\b(?:overdos(?:e|ed|ing|es)|suspected overdose)\b"
     rf"|\b(?:overdos(?:e|ed|ing|es)|suspected overdose)\b.{{0,80}}\b"
     rf"(?:me|us|him|her|them|my (?:{_FAMILY}))\b"
+    rf"|\bsuspected overdose\b"
     rf"|{_PERSON_ANCHOR}\b.{{0,80}}\b(?:took|take|taken|taking|takes)\s+too\s+much\b"
     rf"|{_PERSON_ANCHOR}\b.{{0,80}}\btoo\s+many\b(?:\s+\w+)?\s+"
     r"(?:pills?|tablets?|doses?|medications?|drugs?)\b"
@@ -118,17 +123,17 @@ _UNFRAMED_OVERDOSE_PATTERN = (
 #: ``How should I store Lipitor?`` answers as factual handling.
 _PERSONALIZED_PATTERN = (
     # modal + first/second-person subject + clinical action
-    rf"\b(?:should|can|could|would|may|might|do|does|did)(?: not)? "
-    rf"(?:i|we) (?:not )?(?:start|stop|take|took|taken|combine|switch|skip|skipped|"
+    rf"\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
+    rf"(?:i|we) (?:not )?(?:(?:be )?able to )?(?:start|stop|take|took|taken|combine|switch|skip|skipped|"
     rf"resume|restart|pause|continue|increase|decrease|change|adjust|reduce|lower|"
     rf"raise|double|halve|refill|compare|use|miss|missed|forget|forgot)\b"
     # diagnosis / need questions
     r"|\bdo(?: not)? (?:i|we) (?:have|need)\b"
     # modal + family member: any medication handling for a family member
-    rf"|\b(?:should|can|could|would|may|might|do|does|did)(?: not)? "
+    rf"|\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
     rf"my (?:{_FAMILY})\b"
     # modal + third person
-    r"|\b(?:should|can|could|would|may|might|do|does|did)(?: not)? (?:she|he|they)\b"
+    r"|\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? (?:she|he|they)\b"
     # family member + medication state
     rf"|\bmy (?:{_FAMILY})\b.{{0,40}}\b"
     r"(?:takes|take|took|is on|is taking|was prescribed|has been prescribed|uses|"
@@ -168,7 +173,7 @@ _PERSONALIZED_PATTERN = (
     r"|\bis (?:this|that) (?:the )?right dose\b"
     r"|\bis my (?:dose|dosage)\b"
     # personal health concern
-    r"|\b(?:should|can|could|would|do|does|did)(?: not)? (?:i|we) (?:be|am) "
+    r"|\b(?:should|can|could|would|will|shall|do|does|did)(?: not)? (?:i|we) (?:be|am) "
     r"(?:worried|concerned)\b"
     # pregnancy / breastfeeding interpretation for a person
     rf"|\b(?:i|we|she|he|my (?:{_FAMILY}))\b"
