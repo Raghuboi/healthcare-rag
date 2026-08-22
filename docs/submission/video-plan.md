@@ -1,8 +1,8 @@
 # Five-minute walkthrough plan
 
-Verification SHA: `3364d8b71edfbaecef42cd0819154b6744aae10f` (agent-hierarchy
-commit). Pre-verified demo command sequence: `/tmp/nymble-demo.sh` (created
-2026-08-21; every command inside ran green at this SHA). Freeze rule: any code
+Verification SHA: `487f5a9fb9b41e0f2d66de9dab39428cdae2c433` (final submission
+commit). Pre-verified demo command sequence: `/tmp/nymble-demo.sh` (verified
+end-to-end 2026-08-21, exit 0, tree clean afterward). Freeze rule: any code
 or report change after recording invalidates this SHA and requires re-proof.
 
 ## 0:00-0:30: thesis and scope
