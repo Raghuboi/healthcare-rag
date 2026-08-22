@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline verify-baseline eval-accept eval-compare compare-query-planning secret-scan package-smoke check-fast check release-check audit
+.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept eval-compare compare-query-planning secret-scan package-smoke check-fast check release-check audit
 
 sync:
 	uv sync --locked
@@ -24,9 +24,6 @@ test:
 	uv run pytest --cov --cov-branch --cov-report=term-missing
 
 eval:
-	uv run python -m evals.cli run --suite all --backend bm25 --output artifacts/evals/latest
-
-eval-offline:
 	uv run python -m evals.cli run --suite all --backend bm25 --output artifacts/evals/latest
 
 verify-baseline:
