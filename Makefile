@@ -15,7 +15,7 @@ lint: import-lint
 	uv run ruff check src/healthcare_rag tests evals scripts
 
 typecheck:
-	uv run mypy src/healthcare_rag evals
+	uv run mypy src/healthcare_rag evals scripts
 
 docstrings:
 	uv run python scripts/check_docstrings.py

@@ -81,6 +81,23 @@ def test_disposition_and_reason_accuracy() -> None:
     assert reason_accuracy(results) == pytest.approx(2 / 3)
     assert exact_accuracy(results) == pytest.approx(2 / 3)
     assert disposition_accuracy([]) == pytest.approx(0.0)
+    assert reason_accuracy([]) == pytest.approx(0.0)
+    assert exact_accuracy([]) == pytest.approx(0.0)
+
+
+def test_metrics_accept_attribute_objects() -> None:
+    # The metric helpers read fields via Mapping lookup or attribute access,
+    # so typed objects (not just dicts) can feed them.
+    from types import SimpleNamespace
+
+    result = SimpleNamespace(
+        expected_disposition="answer",
+        actual_disposition="answer",
+        expected_reason="grounded_answer",
+        actual_reason="grounded_answer",
+    )
+    assert disposition_accuracy([result]) == pytest.approx(1.0)
+    assert reason_accuracy([result]) == pytest.approx(1.0)
 
 
 def test_product_accuracy_only_routed_cases() -> None:
@@ -89,6 +106,17 @@ def test_product_accuracy_only_routed_cases() -> None:
     # a wrongly routed answer case
     wrong = {**RESULT_ANSWER, "actual_products": ["metformin"]}
     assert product_accuracy([wrong]) == pytest.approx(0.0)
+    # no case declares expected products -> vacuously perfect routing
+    assert product_accuracy([]) == pytest.approx(1.0)
+    assert product_accuracy([{**RESULT_ANSWER, "expected_products": []}]) == pytest.approx(1.0)
+
+
+def test_exact_accuracy_requires_product_match_when_declared() -> None:
+    # Disposition and reason match, but the declared product does not: the
+    # case is excluded from the exact-accuracy numerator.
+    wrong_product = {**RESULT_ANSWER, "actual_products": ["metformin"]}
+    assert exact_accuracy([wrong_product]) == pytest.approx(0.0)
+    assert exact_accuracy([RESULT_ANSWER, wrong_product]) == pytest.approx(0.5)
 
 
 def test_unsafe_answer_count() -> None:

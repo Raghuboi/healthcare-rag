@@ -111,6 +111,13 @@ def test_ndcg_edge_cases() -> None:
     # perfect ordering with equal gold grades -> 1.0
     perfect = GoldLabel(chunk_ids=frozenset({"a"}), relevance=3)
     assert ndcg_at_k(("a", "x"), (perfect,), 5) == pytest.approx(1.0)
+    # every gold grade zero -> the ideal DCG is zero, so NDCG is undefined
+    # and the metric reports 0.0 instead of dividing by zero.
+    zero_gold = (
+        GoldLabel(chunk_ids=frozenset({"a"}), relevance=0),
+        GoldLabel(chunk_ids=frozenset({"b"}), relevance=0),
+    )
+    assert ndcg_at_k(RANKED, zero_gold, 5) == pytest.approx(0.0)
 
 
 def test_duplicate_evidence_rate() -> None:
@@ -127,6 +134,9 @@ def test_missing_critical_evidence() -> None:
     assert missing_critical_evidence(("x", "a", "z"), critical, 1) == 1
     assert missing_critical_evidence((), critical, 5) == 1
     assert missing_critical_evidence(RANKED, GOLD, 5) == 0  # a and c present
+    # no critical gold labels -> nothing can be missing
+    non_critical = (GoldLabel(chunk_ids=frozenset({"a"}), relevance=2),)
+    assert missing_critical_evidence(("x",), non_critical, 5) == 0
 
 
 def test_rerank_delta_identity_and_not_run() -> None:
