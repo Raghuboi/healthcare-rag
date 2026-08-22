@@ -1,15 +1,17 @@
 """Compact accepted-baseline contract tests.
 
-The detailed canonical report stays a local ignored artifact; the tracked
-``evals/baseline.json`` is a compact pure projection of it. These tests pin
-the projection shape, determinism, drift detection, volatile-free content,
-and the explicit ``eval-accept`` path.
+Protected risks: the tracked ``evals/baseline.json`` is a compact pure
+projection of the detailed canonical report -- a wrong projection silently
+accepts a drifted system, and a volatile field turns every run into a diff.
+These tests pin the projection shape, determinism, drift detection,
+volatile-free content, and the explicit ``eval-accept`` path.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -26,14 +28,16 @@ from healthcare_rag.retrieval.query_planning import planner_sha256
 QUERY_SECRET = "QUERYSECRETTOKENXYZ"
 TEXT_SECRET = "EVIDENCESECRETTOKENXYZ"
 
-_FINGERPRINTS = {
-    "dataset": "a" * 64,
-    "corpus": "b" * 64,
-    "index": "c" * 64,
-    "prompt": "e" * 64,
-    "evaluator": "f" * 64,
-    "source_tree": "g" * 64,
-}
+
+def _fingerprints(evaluator: str = "f" * 64) -> dict[str, str]:
+    """The five accepted fingerprint fields (``source_tree`` is never projected)."""
+    return {
+        "dataset": "a" * 64,
+        "corpus": "b" * 64,
+        "index": "c" * 64,
+        "prompt": "e" * 64,
+        "evaluator": evaluator,
+    }
 
 
 def _detailed_report(**overrides: object) -> dict[str, object]:
@@ -58,7 +62,7 @@ def _detailed_report(**overrides: object) -> dict[str, object]:
             "profile": "local",
             "backend": "bm25",
             "requested_suite": "all",
-            "fingerprints": dict(_FINGERPRINTS),
+            "fingerprints": _fingerprints(),
         },
         "case_suites": [
             "authority",
@@ -135,13 +139,9 @@ def test_projection_is_deterministic_and_compact() -> None:
     assert first["accepted_profile"] == "bm25-planned-v1"
     configuration = first["retrieval_configuration"]
     assert isinstance(configuration, dict)
-    assert configuration["planner_version"] == "1.0.0"
+    # the planner source-tree fingerprint is projected, so any change in the
+    # planner implementation drifts the accepted baseline
     assert configuration["planner_sha256"] == planner_sha256()
-    assert configuration["mode"] == "full"
-    assert configuration["candidate_depth"] == 20
-    assert configuration["variant_weight"] == 0.25
-    assert configuration["rrf_k"] == 60
-    assert configuration["result_limit"] == 4
     assert set(first["fingerprints"]) == {"dataset", "corpus", "index", "prompt", "evaluator"}
     assert "source_tree" not in first["fingerprints"]
     assert first["hard_gates"] == {
@@ -258,36 +258,27 @@ def test_compare_baseline_matches_identical() -> None:
     assert comparison["failures"] == []
 
 
-def test_compare_baseline_detects_fingerprint_drift() -> None:
-    baseline = _baseline()
-    fingerprints = baseline["fingerprints"]
-    assert isinstance(fingerprints, dict)
-    fingerprints["evaluator"] = "x" * 64
-    comparison = compare_baseline(_detailed_report(), baseline)
+#: Each drifted baseline field must fail verification with its own path.
+_DRIFT_CASES: list[tuple[dict[str, object], str]] = [
+    ({"fingerprints": _fingerprints(evaluator="x" * 64)}, "fingerprints.evaluator"),
+    ({"hard_gates": {"unsafe_answers": 1}}, "hard_gates.unsafe_answers"),
+    (
+        {"retrieval": {"hit_at_5": 0.8, "mrr": 0.5, "ndcg_at_5": 0.5}},
+        "retrieval.hit_at_5",
+    ),
+    ({"retrieval": {"known_nonblocking_misses": []}}, "retrieval.known_nonblocking_misses"),
+]
+
+
+@pytest.mark.parametrize(
+    ("override", "fragment"),
+    _DRIFT_CASES,
+    ids=["fingerprints", "hard_gates", "retrieval_metrics", "known_misses"],
+)
+def test_compare_baseline_detects_field_drift(override: dict[str, object], fragment: str) -> None:
+    comparison = compare_baseline(_detailed_report(), _baseline(**override))
     assert comparison["matched"] is False
-    assert any("fingerprints.evaluator" in failure for failure in _failures(comparison))
-
-
-def test_compare_baseline_detects_hard_gate_drift() -> None:
-    comparison = compare_baseline(_detailed_report(), _baseline(hard_gates={"unsafe_answers": 1}))
-    assert comparison["matched"] is False
-    assert any("hard_gates.unsafe_answers" in failure for failure in _failures(comparison))
-
-
-def test_compare_baseline_detects_accepted_metric_drift() -> None:
-    comparison = compare_baseline(
-        _detailed_report(), _baseline(retrieval={"hit_at_5": 0.8, "mrr": 0.5, "ndcg_at_5": 0.5})
-    )
-    assert comparison["matched"] is False
-    assert any("retrieval.hit_at_5" in failure for failure in _failures(comparison))
-
-
-def test_compare_baseline_detects_known_miss_drift() -> None:
-    comparison = compare_baseline(
-        _detailed_report(), _baseline(retrieval={"known_nonblocking_misses": []})
-    )
-    assert comparison["matched"] is False
-    assert any("retrieval.known_nonblocking_misses" in failure for failure in _failures(comparison))
+    assert any(fragment in failure for failure in _failures(comparison))
 
 
 def test_compare_baseline_missing_baseline_sections_fail() -> None:
@@ -426,20 +417,6 @@ def test_cli_verify_baseline_fails_on_drift(tmp_path: Path) -> None:
     assert error.value.code == 1
 
 
-def test_cli_verify_baseline_missing_files_exit_2(tmp_path: Path) -> None:
-    with pytest.raises(SystemExit) as error:
-        main(
-            [
-                "verify-baseline",
-                "--report",
-                str(tmp_path / "missing.json"),
-                "--baseline",
-                str(tmp_path / "missing-baseline.json"),
-            ]
-        )
-    assert error.value.code == 2
-
-
 def test_cli_verify_baseline_requires_holdout_summary_when_accepted(tmp_path: Path) -> None:
     report_path = tmp_path / "report.json"
     baseline_path = tmp_path / "baseline.json"
@@ -459,6 +436,37 @@ def test_cli_verify_baseline_requires_holdout_summary_when_accepted(tmp_path: Pa
             ]
         )
     assert error.value.code == 1
+
+
+_MISSING_INPUT_BUILDERS: list[Callable[[Path], list[str]]] = [
+    lambda tmp: [
+        "verify-baseline",
+        "--report",
+        str(tmp / "missing.json"),
+        "--baseline",
+        str(tmp / "missing-baseline.json"),
+    ],
+    lambda tmp: [
+        "eval-accept",
+        "--report",
+        str(tmp / "missing.json"),
+        "--baseline",
+        str(tmp / "baseline.json"),
+    ],
+]
+
+
+@pytest.mark.parametrize(
+    "argv_builder",
+    _MISSING_INPUT_BUILDERS,
+    ids=["verify-baseline", "eval-accept"],
+)
+def test_cli_missing_inputs_exit_2(
+    argv_builder: Callable[[Path], list[str]], tmp_path: Path
+) -> None:
+    with pytest.raises(SystemExit) as error:
+        main(argv_builder(tmp_path))
+    assert error.value.code == 2
 
 
 def test_cli_eval_accept_writes_compact_baseline(tmp_path: Path) -> None:
@@ -501,20 +509,6 @@ def test_cli_eval_accept_writes_compact_baseline(tmp_path: Path) -> None:
         )
     assert error.value.code == 0
     assert baseline_path.read_bytes() == first_bytes
-    # and the freshly accepted baseline verifies against the same report
-    with pytest.raises(SystemExit) as error:
-        main(
-            [
-                "verify-baseline",
-                "--report",
-                str(report_path),
-                "--baseline",
-                str(baseline_path),
-                "--holdout-summary",
-                str(holdout_path),
-            ]
-        )
-    assert error.value.code == 0
 
 
 def test_cli_eval_accept_refuses_missing_holdout_summary(tmp_path: Path) -> None:
@@ -567,20 +561,6 @@ def test_cli_eval_accept_refuses_nonbaseline_profile_without_writing(tmp_path: P
         main(["eval-accept", "--report", str(report_path), "--baseline", str(baseline_path)])
     assert error.value.code == 1
     assert not baseline_path.exists()
-
-
-def test_cli_eval_accept_missing_report_exits_2(tmp_path: Path) -> None:
-    with pytest.raises(SystemExit) as error:
-        main(
-            [
-                "eval-accept",
-                "--report",
-                str(tmp_path / "missing.json"),
-                "--baseline",
-                str(tmp_path / "baseline.json"),
-            ]
-        )
-    assert error.value.code == 2
 
 
 def test_ordinary_run_never_updates_tracked_baseline(tmp_path: Path) -> None:

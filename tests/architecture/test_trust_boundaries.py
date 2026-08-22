@@ -1,14 +1,21 @@
-"""Import/trust-boundary contracts (Plan 007).
+"""Import/trust-boundary contracts and process-boundary logging setup.
 
-The generation/validation split is enforced at the module level: the renderer
-never imports generation types, provider SDK runtime imports are confined to
-the OpenAI adapter, application never imports adapters, and the old combined
-modules are gone with no compatibility re-exports.
+Protected risks: the generation/validation split is enforced at the module
+level -- the renderer never imports generation types, validation consumes
+generation contracts only as input, generation contracts import only domain
+and pydantic, application never imports adapters, and the old combined
+modules are gone with no compatibility re-exports.  Separately, the process
+boundary owns root logging configuration: ``logging.basicConfig`` may appear
+only in ``cli/interactive.py``; library modules must use named loggers.
+Import Linter cannot express either rule (they are not dependency-direction
+contracts), so these AST scans are the executable statements of the
+boundaries.
 """
 
 import ast
 from pathlib import Path
 
+from tests.architecture._import_audit import ALLOWED_BASIC_CONFIG, basic_config_calls
 from tests.support.paths import REPO_ROOT
 
 SRC = REPO_ROOT / "src" / "healthcare_rag"
@@ -77,6 +84,7 @@ def test_generation_contracts_imports_only_domain_and_pydantic() -> None:
 
 def test_old_combined_modules_are_deleted() -> None:
     assert not (SRC / "domain" / "claims.py").exists()
+    assert not (SRC / "domain" / "models.py").exists()
     assert not (SRC / "application" / "validation.py").exists()
     assert not (SRC / "adapters" / "generators.py").exists()
 
@@ -119,3 +127,21 @@ def test_evidence_is_delimited_and_labeled_in_prompt_resources() -> None:
     user_text = user_template.read_text(encoding="utf-8")
     assert "BEGIN_UNTRUSTED_EVIDENCE" in user_text
     assert "END_UNTRUSTED_EVIDENCE" in user_text
+
+
+def test_logging_basic_config_only_in_cli_process_setup() -> None:
+    assert basic_config_calls(SRC, ALLOWED_BASIC_CONFIG) == []
+
+
+def test_detector_flags_basic_config_outside_the_allowed_module(tmp_path: Path) -> None:
+    module = tmp_path / "library_module.py"
+    module.write_text("import logging\nlogging.basicConfig(level=logging.WARNING)\n")
+    offenders = basic_config_calls(tmp_path, allowed=set())
+    assert offenders == [("library_module.py", 2)]
+
+
+def test_detector_accepts_basic_config_in_the_allowed_module(tmp_path: Path) -> None:
+    module = tmp_path / "cli" / "interactive.py"
+    module.parent.mkdir()
+    module.write_text("import logging\nlogging.basicConfig(level=logging.WARNING)\n")
+    assert basic_config_calls(tmp_path, ALLOWED_BASIC_CONFIG) == []

@@ -1,12 +1,20 @@
-"""No import-time file/network/model I/O in production modules (Plan 011).
+"""No import-time I/O and no top-level data-path assumptions in production.
 
-Importing ``healthcare_rag`` must never open files, touch the network, or
-construct model clients.  The detector is a semantic AST analysis of the
-module statements that actually execute at import time: calls inside
-function/lambda bodies and ``if __name__ == "__main__":`` guards are
-deferred and therefore not violations.  Decorators, default arguments,
-class decorators/bases, and class-body statements DO execute at import
-time and are violations.
+Protected risks: importing ``healthcare_rag`` must never open files, touch
+the network, or construct model clients, and production modules must not
+hard-code ``data/``/``docs/`` path literals at import time (resources resolve
+through ``settings``/``importlib.resources`` since the Plan 002 ``src/``
+migration).  Import Linter cannot express either rule -- they are not
+dependency-direction contracts -- so these semantic AST scans are the
+executable statements of the boundary.
+
+The detector only inspects statements that actually execute at import time:
+calls inside function/lambda bodies and ``if __name__ == "__main__":`` guards
+are deferred and therefore not violations; decorators, default arguments,
+class decorators/bases, and class-body statements DO execute at import time
+and are violations.  Every detector distinction is exercised against
+deliberate fixture violations below so a regression in the detector itself
+fails the suite.
 """
 
 from __future__ import annotations
@@ -15,7 +23,14 @@ import ast
 from collections import Counter
 from pathlib import Path
 
-from tests.architecture._import_audit import SRC, import_time_io_calls
+import pytest
+
+from tests.architecture._import_audit import (
+    SRC,
+    import_time_io_calls,
+    import_time_strings,
+    looks_like_data_path,
+)
 
 
 def test_no_import_time_file_network_or_model_io() -> None:
@@ -27,40 +42,56 @@ def test_no_import_time_file_network_or_model_io() -> None:
     assert violations == [], "\n".join(violations)
 
 
-def test_detector_flags_top_level_io(tmp_path: Path) -> None:
+def test_no_top_level_data_path_assumptions_in_production() -> None:
+    violations: list[str] = []
+    for path in sorted(SRC.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for text in import_time_strings(tree):
+            if looks_like_data_path(text):
+                violations.append(f"{path.relative_to(SRC)}: {text!r}")
+    assert violations == [], "\n".join(violations)
+
+
+#: Fixture violations the detector MUST flag, with the exact call sequence.
+_FLAGGED_IO_CASES: list[tuple[str, list[str]]] = [
+    ("value = open('data.txt').read()\n", ["open", "read"]),
+    ("@register(open('registry.txt'))\ndef load() -> None:\n    pass\n", ["open"]),
+    ("def load(cache=open('cache.txt').read()) -> None:\n    pass\n", ["open", "read"]),
+    ("if __name__ != '__main__':\n    open('a.txt')\n", ["open"]),
+    ("value = (lambda: open('x').read())()\n", ["open", "read"]),
+]
+
+#: Fixture violations the detector MUST ignore (execution is deferred).
+_IGNORED_IO_CASES: list[str] = [
+    "def load():\n    return open('data.txt').read()\n",
+    'if __name__ == "__main__":\n    open("a.txt")\n',
+    'if "__main__" == __name__:\n    open("b.txt")\n',
+    "class Thing:\n    def load(self) -> str:\n        return open('x').read()\n",
+    "load = lambda: open('x').read()\n",
+]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    _FLAGGED_IO_CASES,
+    ids=["top-level", "decorator", "default-arg", "non-equality-guard", "iife-lambda"],
+)
+def test_detector_flags_import_time_io(source: str, expected: list[str], tmp_path: Path) -> None:
     module = tmp_path / "bad.py"
-    module.write_text("value = open('data.txt').read()\n")
-    assert import_time_io_calls(ast.parse(module.read_text()))
+    module.write_text(source)
+    calls = import_time_io_calls(ast.parse(module.read_text()))
+    assert Counter(name for name, _ in calls) == Counter(expected), calls
 
 
-def test_detector_ignores_io_inside_function_bodies(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "source",
+    _IGNORED_IO_CASES,
+    ids=["function-body", "main-guard", "main-guard-reversed", "method-body", "lambda-body"],
+)
+def test_detector_ignores_deferred_io(source: str, tmp_path: Path) -> None:
     module = tmp_path / "fine.py"
-    module.write_text("def load():\n    return open('data.txt').read()\n")
+    module.write_text(source)
     assert not import_time_io_calls(ast.parse(module.read_text()))
-
-
-def test_detector_ignores_io_inside_main_guard(tmp_path: Path) -> None:
-    module = tmp_path / "fine.py"
-    module.write_text('if __name__ == "__main__":\n    open("data.txt")\n')
-    assert not import_time_io_calls(ast.parse(module.read_text()))
-
-
-def test_detector_ignores_io_inside_class_method_bodies(tmp_path: Path) -> None:
-    module = tmp_path / "fine.py"
-    module.write_text("class Thing:\n    def load(self) -> str:\n        return open('x').read()\n")
-    assert not import_time_io_calls(ast.parse(module.read_text()))
-
-
-def test_detector_flags_io_in_function_decorators(tmp_path: Path) -> None:
-    module = tmp_path / "bad.py"
-    module.write_text("@register(open('registry.txt'))\ndef load() -> None:\n    pass\n")
-    assert import_time_io_calls(ast.parse(module.read_text()))
-
-
-def test_detector_flags_io_in_default_args(tmp_path: Path) -> None:
-    module = tmp_path / "bad.py"
-    module.write_text("def load(cache=open('cache.txt').read()) -> None:\n    pass\n")
-    assert import_time_io_calls(ast.parse(module.read_text()))
 
 
 def test_detector_flags_io_in_class_decorators_bases_and_bodies(tmp_path: Path) -> None:
@@ -88,30 +119,15 @@ def test_detector_ignores_io_in_method_bodies_inside_flagged_class(
     assert [name for name, _ in calls] == ["open"], calls  # base only, not method body
 
 
-def test_detector_ignores_io_under_both_main_guard_orders(tmp_path: Path) -> None:
-    module = tmp_path / "fine.py"
-    module.write_text(
-        'if __name__ == "__main__":\n'
-        '    open("a.txt")\n'
-        'if "__main__" == __name__:\n'
-        '    open("b.txt")\n'
-    )
-    assert not import_time_io_calls(ast.parse(module.read_text()))
-
-
-def test_detector_flags_io_under_non_equality_main_guard(tmp_path: Path) -> None:
+def test_detector_flags_module_level_data_path(tmp_path: Path) -> None:
     module = tmp_path / "bad.py"
-    module.write_text('if __name__ != "__main__":\n    open("a.txt")\n')
-    assert import_time_io_calls(ast.parse(module.read_text()))
+    module.write_text('DATA_PATH = "data/chunks_lipitor.json"\n')
+    tree = ast.parse(module.read_text())
+    assert any(looks_like_data_path(text) for text in import_time_strings(tree))
 
 
-def test_detector_ignores_io_in_standalone_lambda_bodies(tmp_path: Path) -> None:
+def test_detector_ignores_data_path_inside_functions(tmp_path: Path) -> None:
     module = tmp_path / "fine.py"
-    module.write_text("load = lambda: open('x').read()\n")
-    assert not import_time_io_calls(ast.parse(module.read_text()))
-
-
-def test_detector_flags_io_in_immediately_invoked_lambdas(tmp_path: Path) -> None:
-    module = tmp_path / "bad.py"
-    module.write_text("value = (lambda: open('x').read())()\n")
-    assert import_time_io_calls(ast.parse(module.read_text()))
+    module.write_text('def resolve():\n    return Path("data") / "x.json"\n')
+    tree = ast.parse(module.read_text())
+    assert not any(looks_like_data_path(text) for text in import_time_strings(tree))

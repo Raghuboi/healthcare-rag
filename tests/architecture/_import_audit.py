@@ -234,3 +234,32 @@ def looks_like_data_path(text: str) -> bool:
     """True when ``text`` hard-codes a data/docs/corpus path fragment."""
     lowered = text.lower()
     return any(marker in lowered for marker in _DATA_PATH_MARKERS)
+
+
+#: Modules allowed to configure the root logger (process entry points only).
+ALLOWED_BASIC_CONFIG = {"cli/interactive.py"}
+
+
+def _is_basic_config_call(call: ast.Call) -> bool:
+    """True when ``call`` invokes ``logging.basicConfig`` (any import style)."""
+    if isinstance(call.func, ast.Attribute) and call.func.attr == "basicConfig":
+        return True
+    return isinstance(call.func, ast.Name) and call.func.id == "basicConfig"
+
+
+def basic_config_calls(root: Path, allowed: set[str]) -> list[tuple[str, int]]:
+    """``(relative_path, lineno)`` pairs of ``basicConfig`` calls outside ``allowed``.
+
+    The process boundary owns logging configuration; library modules must use
+    named loggers only.  ``cli/interactive.py`` is the interactive process
+    entry point and is the single allowed caller.
+    """
+    offenders: list[tuple[str, int]] = []
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _is_basic_config_call(node):
+                relative = str(path.relative_to(root))
+                if relative not in allowed:
+                    offenders.append((relative, node.lineno))
+    return offenders

@@ -1,11 +1,16 @@
 """Provider/model SDK imports are confined to their named optional adapters.
 
-OpenAI belongs in ``adapters/generation/openai.py``; Docling, Transformers,
-and local model imports belong in ``adapters/ingestion/docling.py``. TYPE_CHECKING-guarded
+Protected risk: the only provider SDK the runtime links against is OpenAI,
+and it belongs in ``adapters/generation/openai.py`` only.  TYPE_CHECKING-guarded
 imports are included in the scan on purpose: a hidden provider import outside
 the adapter is still a boundary violation.  Import Linter cannot express a
 single-exception external-module rule, so this AST contract is the executable
 statement of that boundary.
+
+The reranking/dense-retrieval/docling adapters were removed with their
+rejected experiments (P004/P005): Docling, Transformers, PyTorch, NumPy,
+sentence-transformers, and huggingface-hub are now banned repo-wide, so the
+allow-list below names only the OpenAI adapter.
 """
 
 from __future__ import annotations
@@ -18,17 +23,6 @@ from tests.architecture._import_audit import PROVIDER_MODULES, SRC, imported_mod
 def test_provider_sdk_imports_only_in_named_adapters() -> None:
     allowed = {
         "openai": {"adapters/generation/openai.py"},
-        "docling": {"adapters/ingestion/docling.py"},
-        "docling_core": {"adapters/ingestion/docling.py"},
-        "huggingface_hub": {"adapters/reranking/cross_encoder.py"},
-        "numpy": {"adapters/retrieval/local_dense.py"},
-        "sentence_transformers": {
-            "adapters/retrieval/local_dense.py",
-            "adapters/reranking/cross_encoder.py",
-        },
-        "transformers": {"adapters/ingestion/docling.py"},
-        "torch": {"adapters/ingestion/docling.py"},
-        "torchvision": {"adapters/ingestion/docling.py"},
     }
     offenders: list[str] = []
     for path in sorted(SRC.rglob("*.py")):
@@ -39,7 +33,7 @@ def test_provider_sdk_imports_only_in_named_adapters() -> None:
             ):
                 relative = str(path.relative_to(SRC))
                 root = module.split(".", 1)[0]
-                if relative not in allowed[root]:
+                if relative not in allowed.get(root, set()):
                     offenders.append(f"{relative}: imports {module}")
     assert offenders == [], "\n".join(offenders)
 
