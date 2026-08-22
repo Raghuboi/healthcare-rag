@@ -1,4 +1,4 @@
-# 0012: Retain repository-owned deterministic eval orchestration
+# 0008: Retain repository-owned deterministic eval orchestration
 
 - Status: Accepted
 - Date: 2026-08-22
@@ -7,10 +7,11 @@
 
 The deterministic eval core owns healthcare-specific case semantics,
 stage observations, metrics, hard gates, canonical report bytes, and process
-exit rules. Plan 013 tested Pydantic Evals 2.33.0 as a generic orchestration
-layer over the same 55 cases and repository task/report functions.
+exit rules. A bounded experiment tested Pydantic Evals 2.33.0 as a generic
+orchestration layer over the same 55 cases and repository task/report
+functions.
 
-The bounded spike proved several positive properties:
+The experiment proved several positive properties:
 
 - all 55 `CaseResult` values matched the repository runner at concurrency 1
   and 4;
@@ -32,18 +33,18 @@ The measured trade-offs did not demonstrate simplification:
 
 The dependency delta included `pydantic-ai-slim`, `pydantic-graph`,
 `logfire-api`, OpenTelemetry API, alternate HTTP stacks, and pricing metadata.
-The spike crossed the plan's 200-line STOP condition without deleting
+The experiment exceeded the reviewed 200-line budget without deleting
 comparable orchestration.
 
 ## Decision
 
-Reject Pydantic Evals as LayerNorm's eval orchestrator and retain the
+Reject Pydantic Evals as the repository's eval orchestrator and retain the
 repository-owned deterministic core.
 
 - Remove the optional dependency group, adapter, tests, temporary CLI command,
-  and summarizer after preserving metadata-only spike evidence.
-- Keep Pydantic/Zod-style strict domain models and schemas; this decision is
-  about orchestration ownership, not model validation.
+  and summarizer after preserving metadata-only experiment evidence.
+- Keep Pydantic strict domain models and schemas; this decision is about
+  orchestration ownership, not model validation.
 - Revisit only if a framework integration deletes comparable generic code
   while preserving byte determinism, fail-closed gates, and transparent case
   semantics.

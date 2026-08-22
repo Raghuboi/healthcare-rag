@@ -6,9 +6,9 @@
 ## Context
 
 The frozen 55-case evaluation suite exposes 16 source-reviewed retrieval cases.
-Plan 009 implemented independent local BM25, pinned dense, and reciprocal-rank
-fusion (RRF) backends so semantic retrieval could be measured rather than
-assumed. The dense experiment used
+A comparison experiment implemented independent local BM25, pinned dense, and
+reciprocal-rank fusion (RRF) backends so semantic retrieval could be measured
+rather than assumed. The dense experiment used
 `sentence-transformers/all-MiniLM-L6-v2` at immutable revision
 `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, normalized 384-dimensional
 embeddings, Sentence Transformers 6.0.0, equal BM25/dense weights, RRF `k=60`,
@@ -36,9 +36,9 @@ regressions.
 Retain BM25 as the sole promoted/default runtime retriever. Keep dense and RRF
 as explicit optional experiment surfaces only.
 
-- RRF harmed blocking evidence cases, firing the plan's STOP condition. No
-  weight, depth, query-expansion, or score-normalization tuning was attempted
-  after observing the failure.
+- RRF harmed blocking evidence cases, firing the experiment's stopping rule.
+  No weight, depth, query-expansion, or score-normalization tuning was
+  attempted after observing the failure.
 - Raw BM25 and cosine scores are never normalized and combined. Fusion uses
   ranks only; raw and normalized scores remain diagnostic fields.
 - Default sync, import, tests, and wheel metadata exclude Sentence Transformers,

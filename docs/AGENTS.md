@@ -7,7 +7,7 @@ Read root `AGENTS.md` first.
 - `docs/adr/` — accepted architecture decisions (0001 product boundary,
   0002 fail-closed flow, 0003 reproducible local baseline, 0004 measured
   retrieval scope, 0005 retained accepted chunking, 0006 retained BM25 after
-  dense/RRF, 0007 rejected CrossEncoder promotion, 0012 eval orchestration)
+  dense/RRF, 0007 rejected CrossEncoder promotion, 0008 eval orchestration)
   with context, decision, consequences, alternatives, and reopen triggers.
   ADRs do not repeat implementation instructions.
 - `docs/evaluation.md` — the accepted BM25 baseline and the measured

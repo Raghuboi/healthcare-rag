@@ -5,8 +5,8 @@
 
 ## Context
 
-Plan 010 evaluated a bounded second-stage reranker over the optional RRF
-candidate from ADR-0006. The experiment pinned
+A bounded incremental experiment evaluated a second-stage reranker over the
+optional RRF candidate from ADR-0006. The experiment pinned
 `cross-encoder/ms-marco-MiniLM-L6-v2` to revision
 `233902d25c440f23af6f7d6e94d2946bac0bee0a`, used Sentence Transformers
 6.0.0, max length 512, batch size 16, candidate depth 20, rerank depth 12,
