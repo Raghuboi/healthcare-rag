@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline benchmark-retrieval eval-compare chunking-experiment compare-chunks dense-index-build compare-retrievers compare-reranker secret-scan package-smoke check audit
+.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline verify-baseline eval-accept benchmark-retrieval eval-compare chunking-experiment compare-chunks dense-index-build compare-retrievers compare-reranker secret-scan package-smoke check audit
 
 sync:
 	uv sync --locked
@@ -24,10 +24,16 @@ test:
 	uv run pytest --cov --cov-branch --cov-report=term-missing
 
 eval:
-	uv run python -m evals.cli run --suite all --backend bm25 --output evals/reports/latest
+	uv run python -m evals.cli run --suite all --backend bm25 --output artifacts/evals/latest
 
 eval-offline:
-	uv run python -m evals.cli run --suite all --backend bm25 --output evals/reports/latest
+	uv run python -m evals.cli run --suite all --backend bm25 --output artifacts/evals/latest
+
+verify-baseline:
+	uv run python -m evals.cli verify-baseline
+
+eval-accept:
+	uv run python -m evals.cli eval-accept
 
 benchmark-retrieval:
 	uv run python scripts/benchmark_retrieval.py
@@ -57,7 +63,7 @@ package-smoke:
 	uv build --wheel --out-dir dist
 	uv run python scripts/smoke_wheel.py dist/healthcare_rag-0.2.0-py3-none-any.whl
 
-check: format lint typecheck docstrings test eval secret-scan package-smoke
+check: format lint typecheck docstrings test eval verify-baseline secret-scan package-smoke
 
 audit:
 	uv run pip-audit
