@@ -24,7 +24,7 @@ Prerequisites: Git, uv 0.12+, and Python 3.12 (uv can install it).
 git clone git@github.com:Raghuboi/healthcare-rag.git
 cd healthcare-rag
 uv python install 3.12
-uv sync --locked --all-groups
+uv sync --locked
 make check
 ```
 
@@ -56,7 +56,7 @@ Model output cannot bypass hard policy or exact-span citation validation.
 ## Development
 
 ```bash
-make check   # format, Ruff, strict mypy, tests/coverage, offline eval, secret scan
+make check   # format/Ruff/imports/mypy/docstrings/tests/eval/secrets/wheel smoke
 make eval    # versioned safety/retrieval cases -> evals/reports/latest
 make audit   # dependency vulnerability scan
 make docx    # rebuild the submission DOCX from reviewed Markdown
@@ -70,19 +70,44 @@ uv run healthcare-rag-migrate-chunks data/chunks_lipitor.json docs/lipitor.pdf /
 
 Blocking tests are hermetic. `pyproject.toml` and `uv.lock` are the dependency source of truth. The unsafe speculative implementation and its unused framework/OCR/vector-store dependencies were removed after baseline evidence was captured; Git history preserves them for comparison.
 
-The wheel includes the reviewed corpus and eval dataset, so the CLI and offline eval also run from a non-editable install outside the checkout.
+Optional local dense retrieval is an explicit experiment, not the default:
 
-`evals/cases.json` and `evals/reports/latest/` are one reviewed evidence unit. After changing a case or evaluator, run `make eval` and commit the deterministic JSON/Markdown reports with the dataset. With unchanged inputs, `make check` rewrites identical bytes and leaves the tree clean.
+```bash
+uv run healthcare-rag doctor --format json
+uv sync --group retrieval-dense
+uv run healthcare-rag build-index --help
+make dense-index-build
+make compare-retrievers
+```
+
+The pinned dense and equal-weight RRF candidates are independently reported under `artifacts/evals/retriever-comparison/`. Both failed blocking retrieval gates, so BM25 remains the runtime default. No dense model or matrix ships in the default wheel.
+
+A bounded pinned CrossEncoder can also be evaluated explicitly after building
+the dense index:
+
+```bash
+uv sync --group retrieval-rerank
+make dense-index-build
+make compare-reranker
+```
+
+The measured CrossEncoder candidate improved hit@5 but regressed MRR/top-1,
+retained one blocking miss, and exceeded the latency budget. ADR-0007 rejects
+promotion; model weights and matrices do not ship in the default wheel.
+
+Importable code lives under `src/healthcare_rag/`; the repository root contains no shadowing package directory, so an uninstalled import cannot accidentally resolve against the checkout. The wheel includes the reviewed corpus and eval dataset, so the CLI and offline eval also run from a non-editable install outside the checkout (`scripts/smoke_wheel.py` proves this).
+
+`evals/cases.yaml` and `evals/reports/latest/` are one reviewed evidence unit. After changing a case or evaluator, run `make eval` and commit the deterministic JSON/Markdown reports with the dataset. With unchanged inputs, `make check` rewrites identical bytes and leaves the tree clean.
 
 ## Architecture
 
 ```text
 CLI
  -> SafetyPolicy (trusted deterministic code)
- -> JsonMonographRetriever (deterministic routing + BM25)
+ -> LocalBM25Retriever (deterministic routing + immutable startup index)
  -> AnswerGenerator (extractive default or optional OpenAI)
  -> exact-span citation validator
- -> final AssistantResponse renderer
+ -> final AssistantOutcome renderer (exhaustive match on the discriminated union)
 ```
 
 Application-owned `Protocol` ports keep provider details outside the domain. `NoOpConversationStore` is the default; persistence requires an explicit future operator adapter and policy decision.

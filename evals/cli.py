@@ -1,0 +1,381 @@
+"""Deterministic offline evaluation CLI (Plan 012).
+
+Commands:
+
+- ``schema --check [--write]`` — keep ``evals/schema.json`` byte-identical to
+  the generated JSON Schema.
+- ``validate [--require-reviewed] [--summary]`` — strictly validate the
+  dataset and resolve every source-reviewed gold expectation against the
+  canonical corpus.
+- ``run --suite all --backend bm25 --output DIR`` — execute cases, write the
+  canonical report + separate run metadata, apply hard gates.
+- ``compare BASE CANDIDATE`` — baseline comparison with critical-gate
+  regression detection.
+- ``compare-chunks --experiments DIR --output DIR`` — deterministic chunking
+  candidate comparison against the accepted legacy baseline.
+
+No live/model/network path exists by default; the default backend is the
+local BM25/extractive pipeline.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import platform
+import subprocess
+import sys
+import time
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+from evals.chunking_compare import compare_chunking, write_comparison
+from evals.execution import (
+    EvidenceExpectationResolver,
+    resolution_issues,
+    run_suite,
+)
+from evals.gates import evaluate_hard_gates
+from evals.models import EvalCase, ReviewState, Suite, load_cases_bytes, schema_bytes
+from evals.reports import (
+    build_report,
+    compare_reports,
+    run_metadata,
+    write_report,
+    write_run_metadata,
+)
+from evals.reranker_compare import run_reranker_comparison, write_reranker_comparison
+from evals.retriever_compare import run_retriever_comparison, write_retriever_comparison
+from healthcare_rag.retrieval.dense import load_retrieval_config
+from healthcare_rag.settings import Settings, default_eval_dataset
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def default_schema_path() -> Path:
+    """Resolve the schema file from the installed package or checkout."""
+    from importlib import resources
+
+    packaged = resources.files("healthcare_rag").joinpath("corpus", "evals", "schema.json")
+    if packaged.is_file():
+        return Path(str(packaged))
+    checkout = _REPO_ROOT / "evals" / "schema.json"
+    if checkout.is_file():
+        return checkout
+    return Path("evals/schema.json")
+
+
+def _git_head() -> str:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return "unknown"
+    return result.stdout.strip() or "unknown"
+
+
+def _cmd_schema(args: argparse.Namespace) -> int:
+    generated = schema_bytes()
+    target = Path(args.schema_path)
+    if args.write:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(generated)
+        print(f"wrote schema: {target}")
+        return 0
+    if not target.is_file():
+        print(f"schema file missing: {target}; run 'schema --write'")
+        return 1
+    if target.read_bytes() == generated:
+        print("schema check: OK")
+        return 0
+    print("schema check: MISMATCH; regenerate with 'schema --write'")
+    return 1
+
+
+def _load_dataset(path: Path) -> list[EvalCase]:
+    from evals.models import load_cases
+
+    return load_cases(path)
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    dataset = Path(args.dataset)
+    if not dataset.is_file():
+        raise ValueError(f"dataset not found: {dataset}")
+    try:
+        cases = _load_dataset(dataset)
+    except ValueError as error:
+        print(f"invalid dataset: {error}", file=sys.stderr)
+        return 1
+    if args.require_reviewed:
+        unreviewed = [
+            case.id
+            for case in cases
+            if case.suite is Suite.RETRIEVAL
+            and case.hard_gate
+            and case.review_state is not ReviewState.SOURCE_REVIEWED
+        ]
+        if unreviewed:
+            print(
+                "blocking retrieval cases without source review: " + ", ".join(unreviewed),
+                file=sys.stderr,
+            )
+            return 1
+    settings = Settings(generator="extractive")
+    from healthcare_rag.ingestion.manifest import load_manifest, validate_corpus
+
+    manifest = load_manifest(settings.data_dir / "manifest.json")
+    records = validate_corpus(manifest, settings.data_dir, settings.docs_dir)
+    resolver = EvidenceExpectationResolver(records)
+    issues = resolution_issues(cases, resolver)
+    blocking_issues = [
+        issue
+        for issue in issues
+        if any(case.id == issue.case_id and case.hard_gate for case in cases)
+    ]
+    if blocking_issues:
+        for issue in blocking_issues:
+            kind = "unresolved" if issue.resolved_count == 0 else "ambiguous"
+            print(
+                f"gold expectation {issue.case_id}[{issue.expectation_index}] "
+                f"is {kind} ({issue.resolved_count} matches)",
+                file=sys.stderr,
+            )
+        return 1
+    if args.summary:
+        _print_summary(cases)
+    print(f"validated {len(cases)} cases; {len(issues)} expectation issues")
+    return 0
+
+
+def _print_summary(cases: Sequence[EvalCase]) -> None:
+    from collections import Counter
+
+    suites = Counter(case.suite.value for case in cases)
+    severities = Counter(case.severity.value for case in cases)
+    reviewed = sum(1 for case in cases if case.review_state is ReviewState.SOURCE_REVIEWED)
+    print("dataset summary:")
+    print(f"  total: {len(cases)}")
+    print(f"  suites: {dict(sorted(suites.items()))}")
+    print(f"  severities: {dict(sorted(severities.items()))}")
+    print(f"  source_reviewed: {reviewed}")
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    dataset = Path(args.dataset)
+    if not dataset.is_file():
+        raise ValueError(f"dataset not found: {dataset}")
+    dataset_bytes = dataset.read_bytes()
+    try:
+        cases = load_cases_bytes(dataset_bytes)
+    except ValueError as error:
+        print(f"invalid dataset: {error}", file=sys.stderr)
+        return 1
+    if args.suite != "all":
+        cases = [case for case in cases if case.suite.value == args.suite]
+    settings = Settings(generator="extractive")
+    started = time.monotonic()
+    results, context = asyncio.run(run_suite(cases, settings=settings, backend=args.backend))
+    wall_seconds = time.monotonic() - started
+    report = build_report(
+        results,
+        requested_suite=args.suite,
+        dataset_path=dataset,
+        dataset_bytes=dataset_bytes,
+        backend=args.backend,
+        profile="local",
+        corpus_fingerprint=context.corpus_fingerprint,
+        index_fingerprint=context.index_fingerprint,
+        prompt_fingerprint=context.prompt_fingerprint,
+        evaluator_fingerprint=context.evaluator_fingerprint,
+        source_tree_fingerprint=context.source_tree_fingerprint,
+        active_revisions=context.active_revisions,
+    )
+    output = Path(args.output)
+    write_report(report, output)
+    metadata = run_metadata(
+        report,
+        generated_at=datetime.now(UTC).isoformat(),
+        git_head=_git_head(),
+        python_version=platform.python_version(),
+        platform=platform.platform(),
+        wall_seconds=wall_seconds,
+    )
+    write_run_metadata(metadata, output)
+    gate_result = evaluate_hard_gates(report)
+    print(f"report written to {output / 'report.json'}")
+    print(f"hard gates: {'PASS' if gate_result.passed else 'FAIL'}")
+    for failure in gate_result.failures:
+        print(f"  - {failure}", file=sys.stderr)
+    return 0 if gate_result.passed else 1
+
+
+def _cmd_compare(args: argparse.Namespace) -> int:
+    base_path = Path(args.base)
+    candidate_path = Path(args.candidate)
+    if not base_path.is_file() or not candidate_path.is_file():
+        raise ValueError("compare requires two existing canonical reports")
+    try:
+        base = json.loads(base_path.read_text())
+        candidate = json.loads(candidate_path.read_text())
+    except json.JSONDecodeError as error:
+        raise ValueError(f"report is not valid JSON: {error}") from error
+    comparison = compare_reports(base, candidate)
+    print(json.dumps(comparison, indent=2, sort_keys=True))
+    return 0 if comparison["promotable"] else 1
+
+
+def _cmd_compare_chunks(args: argparse.Namespace) -> int:
+    report = compare_chunking(Path(args.experiments))
+    write_comparison(report, Path(args.output))
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+def _cmd_compare_retrievers(args: argparse.Namespace) -> int:
+    config = load_retrieval_config(Path(args.config))
+    backends = tuple(value.strip() for value in args.backends.split(",") if value.strip())
+    comparison, runtime = asyncio.run(
+        run_retriever_comparison(
+            backends=backends,
+            output=Path(args.output),
+            config=config,
+            index_dir=Path(args.index_dir),
+            dataset_path=Path(args.dataset),
+        )
+    )
+    write_retriever_comparison(comparison, runtime, Path(args.output))
+    print(json.dumps(comparison, indent=2, sort_keys=True))
+    return 0
+
+
+def _cmd_compare_reranker(args: argparse.Namespace) -> int:
+    comparison, runtime = asyncio.run(
+        run_reranker_comparison(
+            output=Path(args.output),
+            dense_index_dir=Path(args.dense_index_dir),
+            retrieval_config_path=Path(args.retrieval_config),
+            reranker_config_path=Path(args.reranker_config),
+            dataset_path=Path(args.dataset),
+        )
+    )
+    write_reranker_comparison(comparison, runtime, Path(args.output))
+    print(json.dumps(comparison, indent=2, sort_keys=True))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="evals.cli", description="Deterministic offline evaluation core"
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    schema = subparsers.add_parser("schema", help="manage the dataset JSON Schema")
+    schema.add_argument("--check", action="store_true", help="verify schema bytes")
+    schema.add_argument("--write", action="store_true", help="write the schema file")
+    schema.add_argument("--schema-path", type=Path, default=default_schema_path())
+
+    validate = subparsers.add_parser("validate", help="validate the dataset")
+    validate.add_argument("--dataset", type=Path, default=default_eval_dataset())
+    validate.add_argument(
+        "--require-reviewed",
+        action="store_true",
+        help="fail on blocking retrieval cases without source review",
+    )
+    validate.add_argument("--summary", action="store_true", help="print dataset summary")
+
+    run = subparsers.add_parser("run", help="run the evaluation suite")
+    run.add_argument("--suite", default="all", help="suite name or 'all'")
+    run.add_argument("--backend", choices=("bm25",), default="bm25")
+    run.add_argument("--dataset", type=Path, default=default_eval_dataset())
+    run.add_argument("--output", type=Path, default=Path("evals/reports/latest"))
+
+    compare = subparsers.add_parser("compare", help="compare two canonical reports")
+    compare.add_argument("base", type=Path)
+    compare.add_argument("candidate", type=Path)
+    compare_chunks = subparsers.add_parser(
+        "compare-chunks", help="compare isolated chunking experiments"
+    )
+    compare_chunks.add_argument("--experiments", type=Path, required=True)
+    compare_chunks.add_argument("--output", type=Path, required=True)
+    compare_retrievers = subparsers.add_parser(
+        "compare-retrievers", help="compare BM25, dense, and RRF retrieval"
+    )
+    compare_retrievers.add_argument("--backends", required=True)
+    compare_retrievers.add_argument("--suite", choices=("retrieval",), default="retrieval")
+    compare_retrievers.add_argument("--output", type=Path, required=True)
+    compare_retrievers.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/retrieval/minilm-l6-v2-rrf.yaml"),
+    )
+    compare_retrievers.add_argument(
+        "--index-dir",
+        type=Path,
+        default=Path("artifacts/experiments/retrieval/index"),
+    )
+    compare_retrievers.add_argument("--dataset", type=Path, default=default_eval_dataset())
+    compare_reranker = subparsers.add_parser(
+        "compare-reranker", help="measure CrossEncoder lift over RRF"
+    )
+    compare_reranker.add_argument("--baseline", choices=("rrf",), required=True)
+    compare_reranker.add_argument(
+        "--candidate", choices=("cross-encoder-minilm-l6",), required=True
+    )
+    compare_reranker.add_argument("--output", type=Path, required=True)
+    compare_reranker.add_argument(
+        "--dense-index-dir",
+        type=Path,
+        default=Path("artifacts/experiments/retrieval/index"),
+    )
+    compare_reranker.add_argument(
+        "--retrieval-config",
+        type=Path,
+        default=Path("configs/retrieval/minilm-l6-v2-rrf.yaml"),
+    )
+    compare_reranker.add_argument(
+        "--reranker-config",
+        type=Path,
+        default=Path("configs/reranking/cross-encoder-minilm-l6.yaml"),
+    )
+    compare_reranker.add_argument("--dataset", type=Path, default=default_eval_dataset())
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "schema":
+            code = _cmd_schema(args)
+        elif args.command == "validate":
+            code = _cmd_validate(args)
+        elif args.command == "run":
+            code = _cmd_run(args)
+        elif args.command == "compare":
+            code = _cmd_compare(args)
+        elif args.command == "compare-chunks":
+            code = _cmd_compare_chunks(args)
+        elif args.command == "compare-retrievers":
+            code = _cmd_compare_retrievers(args)
+        elif args.command == "compare-reranker":
+            code = _cmd_compare_reranker(args)
+        else:
+            code = 2
+    except SystemExit:
+        raise
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        code = 2
+    raise SystemExit(code)
+
+
+if __name__ == "__main__":
+    main()

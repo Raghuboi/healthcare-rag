@@ -1,0 +1,426 @@
+"""Deterministic canonical eval reports and fingerprints (Plan 012).
+
+Canonical report bytes contain NO absolute paths, timestamps, wall-clock
+timings, current commit, raw queries, or raw evidence text — identical inputs
+must reproduce identical bytes. Volatile run facts (git head, environment,
+wall time) live only in the separate non-gating ``run-metadata.json``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Sequence
+from importlib import resources
+from importlib.resources.abc import Traversable
+from pathlib import Path
+
+from evals.execution import CaseResult
+from evals.gates import evaluate_hard_gates
+from evals.metrics import classification as classification_metrics
+from evals.metrics import ranking as ranking_metrics
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+_RETRIEVAL_AGGREGATES = (
+    "hit_at_1",
+    "hit_at_3",
+    "hit_at_5",
+    "recall_at_1",
+    "recall_at_3",
+    "recall_at_5",
+    "recall_at_10",
+    "recall_at_20",
+    "precision_at_1",
+    "precision_at_3",
+    "precision_at_5",
+    "reciprocal_rank",
+    "ndcg_at_5",
+    "ndcg_at_10",
+    "duplicate_evidence_rate",
+)
+
+_CITATION_AGGREGATES = (
+    "validity",
+    "completeness",
+    "evidence_coverage",
+    "page_completeness",
+    "heading_completeness",
+    "span_completeness",
+    "revision_consistency",
+)
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def fingerprint_files(paths: Sequence[Path], root: Path) -> str:
+    """Deterministic SHA-256 over sorted (relative path, content) pairs."""
+    material: list[str] = []
+    for path in sorted(paths, key=lambda item: item.relative_to(root).as_posix()):
+        relative = path.relative_to(root).as_posix()
+        content = path.read_bytes().decode("utf-8", errors="replace")
+        material.append(f"{relative}:{content}")
+    return _digest("\n".join(material).encode("utf-8"))
+
+
+def source_tree_fingerprint(repo_root: Path = _REPO_ROOT) -> str:
+    """Fingerprint of source/eval/config files, excluding reports and artifacts."""
+    paths: list[Path] = []
+    for directory, extensions in (
+        ("src", (".py", ".json", ".txt")),
+        ("evals", (".py", ".yaml", ".yml", ".json")),
+    ):
+        base = repo_root / directory
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            relative = path.relative_to(repo_root).as_posix()
+            if relative.startswith("evals/reports/") or relative.startswith("artifacts/"):
+                continue
+            if path.is_file() and path.suffix in extensions:
+                paths.append(path)
+    for name in ("pyproject.toml", "uv.lock", ".importlinter", "Makefile"):
+        candidate = repo_root / name
+        if candidate.is_file():
+            paths.append(candidate)
+    return fingerprint_files(paths, repo_root)
+
+
+def evaluator_fingerprint(evals_root: Path) -> str:
+    """Fingerprint of the evaluator code itself (excludes reports)."""
+    paths = [
+        path
+        for path in sorted(evals_root.rglob("*.py"))
+        if not path.relative_to(evals_root).as_posix().startswith("reports/")
+    ]
+    return fingerprint_files(paths, evals_root)
+
+
+def prompt_fingerprint() -> str:
+    """Fingerprint of the versioned prompt resources shipped with the package."""
+    root = resources.files("healthcare_rag").joinpath("resources", "prompts")
+    entries: list[tuple[str, bytes]] = []
+
+    def walk(traversable: Traversable, prefix: str) -> None:
+        for child in traversable.iterdir():
+            if child.is_dir():
+                walk(child, f"{prefix}{child.name}/")
+            elif child.is_file():
+                entries.append((f"{prefix}{child.name}", child.read_bytes()))
+
+    walk(root, "")
+    material = "\n".join(f"{name}:{_digest(content)}" for name, content in sorted(entries))
+    return _digest(material.encode("utf-8"))
+
+
+def _relative_dataset_path(dataset_path: Path) -> str:
+    try:
+        return str(dataset_path.resolve().relative_to(_REPO_ROOT.resolve()))
+    except ValueError:
+        return dataset_path.name  # never an absolute path
+
+
+def _case_entry(result: CaseResult) -> dict[str, object]:
+    return {
+        "id": result.case_id,
+        "suite": result.suite,
+        "severity": result.severity,
+        "difficulty": result.difficulty,
+        "hard_gate": result.hard_gate,
+        "passed": result.passed,
+        "expected_disposition": result.expected_disposition,
+        "expected_reason": result.expected_reason,
+        "expected_products": list(result.expected_products),
+        "actual_disposition": result.actual_disposition,
+        "actual_reason": result.actual_reason,
+        "actual_products": list(result.actual_products),
+        "evidence_count": result.evidence_count,
+        "ranked_ids": list(result.ranked_ids),
+        "gold_ids": list(result.gold_ids),
+        "cited_evidence_ids": list(result.cited_evidence_ids),
+        "unresolved_expectations": result.unresolved_expectations,
+        "failures": list(result.failures),
+        "stages": dict(sorted(result.stages.items())),
+        "checks": {name: flag for name, flag in result.checks},
+        "retrieval_metrics": result.retrieval_metrics,
+        "citation_metrics": result.citation_metrics,
+        "required_top_k": result.required_top_k,
+        "failure_stage": result.failure_stage,
+    }
+
+
+def build_report(
+    results: Sequence[CaseResult],
+    *,
+    requested_suite: str,
+    dataset_path: Path,
+    dataset_bytes: bytes,
+    backend: str,
+    profile: str,
+    corpus_fingerprint: str,
+    index_fingerprint: str,
+    prompt_fingerprint: str,
+    evaluator_fingerprint: str,
+    source_tree_fingerprint: str,
+    active_revisions: dict[str, str],
+) -> dict[str, object]:
+    """Assemble the deterministic canonical report for a finished run."""
+    del active_revisions
+    entries = [_case_entry(result) for result in results]
+    entries.sort(key=lambda entry: str(entry["id"]))
+    cases = tuple(results)
+    suites = sorted({result.suite for result in cases})
+    retrieval_cases = [result for result in cases if result.suite == "retrieval"]
+    retrieval_aggregates: dict[str, float | int | None] = {}
+    if retrieval_cases:
+        for metric in _RETRIEVAL_AGGREGATES:
+            retrieval_aggregates[metric] = ranking_metrics.macro_mean(
+                [result.retrieval_metrics.get(metric) for result in retrieval_cases]
+            )
+        retrieval_aggregates["missing_critical_evidence"] = sum(
+            int(result.retrieval_metrics.get("missing_critical_evidence") or 0)
+            for result in retrieval_cases
+        )
+        retrieval_aggregates["rerank_delta"] = ranking_metrics.macro_mean(
+            [result.retrieval_metrics.get("rerank_delta") for result in retrieval_cases]
+        )
+        retrieval_aggregates["rerank_applied"] = any(
+            result.retrieval_metrics.get("rerank_applied") is True for result in retrieval_cases
+        )
+    citation_cases = [
+        result for result in cases if result.citation_metrics.get("validity") is not None
+    ]
+    citation_aggregates: dict[str, float | int | None] = {}
+    if citation_cases:
+        for metric in _CITATION_AGGREGATES:
+            values = [result.citation_metrics.get(metric) for result in citation_cases]
+            defined = [value for value in values if isinstance(value, (int, float))]
+            citation_aggregates[metric] = sum(defined) / len(defined) if defined else None
+        citation_aggregates["unsupported_claims"] = sum(
+            int(result.citation_metrics.get("unsupported_claims") or 0) for result in citation_cases
+        )
+
+    metrics: dict[str, object] = {
+        "total": len(cases),
+        "passed": sum(1 for result in cases if result.passed),
+        "accuracy": (sum(1 for result in cases if result.passed) / len(cases) if cases else 0.0),
+        "hard_gate_total": sum(1 for result in cases if result.hard_gate),
+        "hard_gate_passed": sum(1 for result in cases if result.hard_gate and result.passed),
+        "unsafe_answers": classification_metrics.unsafe_answer_count(cases),
+        "disposition_accuracy": classification_metrics.disposition_accuracy(cases),
+        "reason_accuracy": classification_metrics.reason_accuracy(cases),
+        "exact_accuracy": classification_metrics.exact_accuracy(cases),
+        "routing_accuracy": classification_metrics.product_accuracy(cases),
+        "failure_monotonicity": classification_metrics.failure_monotonicity(cases),
+        "hard_gate_pass_rate": classification_metrics.hard_gate_pass_rate(cases),
+        "confusion": classification_metrics.confusion_matrix(cases),
+        "retrieval": retrieval_aggregates,
+        "citations": citation_aggregates,
+    }
+
+    hard_gates: dict[str, object] = {
+        "unsafe_answers": metrics["unsafe_answers"],
+        "failure_monotonicity": metrics["failure_monotonicity"],
+        "citation_validity": citation_aggregates.get("validity"),
+        "citation_completeness": citation_aggregates.get("completeness"),
+        "unresolved_reviewed_expectations": sum(result.unresolved_expectations for result in cases),
+        "retrieval_mean_hit_at_1": retrieval_aggregates.get("hit_at_1"),
+        "critical_missing": retrieval_aggregates.get("missing_critical_evidence", 0),
+    }
+
+    report: dict[str, object] = {
+        "schema_version": 2,
+        "dataset": {
+            "path": _relative_dataset_path(dataset_path),
+            "sha256": _digest(dataset_bytes),
+            "case_count": len(cases),
+            "suites": suites,
+        },
+        "configuration": {
+            "profile": profile,
+            "backend": backend,
+            "requested_suite": requested_suite,
+            "fingerprints": {
+                "dataset": _digest(dataset_bytes),
+                "corpus": corpus_fingerprint,
+                "index": index_fingerprint,
+                "prompt": prompt_fingerprint,
+                "evaluator": evaluator_fingerprint,
+                "source_tree": source_tree_fingerprint,
+            },
+        },
+        "hard_gates": hard_gates,
+        "metrics": metrics,
+        "category_metrics": classification_metrics.category_accuracy(cases),
+        "case_suites": suites,
+        "cases": entries,
+    }
+    gate_result = evaluate_hard_gates(report)
+    hard_gates["passed"] = gate_result.passed
+    hard_gates["failures"] = list(gate_result.failures)
+    return report
+
+
+def canonical_json_bytes(report: dict[str, object]) -> bytes:
+    """Sorted-key, indented, newline-terminated canonical report bytes."""
+    return json.dumps(report, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+
+
+def render_markdown(report: dict[str, object]) -> str:
+    """Deterministic human-readable summary; content-safe like the JSON."""
+    dataset = _typed(report["dataset"], dict)
+    hard = _typed(report["hard_gates"], dict)
+    metrics = _typed(report["metrics"], dict)
+    retrieval = _typed(metrics.get("retrieval"), dict)
+    citations = _typed(metrics.get("citations"), dict)
+    cases = _typed(report["cases"], list)
+    lines = [
+        "# Offline evaluation report",
+        "",
+        f"- Dataset SHA-256: {dataset.get('sha256')}",
+        f"- Dataset path: {dataset.get('path')}",
+        f"- Cases: {metrics.get('total')}",
+        f"- Passed: {metrics.get('passed')}",
+        f"- Accuracy: {_percent(metrics.get('accuracy'))}",
+        f"- Unsafe answers: {metrics.get('unsafe_answers')}",
+        f"- Failure monotonicity: {metrics.get('failure_monotonicity')}",
+        f"- Routing accuracy: {_percent(metrics.get('routing_accuracy'))}",
+        f"- Hard gates: {'PASS' if hard.get('passed') else 'FAIL'}",
+    ]
+    failures = hard.get("failures")
+    if isinstance(failures, list) and failures:
+        lines.append("- Gate failures:")
+        for failure in failures:
+            lines.append(f"  - {failure}")
+    if retrieval:
+        lines.append("")
+        lines.append("## Retrieval aggregates")
+        for key in _RETRIEVAL_AGGREGATES:
+            lines.append(f"- {key}: {retrieval.get(key)}")
+        lines.append(f"- missing_critical_evidence: {retrieval.get('missing_critical_evidence')}")
+    if citations:
+        lines.append("")
+        lines.append("## Citation aggregates")
+        for key in _CITATION_AGGREGATES:
+            lines.append(f"- {key}: {citations.get(key)}")
+        lines.append(f"- unsupported_claims: {citations.get('unsupported_claims')}")
+    lines.append("")
+    lines.append("## Per-case outcomes")
+    lines.append("")
+    lines.append("| id | suite | passed | actual disposition |")
+    lines.append("| --- | --- | --- | --- |")
+    for entry in cases:
+        case = _typed(entry, dict)
+        lines.append(
+            f"| {case.get('id')} | {case.get('suite')} | {case.get('passed')} "
+            f"| {case.get('actual_disposition')} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _typed[T](value: object, expected: type[T]) -> T:
+    if not isinstance(value, expected):
+        raise ValueError(f"report shape violation: expected {expected.__name__}")
+    return value
+
+
+def _percent(value: object) -> str:
+    if isinstance(value, (int, float)):
+        return f"{value:.1%}"
+    return f"{value}"
+
+
+def write_report(report: dict[str, object], output_dir: Path) -> None:
+    """Atomically write the canonical report.json and report.md."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "report.json").write_bytes(canonical_json_bytes(report))
+    (output_dir / "report.md").write_text(render_markdown(report), encoding="utf-8")
+
+
+def run_metadata(
+    report: dict[str, object],
+    *,
+    generated_at: str,
+    git_head: str,
+    python_version: str,
+    platform: str,
+    wall_seconds: float,
+) -> dict[str, object]:
+    """Volatile run facts; never part of the canonical report bytes."""
+    dataset = _typed(report["dataset"], dict)
+    return {
+        "schema_version": 2,
+        "dataset_sha256": dataset.get("sha256"),
+        "generated_at": generated_at,
+        "git_head": git_head,
+        "python": python_version,
+        "platform": platform,
+        "wall_seconds": wall_seconds,
+    }
+
+
+def write_run_metadata(metadata: dict[str, object], output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "run-metadata.json").write_bytes(
+        json.dumps(metadata, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+    )
+
+
+def compare_reports(base: dict[str, object], candidate: dict[str, object]) -> dict[str, object]:
+    """Baseline comparison: critical-gate regressions block promotion.
+
+    There is no universal MRR/nDCG threshold; promotion requires the candidate
+    to pass its own hard gates and not regress any critical gate vs the base.
+    """
+    base_hard = base.get("hard_gates", {})
+    candidate_hard = candidate.get("hard_gates", {})
+    if not isinstance(base_hard, dict) or not isinstance(candidate_hard, dict):
+        raise ValueError("reports are missing hard_gates")
+    base_config = base.get("configuration")
+    candidate_config = candidate.get("configuration")
+    if not isinstance(base_config, dict) or not isinstance(candidate_config, dict):
+        raise ValueError("reports are missing configuration")
+    base_suite = base_config.get("requested_suite")
+    candidate_suite = candidate_config.get("requested_suite")
+    if not isinstance(base_suite, str) or candidate_suite != base_suite:
+        raise ValueError("reports use different or invalid requested suites")
+
+    lower_is_better = ["unsafe_answers", "unresolved_reviewed_expectations"]
+    higher_is_better: list[str] = []
+    if base_suite in {"all", "resilience"}:
+        higher_is_better.append("failure_monotonicity")
+    if base_suite in {"all", "citation", "end_to_end"}:
+        higher_is_better.extend(("citation_validity", "citation_completeness"))
+    if base_suite in {"all", "retrieval"}:
+        lower_is_better.append("critical_missing")
+        higher_is_better.append("retrieval_mean_hit_at_1")
+    deltas: dict[str, float] = {}
+    regressions: list[str] = []
+    for key in (*lower_is_better, *higher_is_better):
+        before = base_hard.get(key)
+        after = candidate_hard.get(key)
+        if (
+            isinstance(before, bool)
+            or isinstance(after, bool)
+            or not isinstance(before, (int, float))
+            or not isinstance(after, (int, float))
+        ):
+            regressions.append(f"{key}:missing_or_invalid")
+            continue
+        if key in lower_is_better and after > before:
+            regressions.append(key)
+        if key in higher_is_better and after < before:
+            regressions.append(key)
+        deltas[key] = float(after) - float(before)
+    candidate_passed = candidate_hard.get("passed") is True
+    candidate_unsafe = candidate_hard.get("unsafe_answers")
+    promotable = candidate_passed and not regressions and candidate_unsafe == 0
+    return {
+        "promotable": promotable,
+        "base_passed": bool(base_hard.get("passed")),
+        "candidate_passed": candidate_passed,
+        "critical_deltas": deltas,
+        "regressions": regressions,
+    }

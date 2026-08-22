@@ -11,37 +11,70 @@ requires-python = ">=3.12,<3.14"
 license = { text = "MIT" }
 authors = [{ name = "Raghunath Prabhakar" }]
 dependencies = [
-  "openai>=1.76,<2",
-  "pydantic>=2.11,<3",
-  "pydantic-settings>=2.9,<3",
-  "python-dotenv>=1.1,<2",
+  "openai>=3.3,<4",
+  "pydantic>=2.13,<3",
+  "pydantic-settings>=2.15,<3",
+  "pyyaml>=6.0.3,<7",
 ]
 
 [dependency-groups]
 dev = [
-  "hypothesis>=6.138,<7",
-  "mypy>=1.17,<2",
-  "pip-audit>=2.9,<3",
+  "httpx2>=2.12,<3",
+  "hypothesis>=6.165,<7",
+  "import-linter>=2.13,<3",
+  "mypy>=1.20,<2",
+  "pip-audit>=2.10,<3",
   "python-docx>=1.2,<2",
-  "pytest>=9.0.3,<10",
-  "pytest-asyncio>=1.1,<2",
-  "pytest-cov>=6.2,<7",
-  "ruff>=0.12,<1",
+  "pytest>=9.1,<10",
+  "pytest-asyncio>=1.4,<2",
+  "pytest-cov>=6.3,<7",
+  "ruff>=0.16,<1",
+  "types-PyYAML>=6,<7",
+]
+ingestion-docling = [
+  "docling-slim[feat-chunking,format-pdf,models-local]>=2.121,<2.122",
+  "opencv-python-headless>=4.10,<5",
+  "scipy>=1.14,<2",
+  "torch>=2.6",
+  "torchvision>=0.21",
+]
+retrieval-dense = [
+  "numpy>=2,<3",
+  "sentence-transformers>=6,<6.1",
+  "torch>=2.6",
+  "torchvision>=0.21",
+]
+retrieval-rerank = [
+  "sentence-transformers>=6,<6.1",
+  "torch>=2.6",
+  "torchvision>=0.21",
 ]
 
 [project.scripts]
 healthcare-rag = "healthcare_rag.cli.interactive:main"
-healthcare-rag-eval = "evals.runner:main"
+healthcare-rag-eval = "evals.cli:main"
 healthcare-rag-migrate-chunks = "healthcare_rag.ingestion.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["healthcare_rag", "evals"]
+packages = ["src/healthcare_rag", "evals"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "data" = "healthcare_rag/corpus/data"
 "docs/lipitor.pdf" = "healthcare_rag/corpus/docs/lipitor.pdf"
 "docs/metformin.pdf" = "healthcare_rag/corpus/docs/metformin.pdf"
-"evals/cases.json" = "healthcare_rag/corpus/evals/cases.json"
+"evals/cases.yaml" = "healthcare_rag/corpus/evals/cases.yaml"
+"evals/schema.json" = "healthcare_rag/corpus/evals/schema.json"
+"configs/retrieval/minilm-l6-v2-rrf.yaml" = "healthcare_rag/corpus/configs/retrieval/minilm-l6-v2-rrf.yaml"
+"configs/reranking/cross-encoder-minilm-l6.yaml" = "healthcare_rag/corpus/configs/reranking/cross-encoder-minilm-l6.yaml"
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
 
 [tool.ruff]
 target-version = "py312"
@@ -49,11 +82,62 @@ line-length = 100
 
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+select = [
+  "ASYNC110",
+  "ASYNC210",
+  "ASYNC251",
+  "B",
+  "C90",
+  "D2",
+  "D3",
+  "D4",
+  "E",
+  "F",
+  "I",
+  "LOG007",
+  "LOG015",
+  "N",
+  "PERF203",
+  "PT011",
+  "PT012",
+  "PT022",
+  "PT023",
+  "RET506",
+  "RUF",
+  "S102",
+  "S103",
+  "S104",
+  "S110",
+  "S112",
+  "S301",
+  "S307",
+  "S311",
+  "S324",
+  "S501",
+  "S506",
+  "S602",
+  "SIM",
+  "TRY201",
+  "UP",
+]
 ignore = ["E501"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 20
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101"]
+"tests/architecture/_import_audit.py" = ["C901"]
+"evals/models.py" = ["S506"]
+"src/healthcare_rag/application/errors.py" = ["N818"]
+"src/healthcare_rag/adapters/ingestion/docling.py" = ["N818"]
+"src/healthcare_rag/adapters/retrieval/local_dense.py" = ["N818"]
+"src/healthcare_rag/ingestion/chunking.py" = ["S506"]
+"src/healthcare_rag/retrieval/dense.py" = ["S506"]
+"src/healthcare_rag/retrieval/reranking.py" = ["S506"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -70,10 +154,6 @@ testpaths = ["tests"]
 [tool.coverage.run]
 branch = true
 source = ["healthcare_rag"]
-omit = [
-  "healthcare_rag/__main__.py",
-  "healthcare_rag/cli/__init__.py",
-]
 
 [tool.coverage.report]
 fail_under = 85

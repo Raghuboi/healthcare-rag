@@ -1,0 +1,13 @@
+schema_version: 1
+id: structured-768
+kind: docling
+chunk_target: 768
+chunk_overlap: 96
+parser_fingerprint: docling-slim-2.121.0
+tokenizer_model: sentence-transformers/all-MiniLM-L6-v2
+chunker_fingerprint: hybrid-2.121.0
+tokenizer_revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+merge_peers: true
+repeat_table_header: true
+do_ocr: false
+do_table_structure: true

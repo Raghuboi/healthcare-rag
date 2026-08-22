@@ -1,0 +1,119 @@
+"""Application composition and explicit resource lifecycle.
+
+:class:`ApplicationRuntime` is the composition root: it builds the immutable
+application graph once, creates an adapter-owned generator (which owns its
+provider client) when configured, and closes only the resources it created.
+A caller-supplied generator is borrowed and never closed here. No import-time
+network or provider I/O happens anywhere in this module, and the provider SDK
+is never imported or referenced here; provider construction happens inside
+the OpenAI adapter factory.
+"""
+
+from __future__ import annotations
+
+from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
+from healthcare_rag.adapters.generation.openai import (
+    OwnedOpenAIGenerator,
+    create_owned_generator,
+)
+from healthcare_rag.adapters.retrieval.local_bm25 import (
+    LocalBM25Retriever,
+    load_local_corpus,
+)
+from healthcare_rag.application.ports import AnswerGenerator
+from healthcare_rag.application.service import RagApplicationService
+from healthcare_rag.safety.policy import SafetyPolicy
+from healthcare_rag.settings import Settings
+
+
+class ApplicationRuntime:
+    """Own the application graph and close only generators this runtime created.
+
+    Usage::
+
+        async with ApplicationRuntime(settings) as runtime:
+            outcome = await runtime.service.answer(request)
+
+    Startup and close are idempotent: starting twice is a no-op and closing
+    twice closes the owned generator exactly once. A generator passed by the
+    caller is borrowed, never closed.
+    """
+
+    def __init__(self, settings: Settings, generator: AnswerGenerator | None = None) -> None:
+        self._settings = settings
+        self._borrowed_generator = generator
+        self._owned_generator: OwnedOpenAIGenerator | None = None
+        self._service: RagApplicationService | None = None
+        self._closed = False
+
+    @property
+    def service(self) -> RagApplicationService:
+        """The started application; raises if the runtime has not started."""
+        if self._closed or self._service is None:
+            raise RuntimeError("ApplicationRuntime has not been started")
+        return self._service
+
+    async def start(self) -> None:
+        """Build the immutable application graph; idempotent.
+
+        Configuration errors (missing API key, unknown generator) raise
+        :class:`ValueError` here, before any generator is created.
+        """
+        if self._closed:
+            raise RuntimeError("ApplicationRuntime has been closed")
+        if self._service is not None:
+            return
+        try:
+            settings = self._settings
+            # Build the immutable canonical corpus index exactly once at
+            # startup; the request path performs no file reads or index work.
+            index = load_local_corpus(settings.data_dir, settings.docs_dir)
+            retriever = LocalBM25Retriever(index, limit=settings.retrieval_limit)
+            generator: AnswerGenerator
+            if settings.generator == "openai":
+                if self._borrowed_generator is not None:
+                    # Borrowed generator overrides construction; its client
+                    # remains caller-owned and is never closed here.
+                    generator = self._borrowed_generator
+                else:
+                    if not settings.openai_api_key:
+                        raise ValueError("OPENAI_API_KEY is required when GENERATOR=openai")
+                    owned = create_owned_generator(settings.openai_api_key, settings.openai_model)
+                    self._owned_generator = owned
+                    generator = owned.generator
+            elif settings.generator == "extractive":
+                if self._borrowed_generator is not None:
+                    raise ValueError("a borrowed generator is only supported when GENERATOR=openai")
+                generator = ExtractiveAnswerGenerator()
+            else:
+                raise ValueError("GENERATOR must be 'extractive' or 'openai'")
+            self._service = RagApplicationService(SafetyPolicy(), retriever, generator)
+        except BaseException:
+            await self.close()
+            raise
+
+    async def close(self) -> None:
+        """Idempotently close resources this runtime created.
+
+        Borrowed generators are never closed; the adapter-owned generator is
+        closed exactly once even if ``close`` is called repeatedly.
+        """
+        if self._closed:
+            return
+        self._closed = True
+        owned = self._owned_generator
+        self._owned_generator = None
+        self._service = None
+        if owned is not None:
+            await owned.close()
+
+    async def __aenter__(self) -> ApplicationRuntime:
+        try:
+            await self.start()
+        except BaseException:
+            await self.close()
+            raise
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        await self.close()

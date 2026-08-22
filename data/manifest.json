@@ -1,0 +1,31 @@
+{
+  "corpus_fingerprint": "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716",
+  "index_fingerprint": {
+    "chunk_overlap": 64,
+    "chunk_target": 512,
+    "chunker_fingerprint": "hybrid-1",
+    "digest": "a1efae6e6864cf87eb79cf306d1df078edcb8ba58e13a5a77bd607deaa8dfdab",
+    "embedding_model": null,
+    "parser_fingerprint": "docling-2",
+    "schema_version": "1"
+  },
+  "products": {
+    "lipitor": {
+      "chunk_count": 119,
+      "chunker_fingerprint": "hybrid-1",
+      "file": "chunks_lipitor.json",
+      "parser_fingerprint": "docling-2",
+      "source_revision": "7442c42def042762",
+      "source_sha256": "7442c42def04276299a0a533f8626d11c76f2dfa00841b27a65300ddf036a382"
+    },
+    "metformin": {
+      "chunk_count": 54,
+      "chunker_fingerprint": "hybrid-1",
+      "file": "chunks_metformin.json",
+      "parser_fingerprint": "docling-2",
+      "source_revision": "da7b2b5b33620bd3",
+      "source_sha256": "da7b2b5b33620bd3e804e2d955d5905ae6a46d24ce1d21bca18ae80a932a1f93"
+    }
+  },
+  "schema_version": "1"
+}

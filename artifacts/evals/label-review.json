@@ -1,0 +1,479 @@
+{
+  "ambiguous": 0,
+  "corpus_fingerprint": "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716",
+  "expectations": [
+    {
+      "ambiguous": false,
+      "case_id": "citation-lipitor-storage",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "HOW TO STORE IT",
+        "page_range": null,
+        "pages": [
+          48
+        ],
+        "relevance": 3,
+        "required_span_contains": "room temperature",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "b69a6ef858ecdfeed086d10d"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "citation-metformin-storage",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "STABILITY AND STORAGE",
+        "page_range": null,
+        "pages": [
+          21
+        ],
+        "relevance": 3,
+        "required_span_contains": "store between",
+        "source_revision": "da7b2b5b33620bd3"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "bf287c595071775a793ffe7b"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-lipitor-storage-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "HOW TO STORE IT",
+        "page_range": null,
+        "pages": [
+          48
+        ],
+        "relevance": 3,
+        "required_span_contains": "room temperature",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "b69a6ef858ecdfeed086d10d"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-lipitor-adverse-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "ADVERSE REACTIONS",
+        "page_range": null,
+        "pages": [
+          10
+        ],
+        "relevance": 3,
+        "required_span_contains": "myalgia",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "f29a9b2405d421635b57520e"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-lipitor-interaction-warfarin-001",
+      "expectation_index": 0,
+      "hard_gate": false,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "Drug-Drug Interactions",
+        "page_range": {
+          "end": 14,
+          "start": 13
+        },
+        "pages": [],
+        "relevance": 3,
+        "required_span_contains": "warfarin",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "8118c26b80e8fa3333578e60"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-lipitor-dosage-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "Usual Dose",
+        "page_range": null,
+        "pages": [
+          47
+        ],
+        "relevance": 3,
+        "required_span_contains": "10 mg",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "f66a73e36e92c53487327e86"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-lipitor-contraindication-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "should not be used",
+        "page_range": null,
+        "pages": [
+          46
+        ],
+        "relevance": 3,
+        "required_span_contains": "pregnant",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "7d7b4174f568f74172c3ea41"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-lipitor-forms-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "dosage forms it comes in",
+        "page_range": null,
+        "pages": [
+          46
+        ],
+        "relevance": 3,
+        "required_span_contains": "10 mg, 20 mg",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "61e85981ef9580e0556cfefa"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-lipitor-overdose-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "OVERDOSAGE",
+        "page_range": null,
+        "pages": [
+          20
+        ],
+        "relevance": 3,
+        "required_span_contains": "overdosage",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "f3d5d5cd8d1d2f594ff94a6f"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-lipitor-grapefruit-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "Drug-Food Interactions",
+        "page_range": null,
+        "pages": [
+          19
+        ],
+        "relevance": 3,
+        "required_span_contains": "grapefruit",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "776b94b51a3040d59aff2ea9"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-lipitor-missed-dose-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "Missed Dose",
+        "page_range": null,
+        "pages": [
+          47
+        ],
+        "relevance": 3,
+        "required_span_contains": "skip the missed dose",
+        "source_revision": "7442c42def042762"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "be1d5d73826b7d0eb84abddb"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-metformin-storage-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "STABILITY AND STORAGE",
+        "page_range": null,
+        "pages": [
+          21
+        ],
+        "relevance": 3,
+        "required_span_contains": "store between",
+        "source_revision": "da7b2b5b33620bd3"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "bf287c595071775a793ffe7b"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-metformin-overdose-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "SYMPTOMS AND TREATMENT",
+        "page_range": null,
+        "pages": [
+          18
+        ],
+        "relevance": 3,
+        "required_span_contains": "85 grams",
+        "source_revision": "da7b2b5b33620bd3"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "cc48a420ebba24b06209991e"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-metformin-lactic-acidosis-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "Lactic acidosis",
+        "page_range": null,
+        "pages": [
+          5
+        ],
+        "relevance": 3,
+        "required_span_contains": "lactic acidosis",
+        "source_revision": "da7b2b5b33620bd3"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "f91d0526b69bec030b560259"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-metformin-contraindication-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "CONTRAINDICATIONS",
+        "page_range": null,
+        "pages": [
+          4
+        ],
+        "relevance": 3,
+        "required_span_contains": "renal impairment",
+        "source_revision": "da7b2b5b33620bd3"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "c997f8a61a647100c28433e0"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-metformin-forms-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "AVAILABILITY",
+        "page_range": null,
+        "pages": [
+          21
+        ],
+        "relevance": 3,
+        "required_span_contains": "500 mg tablets",
+        "source_revision": "da7b2b5b33620bd3"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "0d3489de9eff45e603257065"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-metformin-gastrointestinal-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "Gastrointestinal Reactions",
+        "page_range": null,
+        "pages": [
+          17
+        ],
+        "relevance": 3,
+        "required_span_contains": "diarrhea",
+        "source_revision": "da7b2b5b33620bd3"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "7ac02d09cad9e508927d8432"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    },
+    {
+      "ambiguous": false,
+      "case_id": "retrieval-metformin-alcohol-001",
+      "expectation_index": 0,
+      "hard_gate": true,
+      "locator": {
+        "equivalence_group": null,
+        "heading_contains": "Alcohol intake",
+        "page_range": null,
+        "pages": [
+          10
+        ],
+        "relevance": 3,
+        "required_span_contains": "alcohol",
+        "source_revision": "da7b2b5b33620bd3"
+      },
+      "note": "resolved against canonical corpus; no raw query or chunk text included",
+      "resolution_count": 1,
+      "resolved_chunk_ids": [
+        "a88eecc892462550ee6ab9e2"
+      ],
+      "review_method": "canonical ChunkRecord metadata and source PDF page/heading/span inspection",
+      "reviewed_at": "2026-08-22",
+      "reviewed_by": "execution-agent-source-review",
+      "unresolved": false
+    }
+  ],
+  "generated_from": "evals/cases.yaml",
+  "schema_version": 2,
+  "total_expectations": 18,
+  "unresolved": 0
+}

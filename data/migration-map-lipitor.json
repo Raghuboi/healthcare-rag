@@ -1,0 +1,839 @@
+{
+  "entries": [
+    {
+      "legacy_row_id": 0,
+      "new_chunk_id": "62d35fb22dbcc12a8fba610b",
+      "old_evidence_id": "a8d8587706bebbb6f4c935e2",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 1,
+      "new_chunk_id": "986afa6fcba838a2c5ca0ded",
+      "old_evidence_id": "ebdf19be45aec6eaba6d3c0f",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 2,
+      "new_chunk_id": "c7581fff7430fc9793c8cac0",
+      "old_evidence_id": "d7c4e61b6091127f28be2a95",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 3,
+      "new_chunk_id": "64cf0357ef431a7cf8c02ef6",
+      "old_evidence_id": "8801b0fb96815ccd744b4a2a",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 4,
+      "new_chunk_id": "68c6f815e8d7cbb82fdc7e19",
+      "old_evidence_id": "e95144b77bdb3d3bd7d66b67",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 5,
+      "new_chunk_id": "c9bf3f61c90c568b38b7874e",
+      "old_evidence_id": "ae3336f83f4ba3cedb12a71c",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 6,
+      "new_chunk_id": "7cc24d512f155553e96a0ea7",
+      "old_evidence_id": "00642806d5fa15b8349718ce",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 7,
+      "new_chunk_id": "ab98024b04a549e144f58bac",
+      "old_evidence_id": "6a46a24c20c4ed0f183f4011",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 8,
+      "new_chunk_id": "d12fc4c95c79ca832b6d7ff7",
+      "old_evidence_id": "80151085b98b826e55ad8ca8",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 9,
+      "new_chunk_id": "508529312d063b13a503e788",
+      "old_evidence_id": "906d88a7938545b089bb555a",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 10,
+      "new_chunk_id": "40ec90db26263835505e45ae",
+      "old_evidence_id": "76963d3bcb8a25366ebeeaca",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 11,
+      "new_chunk_id": "899488d19612c95cd037747c",
+      "old_evidence_id": "8998c5a0c23a91b516ecd29f",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 12,
+      "new_chunk_id": "11b161ab5bd437afbb2f4b63",
+      "old_evidence_id": "d559949cb3d3e52798e3c585",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 13,
+      "new_chunk_id": "3fce4b2674b5312faca822fe",
+      "old_evidence_id": "358fad2833a7b2685ba9b880",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 14,
+      "new_chunk_id": "64ef2b7707043e8d314753cc",
+      "old_evidence_id": "0b53bcb0e180e233cd89a2b0",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 15,
+      "new_chunk_id": "0e39c97b40714efb4bac8b31",
+      "old_evidence_id": "1eb4964b308e4571b997f1cb",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 16,
+      "new_chunk_id": "764fe9de91b01cda5c5b32a2",
+      "old_evidence_id": "0e113e19d6264231aaff86c9",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 17,
+      "new_chunk_id": "97aadd1753719ca48b6cda77",
+      "old_evidence_id": "9e1800867e7bebe1ecbfe44e",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 18,
+      "new_chunk_id": "c1be9002dd1740fb9fd0c038",
+      "old_evidence_id": "00842283bde2dc5270f34130",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 19,
+      "new_chunk_id": "460dc74e062898afba8c37cb",
+      "old_evidence_id": "b7262a307b828f64e27de8c3",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 20,
+      "new_chunk_id": "7a8430665b8ddcf61e257cfb",
+      "old_evidence_id": "4796135ac4b42ca56e1ea09e",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 21,
+      "new_chunk_id": "233224fc4f21d43230afd34e",
+      "old_evidence_id": "ae5c8b0e71b9f94605df1c35",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 22,
+      "new_chunk_id": "cafdd50a087c91fd3783b12c",
+      "old_evidence_id": "e5c7d2f593619d8467d4e68c",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 23,
+      "new_chunk_id": "4958aaa39ba8453fb159645f",
+      "old_evidence_id": "2778725044faf74160ed5eaa",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 24,
+      "new_chunk_id": "f29a9b2405d421635b57520e",
+      "old_evidence_id": "a83b911d769c2ddf2f7c91a8",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 25,
+      "new_chunk_id": "4c040fdb2cbbdf1a052954a6",
+      "old_evidence_id": "eabc0fb8499c87f0308e21a3",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 26,
+      "new_chunk_id": "2c7a159f17e7a2286427c2c3",
+      "old_evidence_id": "df44fb48d0b5866c3d38b123",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 27,
+      "new_chunk_id": "3dfc5ebed7267ca633d6a5ea",
+      "old_evidence_id": "27f7328d0f4a837298e04722",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 28,
+      "new_chunk_id": "ffb5955ba5985d1f9410539f",
+      "old_evidence_id": "ae8fc20ab4e0a9ed89ca58b9",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 29,
+      "new_chunk_id": "8083c3cce26c7c1df3fe3b7f",
+      "old_evidence_id": "cb061dd9f5702cb8622d092a",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 30,
+      "new_chunk_id": "236c4f7e86b4ebccb636571f",
+      "old_evidence_id": "d031af777f4d4def84ef2e0f",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 31,
+      "new_chunk_id": "da31157c0dba5350b1868cd1",
+      "old_evidence_id": "856f011d5e9a4cb260ed1ba9",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 32,
+      "new_chunk_id": "8118c26b80e8fa3333578e60",
+      "old_evidence_id": "5712b56bbfb9caad94c38661",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 33,
+      "new_chunk_id": "6540d4280bfd20a3dd772e23",
+      "old_evidence_id": "57b11ca80e234b0c80cb73c1",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 34,
+      "new_chunk_id": "79feb17e6421e7728002768c",
+      "old_evidence_id": "1b8b2f9973659fc95e8a17fe",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 35,
+      "new_chunk_id": "9da1cc5ae348eb62334fcdc4",
+      "old_evidence_id": "7293b7346d9e5d2d5ccde512",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 36,
+      "new_chunk_id": "776b94b51a3040d59aff2ea9",
+      "old_evidence_id": "1b425f9c930e8585fc3a7a19",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 37,
+      "new_chunk_id": "009decf516ff678aca476ff5",
+      "old_evidence_id": "e7d5f0f912e11b59c9ae856b",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 38,
+      "new_chunk_id": "70f58097c2f086fefdc45b85",
+      "old_evidence_id": "618d2edc167fe571bc2c4940",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 39,
+      "new_chunk_id": "cc3926aa7f049bde13cab400",
+      "old_evidence_id": "dad26f0eb3007ad24eada88e",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 40,
+      "new_chunk_id": "b14db9a78c185e11243852d3",
+      "old_evidence_id": "8dca7991a7e215481af3e569",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 41,
+      "new_chunk_id": "138bc87b4340a114b5c63afc",
+      "old_evidence_id": "25286ac87125fcaa67d5a1e5",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 42,
+      "new_chunk_id": "1b00cfec7eadb35e4ca0fa32",
+      "old_evidence_id": "ed2f560d0d20695d70652bf1",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 43,
+      "new_chunk_id": "8794c5e77fab85a803d8f040",
+      "old_evidence_id": "259ba653ba164fa410b81565",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 44,
+      "new_chunk_id": "2ced96a730bf84725762e584",
+      "old_evidence_id": "b6c6b5b0947f337febd43492",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 45,
+      "new_chunk_id": "8fcf37ca6cc6acd6336d700a",
+      "old_evidence_id": "4b8a00b1c3d3d9d3081b66dd",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 46,
+      "new_chunk_id": "f3d5d5cd8d1d2f594ff94a6f",
+      "old_evidence_id": "42b63db70127bb44c3d95f98",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 47,
+      "new_chunk_id": "9e57153e5cace88049ce90d6",
+      "old_evidence_id": "a68f6912d718aa83d9985911",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 48,
+      "new_chunk_id": "86036ab9e579f3ff80a0159a",
+      "old_evidence_id": "ac2ad258cca9fe7633a38dea",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 49,
+      "new_chunk_id": "5ea95405ce16879cbf244e7f",
+      "old_evidence_id": "0c68e8625bdd952b862378e3",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 50,
+      "new_chunk_id": "8629994efd05320224f3ad40",
+      "old_evidence_id": "08051a2810652c8cf0e19fb0",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 51,
+      "new_chunk_id": "0373fd2d62d6433f172cbcd2",
+      "old_evidence_id": "85189783d5ec5ab3b486907f",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 52,
+      "new_chunk_id": "9c012eb68fb09d1b3ec1d5d4",
+      "old_evidence_id": "6e7fb21a221106a0d6e670d3",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 53,
+      "new_chunk_id": "21429d731088b314b272fe9a",
+      "old_evidence_id": "0ea323c27c70478f6fe7f451",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 54,
+      "new_chunk_id": "5ee9019aed62f416321fbbba",
+      "old_evidence_id": "59f5f35b192d97076a7ac5da",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 55,
+      "new_chunk_id": "041ea95e09bdf67f0dae3952",
+      "old_evidence_id": "cd233d9ea95fc69648d78922",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 56,
+      "new_chunk_id": "1512f2efc6baa428d774cb7b",
+      "old_evidence_id": "b48a93004ed257d41d385374",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 57,
+      "new_chunk_id": "e0dd090c700e047c8d696105",
+      "old_evidence_id": "6d0d879cbc65bb297c14cc88",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 58,
+      "new_chunk_id": "91446b34bd1e2cdb823bdea0",
+      "old_evidence_id": "250b70c50bdfe3ab8ed4442c",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 59,
+      "new_chunk_id": "0c4e7fbced367f3602a17b69",
+      "old_evidence_id": "dc34253760eb4ae15d67edcb",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 60,
+      "new_chunk_id": "7dc6bd865791e89a15855686",
+      "old_evidence_id": "25c6e5394d7c0b901618a63a",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 61,
+      "new_chunk_id": "d9417e38890e32abc2cb8350",
+      "old_evidence_id": "a11af1f7bb3dce7b89796a36",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 62,
+      "new_chunk_id": "dbcaba19ffbd4180ac9c2dd0",
+      "old_evidence_id": "e5fd6945055c13dca775b6c6",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 63,
+      "new_chunk_id": "f1e8515870db54d100d3cd04",
+      "old_evidence_id": "06d67e5c8f5fd68172a776ed",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 64,
+      "new_chunk_id": "fc7798065f8eb36c4080a17f",
+      "old_evidence_id": "b2931a20eaedae191af5dc75",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 65,
+      "new_chunk_id": "1fb22cd8fd7c8262b22d5483",
+      "old_evidence_id": "b37b86a21c3821d06527df82",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 66,
+      "new_chunk_id": "4702022e4b9f53823a23c87f",
+      "old_evidence_id": "975f83ac45fbef5a2f5c2f41",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 67,
+      "new_chunk_id": "0b39cd137dd0ed54e67df353",
+      "old_evidence_id": "bc1b9044b90e05838ad30173",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 68,
+      "new_chunk_id": "5fe31d918eb39ec31a2720d4",
+      "old_evidence_id": "6a2f72474a5c63333aa7ebf9",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 69,
+      "new_chunk_id": "b9362589364e69d61897f5e9",
+      "old_evidence_id": "59817271ae062dabe9aa0598",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 70,
+      "new_chunk_id": "2255a5417ef9b2061e72d43f",
+      "old_evidence_id": "d3e32ad90a33fd7697e188f8",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 71,
+      "new_chunk_id": "3d6dcb083a46e6d11e0c5c8b",
+      "old_evidence_id": "be933473822b9683f357a93e",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 72,
+      "new_chunk_id": "9ef5076997f22e1da346c1bd",
+      "old_evidence_id": "e8395906e98b921cabca7e94",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 73,
+      "new_chunk_id": "9e83098a62c74bd218a94ab9",
+      "old_evidence_id": "861b196f8578222a418240f1",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 74,
+      "new_chunk_id": "cc6c28ec047ac84d946b3ec4",
+      "old_evidence_id": "22abdebd56e9806904344b27",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 75,
+      "new_chunk_id": "c83682e32ae92f8aa2c30e2d",
+      "old_evidence_id": "e2acd2f7bafea1e4f00e17aa",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 76,
+      "new_chunk_id": "579286625fda33b88401c7da",
+      "old_evidence_id": "0fa6ba352c487f7feb714d87",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 77,
+      "new_chunk_id": "79c2e2de88d89cc9869ffc35",
+      "old_evidence_id": "45a5c0866664261e2250f766",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 78,
+      "new_chunk_id": "e143452dea8428471242c0b2",
+      "old_evidence_id": "30800f977b9c071c83d6a5b1",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 79,
+      "new_chunk_id": "868f5c2c441d21cc93418ac5",
+      "old_evidence_id": "6b86d43b01ae73c0b5d1cba8",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 80,
+      "new_chunk_id": "0c6cbca366671cb990ec2976",
+      "old_evidence_id": "81c27f018a788b13b06e062d",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 81,
+      "new_chunk_id": "60a0aa006af0fdf642aad2d5",
+      "old_evidence_id": "613cb65165c4334e6d9a1c8a",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 82,
+      "new_chunk_id": "9aa5f24065cad05f0b47cd84",
+      "old_evidence_id": "296e33a59979623ed09901f8",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 83,
+      "new_chunk_id": "b82d825cc9b7cc47bb11f182",
+      "old_evidence_id": "156da737e60cd7d41624e72f",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 84,
+      "new_chunk_id": "8e426d92908404751cc2e2b8",
+      "old_evidence_id": "3a6b2601983985aadc438b89",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 85,
+      "new_chunk_id": "002c05a2b7d2bcd05ed8d1ff",
+      "old_evidence_id": "a09920f88e6f94e78f4f5d77",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 86,
+      "new_chunk_id": "7c8581cc98da7958ebd9eacf",
+      "old_evidence_id": "ae3f6c4bdb29e8990a8b35a6",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 87,
+      "new_chunk_id": "17967ae1482fad6f46a04985",
+      "old_evidence_id": "a7545ae5b5a823f533a4a589",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 88,
+      "new_chunk_id": "75833a68e17bae68f40899ce",
+      "old_evidence_id": "1fab0b045aeee75729b20aee",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 89,
+      "new_chunk_id": "00338f54e800efecffdee2b7",
+      "old_evidence_id": "4e77e67170b10d4b8c928aaa",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 90,
+      "new_chunk_id": "aec3da0c2da720d1acfa6c3f",
+      "old_evidence_id": "e6d0d4bd35febd03f06e1152",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 91,
+      "new_chunk_id": "800b9ff9b80abd5ef6ee5b2e",
+      "old_evidence_id": "aaa00442cc28ac8d6c6e8d47",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 92,
+      "new_chunk_id": "7e11d6f7c80d3ed832d88b9e",
+      "old_evidence_id": "9d78ab3781d66a9f3ad512b8",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 93,
+      "new_chunk_id": "244fcca32c50872e2a161828",
+      "old_evidence_id": "2e8b0a69254375dd20febe20",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 94,
+      "new_chunk_id": "1e2a24fddb4b996626c3156f",
+      "old_evidence_id": "82812082c83ed1ffdd47af58",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 95,
+      "new_chunk_id": "5094afc5e06161e806f55aff",
+      "old_evidence_id": "ff399d861be9994824067809",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 96,
+      "new_chunk_id": "a081ea7f833f19979733e138",
+      "old_evidence_id": "b0f53da9837b15c919d81ebb",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 97,
+      "new_chunk_id": "4eaf141965483c4a7325ac48",
+      "old_evidence_id": "7705bc91b55fc711f3416cc0",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 98,
+      "new_chunk_id": "97a07ba5a52ff8f3a28b3542",
+      "old_evidence_id": "2454e6b235612c3ec45f80fb",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 99,
+      "new_chunk_id": "1d975f8d7de29d6e39c58019",
+      "old_evidence_id": "6e23fbcff9cc72d09ebf0fc6",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 100,
+      "new_chunk_id": "cd8f72873ee12ad1e5df2503",
+      "old_evidence_id": "7f08d9af791b451a78ef0f30",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 101,
+      "new_chunk_id": "8452d9fe39b71920bcb47b97",
+      "old_evidence_id": "1c76bd00ff2e5c3a5e6a9215",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 102,
+      "new_chunk_id": "7d7b4174f568f74172c3ea41",
+      "old_evidence_id": "5ec7eaf066f1d93d5ae4a716",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 103,
+      "new_chunk_id": "8644d78169b65c64c71a8551",
+      "old_evidence_id": "8b2e317e5952579bb8fa1232",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 104,
+      "new_chunk_id": "252da160bc1597ce29977782",
+      "old_evidence_id": "4ae16e63d31d4df994c62719",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 105,
+      "new_chunk_id": "61e85981ef9580e0556cfefa",
+      "old_evidence_id": "e794c791b5b2976a63f0d9c6",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 106,
+      "new_chunk_id": "d3b506b68edc4c38958bf458",
+      "old_evidence_id": "23473418d3ee48575aaf455f",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 107,
+      "new_chunk_id": "386d36bc48f0cdadc9fee30b",
+      "old_evidence_id": "6ad73c097cbbcdd1aa078613",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 108,
+      "new_chunk_id": "ecda33566623466eb1e0d7f3",
+      "old_evidence_id": "1d349f6dc6d6150ce4ce949e",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 109,
+      "new_chunk_id": "e3f229c7ac6a26a16d09d010",
+      "old_evidence_id": "60185cfdfd6adae4cdc66ee8",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 110,
+      "new_chunk_id": "b2946c71c18eb03a49cded90",
+      "old_evidence_id": "501da40683da2a2a414f8e5b",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 111,
+      "new_chunk_id": "f66a73e36e92c53487327e86",
+      "old_evidence_id": "09b7ccd5d1c40449d5d422e4",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 112,
+      "new_chunk_id": "c4ea43d6d01309afaf0b6efa",
+      "old_evidence_id": "96454456603b1e60104e78c2",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 113,
+      "new_chunk_id": "be1d5d73826b7d0eb84abddb",
+      "old_evidence_id": "4a96542e6d59083eb757202c",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 114,
+      "new_chunk_id": "a34011c66ab6e198b292ae2f",
+      "old_evidence_id": "c4a1c99f44cbdb212d6c4722",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 115,
+      "new_chunk_id": "4776a4c9c3b2e633c29b7e8d",
+      "old_evidence_id": "e31575bac28d01431421efac",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 116,
+      "new_chunk_id": "b69a6ef858ecdfeed086d10d",
+      "old_evidence_id": "e36f12ad5a6bcc1586e97ece",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 117,
+      "new_chunk_id": "fdde0618e08566f77dc982fe",
+      "old_evidence_id": "9f90454c85c31a62652a374b",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    },
+    {
+      "legacy_row_id": 118,
+      "new_chunk_id": "0d3b9219c68e2a46454ad537",
+      "old_evidence_id": "0db07f5c4b74b8e5b420c0f8",
+      "product": "lipitor",
+      "source_revision": "7442c42def042762"
+    }
+  ],
+  "product": "lipitor",
+  "schema_version": "1"
+}

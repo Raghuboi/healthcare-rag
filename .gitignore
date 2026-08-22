@@ -15,3 +15,20 @@ scratch/
 htmlcov/
 
 zzscratches/
+
+# Local execution evidence (regenerable, machine-specific, or agent-internal)
+artifacts/agent-runs/
+artifacts/baseline/
+artifacts/dependencies/
+artifacts/experiments/
+artifacts/final-verification/
+artifacts/fresh-clone/
+artifacts/weaviate-live/
+
+# Local planning and agent scratch surfaces
+__reports__/
+__audit__/
+runlogs/
+notes/
+tmp/
+.prompts/

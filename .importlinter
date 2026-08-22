@@ -1,0 +1,114 @@
+[importlinter]
+# Root packages analysed by Import Linter. `tests` and `evals` are included so
+# the production package can be forbidden from importing either, and so test
+# support modules (tests.support.*) stay outside the production tree.
+root_packages =
+    healthcare_rag
+    evals
+    tests
+
+# Forbidden contracts below name external packages (openai, pydantic_settings)
+# so external-module import analysis must be enabled.
+include_external_packages = True
+
+# ---------------------------------------------------------------------------
+# Layer direction (Plan 011). Every contract is a `forbidden` contract with an
+# explicit source/forbidden list; there is deliberately NO broad ignore list.
+# ---------------------------------------------------------------------------
+
+# domain may import other domain modules and `validation` ONLY: the
+# SupportedAnswer typing bridge in domain/outcomes.py (Plan 007 chose
+# validation.domain as the trusted content type referenced by the outcome
+# model). Everything above domain is forbidden.
+[importlinter:contract:domain-layer]
+name = Domain imports only domain and validation
+type = forbidden
+source_modules =
+    healthcare_rag.domain
+forbidden_modules =
+    healthcare_rag.application
+    healthcare_rag.adapters
+    healthcare_rag.bootstrap
+    healthcare_rag.cli
+    healthcare_rag.settings
+    healthcare_rag.ingestion
+    healthcare_rag.retrieval
+    healthcare_rag.safety
+    healthcare_rag.generation
+    evals
+    tests
+    openai
+    pydantic_settings
+
+# Core modules (safety/generation/validation/retrieval/ingestion) never import
+# the composition root, adapters, or the provider SDK. Core-to-domain and
+# core-to-generation dependencies are allowed as live code requires
+# (validation.citations consumes generation.contracts; retrieval consumes
+# ingestion identity/manifest).
+[importlinter:contract:core-lower-bounds]
+name = Core never imports application, adapters, or composition root
+type = forbidden
+source_modules =
+    healthcare_rag.safety
+    healthcare_rag.generation
+    healthcare_rag.validation
+    healthcare_rag.retrieval
+    healthcare_rag.ingestion
+forbidden_modules =
+    healthcare_rag.application
+    healthcare_rag.adapters
+    healthcare_rag.bootstrap
+    healthcare_rag.cli
+    healthcare_rag.settings
+    evals
+    tests
+    openai
+    pydantic_settings
+
+# The application layer may import domain/safety/generation/validation
+# (core), but never adapters, the composition root, or the provider SDK.
+[importlinter:contract:application-layer]
+name = Application never imports adapters, composition root, or provider SDK
+type = forbidden
+source_modules =
+    healthcare_rag.application
+forbidden_modules =
+    healthcare_rag.adapters
+    healthcare_rag.bootstrap
+    healthcare_rag.cli
+    healthcare_rag.settings
+    evals
+    tests
+    openai
+    pydantic_settings
+
+# Adapters may import application (errors), domain, generation, ingestion,
+# retrieval, and their own SDK. `openai` is intentionally NOT forbidden here:
+# the named-adapter confinement (openai only in
+# adapters/generation/openai.py, TYPE_CHECKING included) is enforced by the
+# AST test tests/architecture/test_no_provider_imports.py because
+# Import Linter cannot express a single-exception external-module rule.
+[importlinter:contract:adapters-direction]
+name = Adapters never import composition root, CLI, settings, or core validation
+type = forbidden
+source_modules =
+    healthcare_rag.adapters
+forbidden_modules =
+    healthcare_rag.bootstrap
+    healthcare_rag.cli
+    healthcare_rag.settings
+    healthcare_rag.safety
+    healthcare_rag.validation
+    evals
+    tests
+    pydantic_settings
+
+# No production module (healthcare_rag.*) may import the test or eval trees.
+[importlinter:contract:no-tests-or-evals-in-production]
+name = Production never imports tests or evals
+type = forbidden
+source_modules =
+    healthcare_rag
+forbidden_modules =
+    tests
+    evals

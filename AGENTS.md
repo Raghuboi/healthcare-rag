@@ -67,32 +67,46 @@ requires no API key, Docker service, model download, or live database.
 ## Repository map and dependency direction
 
 ```text
-healthcare_rag/domain        models.py: Disposition, ReasonCode, Product, UserRequest,
-                             PolicyDecision, Evidence, Citation, Claim, GeneratedAnswer,
-                             AssistantResponse (StrictModel, frozen trust boundary)
-healthcare_rag/safety        policy.py: SafetyPolicy, URGENT_MESSAGE, REFUSAL_MESSAGE,
-                             PRIVACY_MESSAGE (deterministic, runs before dependencies)
-healthcare_rag/application   service.py: RagApplicationService (one use case)
-                             ports.py: Retriever, AnswerGenerator, ConversationStore
-                             validation.py: normalize_span, validate_answer, render_answer
-                             errors.py: HealthcareRagError, RetrievalFailure, GenerationFailure
-healthcare_rag/adapters      local_retriever.py: JsonMonographRetriever
-                             generators.py: ExtractiveAnswerGenerator, OpenAIAnswerGenerator
-healthcare_rag/ingestion     schema.py: ChunkRecord, IndexFingerprint, make_chunk_id,
-                             convert_legacy_chunks; cli.py: migrate
-healthcare_rag/cli           interactive.py: argparse CLI + interactive loop
-healthcare_rag/composition.py Settings + build_application (only module that wires all adapters)
+src/healthcare_rag/domain        strict.py: StrictModel
+                                 products.py: Product
+                                 requests.py: UserRequest
+                                 reasons.py: Disposition, ReasonCode
+                                 evidence.py: Evidence, Citation
+                                 claims.py: GeneratedClaim/GeneratedAnswer (untrusted),
+                                 SupportedClaim/SupportedAnswer (trusted)
+                                 outcomes.py: Answered, ClarificationRequired, Abstained,
+                                 Refused, UrgentRedirect, AssistantOutcome (discriminated
+                                 union, the only public result type)
+src/healthcare_rag/safety        policy.py: SafetyPolicy, PolicyDecision, URGENT_MESSAGE,
+                                 REFUSAL_MESSAGE, PRIVACY_MESSAGE (deterministic, runs
+                                 before dependencies)
+src/healthcare_rag/application   service.py: RagApplicationService (one use case)
+                                 ports.py: Retriever, AnswerGenerator, ConversationStore
+                                 validation.py: normalize_span, support_answer, render_supported
+                                 errors.py: content-free operational taxonomy with stable
+                                 ReasonCode metadata (CorpusUnavailable, RetrievalUnavailable,
+                                 GenerationUnavailable + GenerationTimedOut/GenerationRateLimited,
+                                 ProviderAuthenticationError, ModelOutputInvalid, StoreUnavailable)
+src/healthcare_rag/adapters      local_retriever.py: JsonMonographRetriever
+                                 generators.py: ExtractiveAnswerGenerator, OpenAIAnswerGenerator
+src/healthcare_rag/ingestion     schema.py: ChunkRecord, IndexFingerprint, make_chunk_id,
+                                 convert_legacy_chunks; cli.py: migrate
+src/healthcare_rag/cli           interactive.py: argparse CLI + interactive loop
+src/healthcare_rag/settings.py    Settings + _corpus_path/default_eval_dataset (validated config,
+                                 resource path resolution; no import-time provider work)
+src/healthcare_rag/bootstrap.py   ApplicationRuntime (composition root; builds the graph once,
+                                 owns and idempotently closes only clients it creates)
 tests                        hermetic unit/contract/integration tests (flat, 11 files)
 evals                        cases.json (31 reviewed cases), runner.py, reports/latest
 docs/adr                     accepted decisions (0001-0003) and reopen triggers
 docs/submission              evidence, technical writeup, video plan, cold-agent trial
 plans                        executor plans; plans/README.md is the authoritative index
-scripts                      build_submission_docx.py, check_secrets.py
+scripts                      build_submission_docx.py, check_secrets.py, smoke_wheel.py
 data, docs/*.pdf             bundled monograph corpus (also packaged into the wheel)
 ```
 
 Domain never imports application, adapters, CLI, provider SDKs, filesystem, or
-environment. Application imports ports, not concrete adapters. `composition.py`
+environment. Application imports ports, not concrete adapters. `bootstrap.py`
 is the only runtime module that knows all concrete adapters. Runtime code never
 imports `tests` or `evals`.
 
