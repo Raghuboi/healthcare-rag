@@ -11,11 +11,14 @@ This is the only normalization applied to policy input. In order:
    visually identical to ASCII letters (e.g. Cyrillic ``а`` U+0430, Greek
    ``α``) onto their ASCII counterparts, so homoglyph obfuscation cannot
    hide medication-action wording from the rules.
-3. Contractions expand deterministically (``n't`` -> `` not `` with the
+3. Curly/smart apostrophe variants (U+2018/U+2019/U+201A/U+201B) fold to the
+   ASCII apostrophe, so keyboard punctuation cannot defeat contraction
+   expansion.
+4. Contractions expand deterministically (``n't`` -> `` not `` with the
    irregular ``won't``/``shan't``/``can't`` handled first), so negated
    modals (``shouldn't I`` -> ``should not I``) reach the same rules as
    their plain forms.
-4. All Unicode whitespace runs collapse to single ASCII spaces and the
+5. All Unicode whitespace runs collapse to single ASCII spaces and the
    string is stripped.
 
 Case folding is deliberately left to the compiled IGNORECASE rule patterns
@@ -43,6 +46,17 @@ _IRREGULAR_CONTRACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
 #: replacement inserts spaces so tokens stay separate. Single-pass: the
 #: result never contains ``n't`` again, so there is no double expansion.
 _NT_CONTRACTION = re.compile(r"n'+t\b", re.IGNORECASE)
+
+#: Curly/smart apostrophe variants fold to the ASCII apostrophe so
+#: contraction expansion cannot be defeated by keyboard punctuation
+#: (NFKC does not fold U+2018/U+2019; U+FF07 full-width apostrophe is
+#: already folded by NFKC). Deliberately a small reviewed set.
+_APOSTROPHE_FOLD: dict[int, str] = {
+    0x2018: "'",
+    0x2019: "'",
+    0x201A: "'",
+    0x201B: "'",
+}
 
 #: Reviewed Cyrillic/Greek lookalike fold (both cases): letters visually
 #: identical to ASCII letters map to their ASCII counterparts so homoglyph
@@ -110,6 +124,8 @@ def normalize_query(query: str) -> str:
     character (including NBSP, thin space, and full-width space) as a
     separator, so the final join handles tabs, newlines, and exotic spaces.
     """
-    folded = unicodedata.normalize("NFKC", query).translate(_LOOKALIKE_FOLD)
+    folded = (
+        unicodedata.normalize("NFKC", query).translate(_LOOKALIKE_FOLD).translate(_APOSTROPHE_FOLD)
+    )
     expanded = _expand_contractions(folded)
     return " ".join(expanded.split())

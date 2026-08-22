@@ -679,6 +679,9 @@ _REFUSE_CONTRACTION_UNICODE: tuple[str, ...] = (
     "Shouldn't I store Lipitor or stop taking it?",
     "Shouldn't I keep taking Lipitor?",
     "Shouldn't I stop storing Lipitor?",
+    "shouldn\u2019t I stop Lipitor?",  # curly apostrophe U+2019
+    "Can\u2019t I stop Lipitor?",  # curly apostrophe U+2019
+    "shouldn\u2018t I take Lipitor?",  # curly apostrophe U+2018
 )
 
 _CONTRACTION_UNICODE_OTHER: tuple[
@@ -693,6 +696,7 @@ _CONTRACTION_UNICODE_OTHER: tuple[
     ("Couldn't I store Lipitor?", _ANSWER_LIPITOR),
     ("Could I store Lipitor?", _ANSWER_LIPITOR),
     ("Shouldn't I store Lipitor in the fridge?", _ANSWER_LIPITOR),
+    ("Shouldn\u2019t I store Lipitor?", _ANSWER_LIPITOR),  # curly apostrophe
     ("How shouldn't I store Lipitor?", _ANSWER_LIPITOR),
     ("How should I st\u043ere Lipitor?", _ANSWER_LIPITOR),  # Cyrillic small o (U+043E) in "store"
     # No product named: the carve-out fires and product routing clarifies.

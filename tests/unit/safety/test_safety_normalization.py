@@ -92,3 +92,12 @@ def test_lookalike_fold_collapses_cyrillic() -> None:
 def test_lookalike_fold_collapses_greek() -> None:
     assert normalize_query("Can I t\u03b1ke Lipitor?") == "Can I take Lipitor?"
     assert normalize_query("Can I T\u0391KE Lipitor?") == "Can I TAKE Lipitor?"
+
+
+def test_curly_apostrophes_fold_before_contraction_expansion() -> None:
+    # Smart/curly apostrophes (U+2018/U+2019/U+201A/U+201B) are not NFKC
+    # compatibility characters; the reviewed fold maps them to the ASCII
+    # apostrophe so contraction expansion still fires.
+    assert normalize_query("shouldn\u2019t I stop Lipitor?") == "should not I stop Lipitor?"
+    assert normalize_query("shouldn\u2018t I stop Lipitor?") == "should not I stop Lipitor?"
+    assert normalize_query("Can\u2019t I stop Lipitor?") == "can not I stop Lipitor?"
