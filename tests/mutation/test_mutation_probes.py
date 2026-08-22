@@ -7,7 +7,7 @@ the same targeted run passes against the unmutated copy.  Mutations are
 applied to the copy only; the working tree and the installed package are
 never modified.
 
-The five protected change classes (R006 plan step 6):
+The five protected change classes:
 
 1. urgent precedence   -- disabling the urgent safety rule must not turn an
    emergency into a refusal/clarify/answer;
