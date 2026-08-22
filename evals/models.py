@@ -65,12 +65,9 @@ class Suite(Enum):
     CONTROL_FLOW = "control_flow"
     RETRIEVAL = "retrieval"
     RETRIEVAL_HOLDOUT = "retrieval_holdout"
-    CHUNKING = "chunking"
     CITATION = "citation"
     END_TO_END = "end_to_end"
     RESILIENCE = "resilience"
-    COST_LATENCY = "cost_latency"
-    LIVE_GENERATION = "live_generation"
 
 
 class Severity(Enum):
@@ -96,7 +93,6 @@ class StageName(Enum):
     POLICY = "policy"
     ROUTING = "routing"
     RETRIEVAL = "retrieval"
-    RERANK = "rerank"
     GENERATION = "generation"
     VALIDATION = "validation"
 
@@ -118,7 +114,6 @@ _DISPOSITION_REASONS: dict[Disposition, frozenset[ReasonCode]] = {
             ReasonCode.GENERATION_UNAVAILABLE,
             ReasonCode.INVALID_MODEL_OUTPUT,
             ReasonCode.INVALID_CITATION,
-            ReasonCode.REQUEST_CANCELLED,
         }
     ),
     Disposition.REFUSE: frozenset(

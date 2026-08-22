@@ -37,10 +37,3 @@ class ReasonCode(StrEnum):
     GENERATION_UNAVAILABLE = "generation_unavailable"
     INVALID_MODEL_OUTPUT = "invalid_model_output"
     INVALID_CITATION = "invalid_citation"
-    # Legacy vocabulary (decision 06): retained only because the eval schema
-    # (evals/models.py) validates case labels against this enum and the
-    # accepted baseline fingerprints the evaluator code byte-for-byte. No
-    # outcome variant accepts it, the service has no translation for it, and
-    # no producer may be added: runtime asyncio.CancelledError propagates to
-    # the process boundary and never becomes an outcome.
-    REQUEST_CANCELLED = "request_cancelled"

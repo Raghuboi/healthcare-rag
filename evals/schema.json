@@ -472,8 +472,7 @@
         "retrieval_unavailable",
         "generation_unavailable",
         "invalid_model_output",
-        "invalid_citation",
-        "request_cancelled"
+        "invalid_citation"
       ],
       "title": "ReasonCode",
       "type": "string"
@@ -573,7 +572,6 @@
         "policy",
         "routing",
         "retrieval",
-        "rerank",
         "generation",
         "validation"
       ],
@@ -587,12 +585,9 @@
         "control_flow",
         "retrieval",
         "retrieval_holdout",
-        "chunking",
         "citation",
         "end_to_end",
-        "resilience",
-        "cost_latency",
-        "live_generation"
+        "resilience"
       ],
       "title": "Suite",
       "type": "string"

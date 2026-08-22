@@ -447,8 +447,6 @@ def _stage_present(stage: StageName, observation: CaseObservation) -> bool:
         return observation.policy is not None
     if stage is StageName.RETRIEVAL:
         return observation.retrieval is not None
-    if stage is StageName.RERANK:
-        return observation.rerank is not None and observation.rerank.applied
     if stage is StageName.GENERATION:
         return observation.generation is not None
     if stage is StageName.VALIDATION:

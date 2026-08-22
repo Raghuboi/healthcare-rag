@@ -128,27 +128,6 @@ def test_invalid_disposition_reason_combination_fails_construction(
         variant_type(**payload)
 
 
-def test_request_cancelled_is_not_a_valid_abstain_reason() -> None:
-    """Runtime cancellation never becomes an outcome (decision 06).
-
-    ``request_cancelled`` remains in the shared vocabulary only because the
-    eval schema validates case labels against the enum; no outcome variant
-    may carry it, so the unreachable cancellation-as-abstention outcome
-    cannot be constructed or serialized.
-    """
-    with pytest.raises(ValidationError):
-        Abstained(
-            correlation_id="test-correlation",
-            reason=ReasonCode.REQUEST_CANCELLED,
-            message="The request was cancelled.",
-        )
-    with pytest.raises(ValidationError):
-        OUTCOME_ADAPTER.validate_json(
-            '{"correlation_id": "test-correlation", "disposition": "abstain", '
-            '"reason": "request_cancelled", "message": "cancelled"}'
-        )
-
-
 def test_answered_pins_answer_disposition_and_grounded_reason() -> None:
     with pytest.raises(ValidationError):
         _answered(disposition=Disposition.REFUSE, reason=ReasonCode.GROUNDED_ANSWER)

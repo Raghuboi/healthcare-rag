@@ -1,4 +1,4 @@
-"""Optional OpenAI provider selection contract (decision 06).
+"""Optional OpenAI provider selection contract.
 
 Selecting ``GENERATOR=openai`` without the optional ``generation-openai``
 dependency group installed is a *configuration* error, not an unexpected
