@@ -7,7 +7,6 @@ from typing import Protocol, runtime_checkable
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.generation.contracts import GeneratedAnswer
-from healthcare_rag.retrieval.query_planning import QueryPlanner as QueryPlanner
 from healthcare_rag.safety.decisions import PolicyDecision
 
 
@@ -27,14 +26,6 @@ class Retriever(Protocol):
 
     async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
         """Return bounded, provenance-bearing evidence for the supported products."""
-        ...
-
-
-class Reranker(Protocol):
-    """Application-owned candidate reordering boundary."""
-
-    async def rerank(self, query: str, candidates: tuple[Evidence, ...]) -> tuple[Evidence, ...]:
-        """Return exactly the supplied evidence IDs in a validated new order."""
         ...
 
 

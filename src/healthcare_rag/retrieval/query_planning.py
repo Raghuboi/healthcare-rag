@@ -1,14 +1,15 @@
 """Bounded deterministic query planning over reviewed lexical expansion tables.
 
-Plan 007: the original query is mandatory (rank V0) and every variant is a
-bounded lexical rewrite produced by pure string tables — no model, no network,
-no personal data. Variants append only reviewed surface forms and canonical
-monograph section phrases, so product names, numbers, units, negation, urgency,
-and prompt-extraction semantics of the original are preserved by construction
-(expansion never deletes an original token). Rejected variants: empty,
-bag-of-words duplicates, overlong (> ``MAX_VARIANT_TOKENS``), instruction-like
-(introducing prompt-extraction vocabulary), or product-changing (an injected
-``route`` callable reports a different verdict than the original).
+The original query is mandatory (rank V0) and every variant is a bounded
+lexical rewrite produced by pure string tables — no model, no network, no
+personal data. Variants append only reviewed surface forms and canonical
+monograph section phrases, so product names, numbers, units, negation,
+urgency, and prompt-extraction semantics of the original are preserved by
+construction (expansion never deletes an original token). Rejected variants:
+empty, bag-of-words duplicates, overlong (> ``MAX_VARIANT_TOKENS``),
+instruction-like (introducing prompt-extraction vocabulary), or
+product-changing (an injected ``route`` callable reports a different verdict
+than the original).
 
 Safety/product routing always runs on the untouched original BEFORE planning:
 the caller (application service) resolves products from the original query,
@@ -19,27 +20,33 @@ root and the offline harness inject ``safety.routing.route_products``).
 
 Fusion is weighted reciprocal-rank fusion (original weight 1.0, each variant
 weight ``VARIANT_WEIGHT``, ``rrf_k`` constant) over independently ranked BM25
-lists, deduped by canonical evidence ID with stable ID tie-breaking. The
-formula intentionally matches the reviewed ``retrieval/fusion.py`` primitive
-(k=60 plateau from the Plan 007 ablation); that primitive is typed to the
-dense experiment's BM25/dense backend labels and cannot express per-variant
-lists without weakening its Literal contract, so this module carries the
-equivalent typed helper for evidence rankings.
+lists, deduped by canonical evidence ID with stable ID tie-breaking, and is
+delegated to the single pure primitive in ``retrieval/fusion.py``
+(:func:`healthcare_rag.retrieval.fusion.reciprocal_rank_fusion`); there is no
+second fusion implementation.
+
+``PLANNER_VERSION`` and :func:`planner_sha256` form the reproducibility
+identity of the accepted profile: the SHA-256 covers the version, bounds,
+weights, instruction vocabulary, and the reviewed ``MORPH_FAMILIES`` /
+``SECTION_INTENTS`` tables in canonical serialized form, independent of
+paths, timestamps, and module formatting. The accepted eval baseline records
+it so any reviewed-table or bound change is visible without re-deriving it.
 """
 
 from __future__ import annotations
 
-import math
+import hashlib
+import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
 
-from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.ingestion.identity import tokenize
 
 VariantKind = Literal["morphological", "section", "combined"]
 
+PLANNER_VERSION = "1.0.0"
 MAX_VARIANTS = 3
 MAX_VARIANT_TOKENS = 48
 ORIGINAL_WEIGHT = 1.0
@@ -195,13 +202,13 @@ class QueryPlan:
 
 @runtime_checkable
 class QueryPlanner(Protocol):
-    """Application-owned bounded query-planning boundary.
+    """Retrieval-boundary bounded query-planning protocol.
 
     Planning runs inside the retriever AFTER policy approval, so blocked,
     refused, or urgent requests never reach a planner. The returned plan
-    always keeps the untouched original query mandatory. This port is
-    re-exported by ``application.ports`` as the application port surface;
-    adapters import it from here so they never depend on safety routing.
+    always keeps the untouched original query mandatory. Adapters and the
+    eval harness import this protocol from the retrieval package; the
+    application layer does not re-export it.
     """
 
     def plan(self, query: str) -> QueryPlan:
@@ -293,48 +300,34 @@ def build_query_plan(
     return QueryPlan(original=original, variants=tuple(kept))
 
 
-def rrf_fuse(
-    rankings: Sequence[Sequence[Evidence]],
-    *,
-    rrf_k: int = RRF_K,
-    weights: Sequence[float],
-    candidate_depth: int,
-) -> tuple[Evidence, ...]:
-    """Weighted reciprocal-rank fusion over independently ranked evidence lists.
+def planner_sha256() -> str:
+    """Deterministic SHA-256 of the reviewed planner tables and constants.
 
-    Rank-based only: raw BM25 scores are never compared across lists. The
-    original list carries ``ORIGINAL_WEIGHT``; each variant carries the
-    configured variant weight. Evidence is deduped by canonical ID; final ties
-    break by evidence ID so repeated runs are byte-for-byte stable. The
-    returned ``Evidence`` objects preserve their authority text/provenance;
-    the per-list BM25 score is diagnostic only.
+    The material covers the version, bounds, weights, RRF k, instruction
+    vocabulary, and the reviewed ``MORPH_FAMILIES`` / ``SECTION_INTENTS``
+    tables in canonical JSON serialization (sorted keys, no whitespace), so
+    the digest is independent of paths, timestamps, and module formatting.
+    Any reviewed-table or bound change alters the digest; the accepted eval
+    baseline records it as the profile's reproducibility identity.
     """
-    if rrf_k <= 0:
-        raise ValueError("rrf_k must be positive")
-    if candidate_depth <= 0:
-        raise ValueError("candidate_depth must be positive")
-    if not rankings:
-        raise ValueError("rankings must not be empty")
-    if len(rankings) != len(weights):
-        raise ValueError("rankings and weights must have the same length")
-    if any(
-        isinstance(weight, bool) or not math.isfinite(weight) or weight <= 0 for weight in weights
-    ):
-        raise ValueError("RRF weights must be positive finite numbers")
-
-    scores: dict[str, float] = {}
-    best: dict[str, Evidence] = {}
-    for ranking, weight in zip(rankings, weights, strict=True):
-        seen: set[str] = set()
-        for position, item in enumerate(ranking[:candidate_depth], start=1):
-            if item.evidence_id in seen:
-                raise ValueError("a planning ranking contains duplicate evidence")
-            seen.add(item.evidence_id)
-            scores[item.evidence_id] = scores.get(item.evidence_id, 0.0) + weight / (
-                rrf_k + position
-            )
-            best.setdefault(item.evidence_id, item)
-    ordered = sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))
-    return tuple(
-        best[evidence_id].model_copy(update={"score": score}) for evidence_id, score in ordered
+    material = json.dumps(
+        {
+            "version": PLANNER_VERSION,
+            "max_variants": MAX_VARIANTS,
+            "max_variant_tokens": MAX_VARIANT_TOKENS,
+            "original_weight": ORIGINAL_WEIGHT,
+            "variant_weight": VARIANT_WEIGHT,
+            "rrf_k": RRF_K,
+            "instruction_tokens": sorted(INSTRUCTION_TOKENS),
+            "morph_families": {
+                lemma: sorted(family) for lemma, family in sorted(MORPH_FAMILIES.items())
+            },
+            "section_intents": [
+                {"id": intent.id, "pattern": intent.pattern, "phrase": list(intent.phrase)}
+                for intent in SECTION_INTENTS
+            ],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
     )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()

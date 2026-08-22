@@ -21,6 +21,7 @@ from evals.reports import (
     project_baseline,
     write_baseline,
 )
+from healthcare_rag.retrieval.query_planning import planner_sha256
 
 QUERY_SECRET = "QUERYSECRETTOKENXYZ"
 TEXT_SECRET = "EVIDENCESECRETTOKENXYZ"
@@ -131,7 +132,16 @@ def test_projection_is_deterministic_and_compact() -> None:
     second = project_baseline(_detailed_report())
     assert first == second
     assert first["schema_version"] == 1
-    assert first["accepted_profile"] == "bm25"
+    assert first["accepted_profile"] == "bm25-planned-v1"
+    configuration = first["retrieval_configuration"]
+    assert isinstance(configuration, dict)
+    assert configuration["planner_version"] == "1.0.0"
+    assert configuration["planner_sha256"] == planner_sha256()
+    assert configuration["mode"] == "full"
+    assert configuration["candidate_depth"] == 20
+    assert configuration["variant_weight"] == 0.25
+    assert configuration["rrf_k"] == 60
+    assert configuration["result_limit"] == 4
     assert set(first["fingerprints"]) == {"dataset", "corpus", "index", "prompt", "evaluator"}
     assert "source_tree" not in first["fingerprints"]
     assert first["hard_gates"] == {

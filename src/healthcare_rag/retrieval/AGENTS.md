@@ -14,13 +14,16 @@ knowledge of application ports:
 - `lexical.py`: `bm25_score`, `rank` — the pure BM25 scoring/ranking used by
   the default runtime path.
 - `query_planning.py`: `QueryPlan`, `PlannedVariant`, `SectionIntent`,
-  `build_query_plan`, `rrf_fuse` — bounded deterministic query planning
-  (original query mandatory + up to three reviewed lexical variants, weighted
-  RRF fusion) with the reviewed `MORPH_FAMILIES` / `SECTION_INTENTS` tables.
+  `build_query_plan`, `QueryPlanner` (retrieval-boundary protocol),
+  `PLANNER_VERSION`, `planner_sha256` — bounded deterministic query planning
+  (original query mandatory + up to three reviewed lexical variants) with the
+  reviewed `MORPH_FAMILIES` / `SECTION_INTENTS` tables; weighted RRF fusion
+  delegates to `fusion.py`.
 - `models.py`: `TokenizedDocument`, `ProductStats` — tokenization/statistics
   contracts shared with the index.
-- `fusion.py`: `reciprocal_rank_fusion` — the optional BM25+dense RRF
-  candidate (experiment only).
+- `fusion.py`: `reciprocal_rank_fusion` — the single pure weighted-RRF
+  primitive (evidence rankings in, fused evidence ranking out), used by the
+  planned BM25 adapter.
 
 ## Rules
 
@@ -38,9 +41,10 @@ knowledge of application ports:
   reads, hashing, tokenization of the corpus, or index rebuilds.
 - Tokenization is shared with `ingestion/identity.py`; never fork a second
   tokenizer.
-- Dense/RRF/reranking are measured experiments, never the default; promoting
-  one requires passing every blocking retrieval gate and an accepted,
-  review-gated baseline update.
+- Dense retrieval and reranking are measured experiments, never the default;
+  promoting one requires passing every blocking retrieval gate and an
+  accepted, review-gated baseline update. Weighted RRF over planned BM25
+  lists (the single `fusion.py` primitive) IS the accepted default.
 - Configs carry fingerprints that feed the eval baseline; changing a config
   semantics requires eval re-run and baseline verification.
 - Never hardcode a raw health span or identifier in tests or fixtures that is

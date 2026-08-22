@@ -51,6 +51,27 @@ the retrieval metrics below. It contains no raw queries, evidence text, paths,
 timestamps, commit, or runtime metadata, and it deliberately excludes the
 circular source-tree fingerprint.
 
+The accepted profile is identified precisely as **`bm25-planned-v1`** (BM25
+with bounded deterministic query planning); an original-only kill-switch
+acceptance would be `bm25-original-v1`. The baseline also records a
+`retrieval_configuration` block that fingerprints the accepted retrieval
+setup:
+
+| field | value | meaning |
+| --- | --- | --- |
+| `planner_version` | `1.0.0` | semantic planner version |
+| `planner_sha256` | SHA-256 | deterministic digest of the planner version, bounds, weights, instruction vocabulary, and the reviewed `MORPH_FAMILIES` / `SECTION_INTENTS` tables (canonical JSON serialization; independent of paths, timestamps, and module formatting) |
+| `mode` | `full` | query-planning mode |
+| `candidate_depth` | `20` | per-ranking fusion depth |
+| `variant_weight` | `0.25` | per-variant RRF weight |
+| `rrf_k` | `60` | RRF rank constant |
+| `result_limit` | `4` | final evidence limit |
+
+The values mirror the validated runtime defaults in `healthcare_rag.settings`
+and are projected into the baseline by `evals/reports.py`; any change to the
+planner tables or accepted configuration drifts the baseline until an explicit
+review-gated `make eval-accept`.
+
 | metric | value |
 | --- | ---: |
 | hit@1 | 0.6250 |
@@ -80,7 +101,8 @@ lexical planning builds the retrieval query set:
   routing verdict than the original) are rejected;
 - rankings are fused with **weighted reciprocal-rank fusion** (`k=60`,
   original weight 1.0, each variant weight 0.25) and deduplicated by canonical
-  evidence ID;
+  evidence ID; the single RRF primitive lives in
+  `src/healthcare_rag/retrieval/fusion.py`;
 - `mode='none'` is a kill switch that restores byte-identical original-only
   BM25 behavior.
 

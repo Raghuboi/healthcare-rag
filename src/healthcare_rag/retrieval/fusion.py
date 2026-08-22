@@ -1,80 +1,63 @@
-"""Transparent reciprocal-rank fusion over independently ranked backends."""
+"""Single pure weighted reciprocal-rank fusion primitive.
+
+``reciprocal_rank_fusion`` is the only RRF implementation in the repository:
+rank-based only, evidence rankings in, fused evidence ranking out. Query
+planning (``healthcare_rag.retrieval.query_planning``) and the planned BM25
+adapter consume this primitive; no duplicate fusion code exists anywhere.
+"""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import Literal
+from collections.abc import Sequence
 
-FusionBackend = Literal["bm25", "dense", "rrf"]
-
-
-@dataclass(frozen=True)
-class RankedCandidate:
-    """One backend-ranked evidence ID with raw and bounded diagnostic scores."""
-
-    evidence_id: str
-    source_rank: int
-    raw_score: float
-    normalized_score: float
-    backend: FusionBackend
-
-    def __post_init__(self) -> None:
-        if self.source_rank < 1:
-            raise ValueError("source_rank must be positive")
-        if not math.isfinite(self.raw_score):
-            raise ValueError("raw_score must be finite")
-        if not 0 <= self.normalized_score <= 1:
-            raise ValueError("normalized_score must be between 0 and 1")
+from healthcare_rag.domain.evidence import Evidence
 
 
 def reciprocal_rank_fusion(
-    rankings: Mapping[FusionBackend, Sequence[RankedCandidate]],
+    rankings: Sequence[Sequence[Evidence]],
     *,
     rrf_k: int,
-    weights: Mapping[FusionBackend, float],
+    weights: Sequence[float],
     candidate_depth: int,
-) -> tuple[RankedCandidate, ...]:
-    """Fuse ranks only; incomparable BM25/cosine scores remain diagnostic.
+) -> tuple[Evidence, ...]:
+    """Fuse ranks only across independently ranked evidence lists.
 
-    Missing backend lists, duplicate evidence within one backend, incorrect
-    source ranks, and backend-label drift fail closed. Final ties use evidence
-    ID, so repeated runs are byte-for-byte stable.
+    Rank-based only: raw BM25 scores are never compared across lists. Each
+    list is truncated to ``candidate_depth`` positions and contributes
+    ``weight / (rrf_k + position)`` per evidence item; an empty list is
+    allowed and contributes nothing. Evidence is deduped by canonical ID
+    (the first occurrence's authority text/provenance is preserved) and
+    final ties break by evidence ID, so repeated runs are byte-for-byte
+    stable. The fused RRF score is written back to ``Evidence.score`` as a
+    diagnostic only; the per-list score is never compared.
     """
-    if rrf_k <= 0 or candidate_depth <= 0:
-        raise ValueError("rrf_k and candidate_depth must be positive")
-    if set(rankings) != set(weights) or not rankings:
-        raise ValueError("rankings and weights must contain the same backends")
-    if any(not ranking for ranking in rankings.values()):
-        raise ValueError("every RRF backend must provide a non-empty ranking")
-    if any(weight <= 0 for weight in weights.values()):
-        raise ValueError("RRF weights must be positive")
+    if rrf_k <= 0:
+        raise ValueError("rrf_k must be positive")
+    if candidate_depth <= 0:
+        raise ValueError("candidate_depth must be positive")
+    if not rankings:
+        raise ValueError("rankings must not be empty")
+    if len(rankings) != len(weights):
+        raise ValueError("rankings and weights must have the same length")
+    if any(
+        isinstance(weight, bool) or not math.isfinite(weight) or weight <= 0 for weight in weights
+    ):
+        raise ValueError("RRF weights must be positive finite numbers")
 
     scores: dict[str, float] = {}
-    for backend in sorted(rankings):
+    best: dict[str, Evidence] = {}
+    for ranking, weight in zip(rankings, weights, strict=True):
         seen: set[str] = set()
-        for position, candidate in enumerate(rankings[backend][:candidate_depth], start=1):
-            if candidate.backend != backend:
-                raise ValueError("candidate backend label mismatch")
-            if candidate.source_rank != position:
-                raise ValueError("candidate source ranks must be contiguous and ordered")
-            if candidate.evidence_id in seen:
-                raise ValueError("backend ranking contains duplicate evidence")
-            seen.add(candidate.evidence_id)
-            scores[candidate.evidence_id] = scores.get(candidate.evidence_id, 0.0) + (
-                weights[backend] / (rrf_k + position)
+        for position, item in enumerate(ranking[:candidate_depth], start=1):
+            if item.evidence_id in seen:
+                raise ValueError("a ranking contains duplicate evidence")
+            seen.add(item.evidence_id)
+            scores[item.evidence_id] = scores.get(item.evidence_id, 0.0) + weight / (
+                rrf_k + position
             )
-
-    maximum = sum(weight / (rrf_k + 1) for weight in weights.values())
-    ordered = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+            best.setdefault(item.evidence_id, item)
+    ordered = sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))
     return tuple(
-        RankedCandidate(
-            evidence_id=evidence_id,
-            source_rank=rank,
-            raw_score=score,
-            normalized_score=min(1.0, score / maximum),
-            backend="rrf",
-        )
-        for rank, (evidence_id, score) in enumerate(ordered, start=1)
+        best[evidence_id].model_copy(update={"score": score}) for evidence_id, score in ordered
     )

@@ -27,10 +27,10 @@ under `tests/`. Cohorts:
   `REPO_ROOT` from `tests/support/paths.py` (never `Path(__file__).parents[1]`).
 - **Typed fakes** for the application ports (`Retriever`, `AnswerGenerator`)
   live in `tests/support/fakes.py`; they record immutable
-  call tuples and expose configurable typed defects. Reranker and
-  dense-retrieval fakes do not exist yet — the `Reranker` port exists in
-  `application/ports.py`; add a typed recording fake at the port when a test
-  needs one.
+  call tuples and expose configurable typed defects. The `Reranker` port was
+  removed with the rejected reranking experiment and the `ConversationStore`
+  with the unrequested memory abstraction; dense-retrieval fakes do not exist.
+  Add a typed recording fake at the port when a test needs one.
 - **No live provider calls** in the blocking suite; provider adapters are
   tested with recorded/duck-typed clients.
 - **Property tests** must target real invariants, keep `max_examples` bounded,

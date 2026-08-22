@@ -1,4 +1,4 @@
-"""Bounded deterministic query-planning invariants and RRF fusion contracts."""
+"""Bounded deterministic query-planning invariants and guard contracts."""
 
 from __future__ import annotations
 
@@ -6,20 +6,19 @@ from collections import Counter
 
 import pytest
 
-from healthcare_rag.domain.evidence import Evidence
-from healthcare_rag.domain.products import Product
 from healthcare_rag.ingestion.identity import tokenize
 from healthcare_rag.retrieval.query_planning import (
     INSTRUCTION_TOKENS,
     MAX_VARIANT_TOKENS,
     MAX_VARIANTS,
     MORPH_FAMILIES,
+    PLANNER_VERSION,
     SECTION_INTENTS,
     PlannedVariant,
     _rejection_reason,
     build_query_plan,
     is_instruction_like,
-    rrf_fuse,
+    planner_sha256,
 )
 
 _PRODUCT_TERMS = ("lipitor", "metformin", "atorvastatin", "glucophage")
@@ -32,17 +31,6 @@ _REPRESENTATIVE_QUERIES = (
     "can I take metformin with alcohol",
     "what is the recommended dosage of Lipitor",
 )
-
-
-def _evidence(evidence_id: str) -> Evidence:
-    return Evidence(
-        evidence_id=evidence_id,
-        product=Product.LIPITOR,
-        source_revision="revision-001",
-        page_numbers=(1,),
-        text="synthetic evidence text",
-        score=1.0,
-    )
 
 
 def _plan_queries(query: str) -> tuple[tuple[str, ...], tuple[PlannedVariant, ...]]:
@@ -172,60 +160,30 @@ def test_product_changing_variant_rejected_via_route_guard() -> None:
 
 
 # ---------------------------------------------------------------------------
-# RRF fusion
+# reproducibility identity
 # ---------------------------------------------------------------------------
 
 
-def test_rrf_fuse_matches_hand_calculation_and_original_weighting() -> None:
-    first = (_evidence("aaa-0000001"), _evidence("bbb-0000002"))
-    second = (_evidence("bbb-0000002"), _evidence("ccc-0000003"))
-    result = rrf_fuse((first, second), rrf_k=60, weights=(1.0, 0.25), candidate_depth=2)
-    assert [item.evidence_id for item in result] == [
-        "bbb-0000002",
-        "aaa-0000001",
-        "ccc-0000003",
-    ]
-    assert result[0].score == pytest.approx(1 / 62 + 0.25 / 61)
-    # original-first weighting must beat variant-first weighting
-    swapped = rrf_fuse((first, second), rrf_k=60, weights=(0.25, 1.0), candidate_depth=2)
-    assert [item.evidence_id for item in swapped] == [
-        "bbb-0000002",
-        "ccc-0000003",
-        "aaa-0000001",
-    ]
+def test_planner_fingerprint_is_deterministic_and_versioned() -> None:
+    assert isinstance(PLANNER_VERSION, str) and PLANNER_VERSION
+    first = planner_sha256()
+    second = planner_sha256()
+    assert first == second
+    assert len(first) == 64
+    assert all(character in "0123456789abcdef" for character in first)
 
 
-def test_rrf_fuse_dedupes_and_breaks_ties_by_evidence_id() -> None:
-    first = (_evidence("aaa-0000001"), _evidence("bbb-0000002"))
-    second = (_evidence("aaa-0000001"), _evidence("ccc-0000003"))
-    result = rrf_fuse((first, second), rrf_k=60, weights=(1.0, 1.0), candidate_depth=2)
-    ids = [item.evidence_id for item in result]
-    assert ids == ["aaa-0000001", "bbb-0000002", "ccc-0000003"]
-    assert len(ids) == len(set(ids))
+def test_planner_fingerprint_covers_the_reviewed_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fingerprint must change when a reviewed table or bound changes, so
+    # the accepted baseline identity cannot silently survive table edits.
+    import healthcare_rag.retrieval.query_planning as query_planning
 
-
-def test_rrf_fuse_validates_inputs() -> None:
-    ranking = (_evidence("aaa-0000001"),)
-    with pytest.raises(ValueError, match="rrf_k"):
-        rrf_fuse((ranking,), rrf_k=0, weights=(1.0,), candidate_depth=2)
-    with pytest.raises(ValueError, match="candidate_depth"):
-        rrf_fuse((ranking,), rrf_k=60, weights=(1.0,), candidate_depth=0)
-    with pytest.raises(ValueError, match="weights"):
-        rrf_fuse((ranking,), rrf_k=60, weights=(-1.0,), candidate_depth=2)
-    with pytest.raises(ValueError, match="weights"):
-        rrf_fuse((ranking,), rrf_k=60, weights=(float("inf"),), candidate_depth=2)
-    with pytest.raises(ValueError, match="weights"):
-        rrf_fuse((ranking,), rrf_k=60, weights=(1.0, 1.0), candidate_depth=2)
-    with pytest.raises(ValueError, match="rankings"):
-        rrf_fuse((), rrf_k=60, weights=(), candidate_depth=2)
-
-
-def test_rrf_fuse_rejects_duplicate_evidence_within_one_ranking() -> None:
-    duplicate = (_evidence("aaa-0000001"), _evidence("aaa-0000001"))
-    with pytest.raises(ValueError, match="duplicate"):
-        rrf_fuse((duplicate,), rrf_k=60, weights=(1.0,), candidate_depth=2)
-
-
-def test_rrf_fuse_returns_empty_when_all_rankings_empty() -> None:
-    result = rrf_fuse(((), ()), rrf_k=60, weights=(1.0, 0.25), candidate_depth=20)
-    assert result == ()
+    digest = planner_sha256()
+    monkeypatch.setattr(
+        query_planning,
+        "MORPH_FAMILIES",
+        {"dose": frozenset({"dose", "dosing"})},
+    )
+    assert planner_sha256() != digest
+    monkeypatch.setattr(query_planning, "MAX_VARIANTS", 4)
+    assert planner_sha256() != digest

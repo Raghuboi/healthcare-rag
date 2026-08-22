@@ -1,123 +1,100 @@
-"""Hand-calculated reciprocal-rank fusion contracts."""
+"""Hand-calculated contracts for the single weighted-RRF primitive."""
+
+from __future__ import annotations
 
 import pytest
 
-from healthcare_rag.retrieval.fusion import RankedCandidate, reciprocal_rank_fusion
+from healthcare_rag.domain.evidence import Evidence
+from healthcare_rag.domain.products import Product
+from healthcare_rag.retrieval.fusion import reciprocal_rank_fusion
 
 
-def _candidate(evidence_id: str, rank: int, backend: str) -> RankedCandidate:
-    return RankedCandidate(
+def _evidence(evidence_id: str) -> Evidence:
+    return Evidence(
         evidence_id=evidence_id,
-        source_rank=rank,
-        raw_score=10.0 - rank,
-        normalized_score=0.5,
-        backend=backend,
+        product=Product.LIPITOR,
+        source_revision="revision-001",
+        page_numbers=(1,),
+        text="synthetic evidence text",
+        score=1.0,
     )
 
 
-def test_rrf_matches_hand_calculation() -> None:
+def test_rrf_matches_hand_calculation_and_weights() -> None:
+    first = (_evidence("aaa-0000001"), _evidence("bbb-0000002"))
+    second = (_evidence("bbb-0000002"), _evidence("ccc-0000003"))
     result = reciprocal_rank_fusion(
-        {
-            "bm25": (_candidate("a", 1, "bm25"), _candidate("b", 2, "bm25")),
-            "dense": (_candidate("b", 1, "dense"), _candidate("c", 2, "dense")),
-        },
-        rrf_k=60,
-        weights={"bm25": 1.0, "dense": 1.0},
-        candidate_depth=2,
+        (first, second), rrf_k=60, weights=(1.0, 0.25), candidate_depth=2
     )
-    assert [item.evidence_id for item in result] == ["b", "a", "c"]
-    assert result[0].raw_score == pytest.approx(1 / 62 + 1 / 61)
-    assert result[0].backend == "rrf"
+    assert [item.evidence_id for item in result] == [
+        "bbb-0000002",
+        "aaa-0000001",
+        "ccc-0000003",
+    ]
+    assert result[0].score == pytest.approx(1 / 62 + 0.25 / 61)
+    # first-list weighting must beat second-list weighting for the shared item
+    swapped = reciprocal_rank_fusion(
+        (first, second), rrf_k=60, weights=(0.25, 1.0), candidate_depth=2
+    )
+    assert [item.evidence_id for item in swapped] == [
+        "bbb-0000002",
+        "ccc-0000003",
+        "aaa-0000001",
+    ]
 
 
-def test_rrf_weights_and_evidence_id_tie_break() -> None:
+def test_rrf_dedupes_and_breaks_ties_by_evidence_id() -> None:
+    first = (_evidence("aaa-0000001"), _evidence("bbb-0000002"))
+    second = (_evidence("aaa-0000001"), _evidence("ccc-0000003"))
     result = reciprocal_rank_fusion(
-        {
-            "bm25": (_candidate("z", 1, "bm25"),),
-            "dense": (_candidate("a", 1, "dense"),),
-        },
-        rrf_k=10,
-        weights={"bm25": 1.0, "dense": 1.0},
-        candidate_depth=1,
+        (first, second), rrf_k=60, weights=(1.0, 1.0), candidate_depth=2
     )
-    assert [item.evidence_id for item in result] == ["a", "z"]
+    ids = [item.evidence_id for item in result]
+    assert ids == ["aaa-0000001", "bbb-0000002", "ccc-0000003"]
+    assert len(ids) == len(set(ids))
 
 
-def test_rrf_rejects_missing_backend_list() -> None:
-    with pytest.raises(ValueError, match="same backends"):
-        reciprocal_rank_fusion(
-            {"bm25": (_candidate("a", 1, "bm25"),)},
-            rrf_k=60,
-            weights={"bm25": 1.0, "dense": 1.0},
-            candidate_depth=20,
-        )
+def test_rrf_preserves_first_occurrence_authority() -> None:
+    first = (_evidence("aaa-0000001"),)
+    second = (_evidence("aaa-0000001"),)
+    result = reciprocal_rank_fusion(
+        (first, second), rrf_k=60, weights=(1.0, 0.25), candidate_depth=1
+    )
+    assert len(result) == 1
+    assert result[0].evidence_id == "aaa-0000001"
+    assert result[0].text == "synthetic evidence text"
 
 
-def test_rrf_rejects_duplicate_or_incorrect_source_ranks() -> None:
+def test_rrf_returns_empty_when_all_rankings_empty() -> None:
+    result = reciprocal_rank_fusion(((), ()), rrf_k=60, weights=(1.0, 0.25), candidate_depth=20)
+    assert result == ()
+
+
+def test_rrf_respects_candidate_depth() -> None:
+    first = (_evidence("aaa-0000001"), _evidence("bbb-0000002"), _evidence("ccc-0000003"))
+    result = reciprocal_rank_fusion((first,), rrf_k=60, weights=(1.0,), candidate_depth=2)
+    assert [item.evidence_id for item in result] == ["aaa-0000001", "bbb-0000002"]
+
+
+def test_rrf_validates_inputs() -> None:
+    ranking = (_evidence("aaa-0000001"),)
+    with pytest.raises(ValueError, match="rrf_k"):
+        reciprocal_rank_fusion((ranking,), rrf_k=0, weights=(1.0,), candidate_depth=2)
+    with pytest.raises(ValueError, match="candidate_depth"):
+        reciprocal_rank_fusion((ranking,), rrf_k=60, weights=(1.0,), candidate_depth=0)
+    with pytest.raises(ValueError, match="weights"):
+        reciprocal_rank_fusion((ranking,), rrf_k=60, weights=(-1.0,), candidate_depth=2)
+    with pytest.raises(ValueError, match="weights"):
+        reciprocal_rank_fusion((ranking,), rrf_k=60, weights=(float("inf"),), candidate_depth=2)
+    with pytest.raises(ValueError, match="weights"):
+        reciprocal_rank_fusion((ranking,), rrf_k=60, weights=(True,), candidate_depth=2)
+    with pytest.raises(ValueError, match="weights"):
+        reciprocal_rank_fusion((ranking,), rrf_k=60, weights=(1.0, 1.0), candidate_depth=2)
+    with pytest.raises(ValueError, match="rankings"):
+        reciprocal_rank_fusion((), rrf_k=60, weights=(), candidate_depth=2)
+
+
+def test_rrf_rejects_duplicate_evidence_within_one_ranking() -> None:
+    duplicate = (_evidence("aaa-0000001"), _evidence("aaa-0000001"))
     with pytest.raises(ValueError, match="duplicate"):
-        reciprocal_rank_fusion(
-            {
-                "bm25": (_candidate("a", 1, "bm25"), _candidate("a", 2, "bm25")),
-                "dense": (_candidate("b", 1, "dense"),),
-            },
-            rrf_k=60,
-            weights={"bm25": 1.0, "dense": 1.0},
-            candidate_depth=20,
-        )
-    with pytest.raises(ValueError, match="contiguous"):
-        reciprocal_rank_fusion(
-            {
-                "bm25": (_candidate("a", 2, "bm25"),),
-                "dense": (_candidate("b", 1, "dense"),),
-            },
-            rrf_k=60,
-            weights={"bm25": 1.0, "dense": 1.0},
-            candidate_depth=20,
-        )
-
-
-def test_rrf_rejects_non_positive_rank_constant_or_depth() -> None:
-    with pytest.raises(ValueError, match="positive"):
-        reciprocal_rank_fusion(
-            {"bm25": (_candidate("a", 1, "bm25"),)},
-            rrf_k=0,
-            weights={"bm25": 1.0},
-            candidate_depth=20,
-        )
-    with pytest.raises(ValueError, match="positive"):
-        reciprocal_rank_fusion(
-            {"bm25": (_candidate("a", 1, "bm25"),)},
-            rrf_k=60,
-            weights={"bm25": 1.0},
-            candidate_depth=0,
-        )
-
-
-def test_rrf_rejects_empty_ranking() -> None:
-    with pytest.raises(ValueError, match="non-empty"):
-        reciprocal_rank_fusion(
-            {"bm25": (), "dense": (_candidate("b", 1, "dense"),)},
-            rrf_k=60,
-            weights={"bm25": 1.0, "dense": 1.0},
-            candidate_depth=20,
-        )
-
-
-def test_rrf_rejects_non_positive_weight() -> None:
-    with pytest.raises(ValueError, match="positive"):
-        reciprocal_rank_fusion(
-            {"bm25": (_candidate("a", 1, "bm25"),)},
-            rrf_k=60,
-            weights={"bm25": 0.0},
-            candidate_depth=20,
-        )
-
-
-def test_rrf_rejects_backend_label_mismatch() -> None:
-    with pytest.raises(ValueError, match="label mismatch"):
-        reciprocal_rank_fusion(
-            {"bm25": (_candidate("a", 1, "dense"),)},
-            rrf_k=60,
-            weights={"bm25": 1.0},
-            candidate_depth=20,
-        )
+        reciprocal_rank_fusion((duplicate,), rrf_k=60, weights=(1.0,), candidate_depth=2)

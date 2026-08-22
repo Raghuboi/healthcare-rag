@@ -91,7 +91,7 @@ make audit             # explicit network-dependent dependency vulnerability sca
 
 `make check` is authoritative, hermetic, and offline after dependency installation. It requires no API key, Docker service, model download, or live database; `make audit` is the only network-dependent gate and is run explicitly.
 
-`evals/cases.yaml` and the tracked `evals/baseline.json` are one reviewed evidence unit. `docs/evaluation.md` records the accepted retrieval profile (BM25 with bounded deterministic query planning) and the measured rejections. After changing a case or evaluator, run `make eval`; accept a new baseline only through the explicit review-gated `make eval-accept`. With unchanged inputs, `make check` rewrites identical bytes and leaves the tree clean.
+`evals/cases.yaml` and the tracked `evals/baseline.json` are one reviewed evidence unit. `docs/evaluation.md` records the accepted retrieval profile (`bm25-planned-v1` — BM25 with bounded deterministic query planning, fingerprinted by `planner_version`/`planner_sha256` and the retrieval configuration) and the measured rejections. After changing a case or evaluator, run `make eval`; accept a new baseline only through the explicit review-gated `make eval-accept`. With unchanged inputs, `make check` rewrites identical bytes and leaves the tree clean.
 
 Blocking tests are hermetic. `pyproject.toml` and `uv.lock` are the dependency source of truth. Importable code lives under `src/healthcare_rag/`; the repository root contains no shadowing package directory, so an uninstalled import cannot accidentally resolve against the checkout.
 
