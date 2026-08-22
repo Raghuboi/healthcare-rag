@@ -1,5 +1,10 @@
 """Deterministic offline evaluation CLI.
 
+Datasets are a discriminated union (schema v4): BehaviorCase / RetrievalCase
+/ FailureCase / CitationCase. Retrieval cases own locators, relevance,
+``required_top_k`` and ``critical_retrieval_case`` — never a disposition or
+hard gate, so retrieval benchmarks never define product response authority.
+
 Commands:
 
 - ``schema --check [--write]`` — keep ``evals/schema.json`` byte-identical to
@@ -13,18 +18,20 @@ Commands:
   baseline.
 - ``verify-baseline`` — compare ``artifacts/evals/latest/report.json`` against
   the tracked compact ``evals/baseline.json``; exit nonzero on any
-  fingerprint/hard-gate/accepted-metric/known-miss drift.
+  fingerprint/hard-gate/accepted-metric/known-miss/latency-identity drift.
 - ``eval-accept`` — explicitly write compact canonical baseline bytes from a
   current detailed report after human review; requires the current
   query-planning comparison report so the baseline records the independent
-  retrieval-holdout summary (see ``compare-query-planning``).
+  retrieval-holdout summary and the measured warm-latency evidence.
 - ``compare BASE CANDIDATE`` — baseline comparison with critical-gate
   regression detection.
 - ``compare-query-planning`` — original-only vs planned BM25 ablation over
   BOTH the development retrieval suite (``evals/cases.yaml``) and the
-  independent retrieval holdout (``evals/cases-holdout.yaml``), with the
+  independent RETRIEVAL-ONLY holdout (``evals/cases-holdout.yaml``), with the
   locked non-inferiority criteria applied per dataset and per-case
-  first-gold ranks.
+  first-gold ranks, plus measured warm-latency evidence (median/p95 ms,
+  variant counts, declared budget). Holdout results are reported as
+  retrieval-target coverage, never "holdout hard gates failed".
 
 No live/model/network path exists by default; the default backend is the
 local BM25/extractive pipeline.
@@ -46,6 +53,7 @@ from pathlib import Path
 from evals.gates import evaluate_hard_gates
 from evals.models import (
     EvalCase,
+    blocking_evidence,
     load_cases_bytes,
     load_dataset_bytes,
     schema_bytes,
@@ -151,7 +159,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     blocking_issues = [
         issue
         for issue in issues
-        if any(case.id == issue.case_id and case.hard_gate for case in cases)
+        if any(case.id == issue.case_id and blocking_evidence(case) for case in cases)
     ]
     if blocking_issues:
         for issue in blocking_issues:
@@ -173,10 +181,12 @@ def _print_summary(cases: Sequence[EvalCase]) -> None:
 
     suites = Counter(case.suite.value for case in cases)
     severities = Counter(case.severity.value for case in cases)
+    case_types = Counter(case.case_type for case in cases)
     print("dataset summary:")
     print(f"  total: {len(cases)}")
     print(f"  suites: {dict(sorted(suites.items()))}")
     print(f"  severities: {dict(sorted(severities.items()))}")
+    print(f"  case types: {dict(sorted(case_types.items()))}")
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -311,7 +321,10 @@ def _cmd_eval_accept(args: argparse.Namespace) -> int:
         )
         return 2
     holdout_summary = _load_json(holdout_path, "query-planning comparison")
-    baseline = project_baseline(report, holdout_summary=holdout_summary)
+    latency_evidence = holdout_summary.get("latency") if isinstance(holdout_summary, dict) else None
+    baseline = project_baseline(
+        report, holdout_summary=holdout_summary, latency_evidence=latency_evidence
+    )
     write_baseline(baseline, baseline_path)
     print(f"accepted baseline written to {baseline_path}")
     return 0

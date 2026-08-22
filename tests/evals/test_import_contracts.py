@@ -25,9 +25,17 @@ def _imported_modules(path: Path) -> list[str]:
 
 
 def test_evals_package_imports_cleanly() -> None:
-    from evals.models import EvalCase, schema_bytes
+    from evals.models import (
+        BehaviorCase,
+        EvaluationCase,
+        RetrievalCase,
+        schema_bytes,
+    )
 
-    assert EvalCase.__name__ == "EvalCase"
+    # the case union discriminates on case_type; each contract stays strict
+    assert EvaluationCase is not None
+    assert BehaviorCase.model_fields["case_type"].is_required() is True
+    assert RetrievalCase.model_fields["case_type"].is_required() is True
     assert schema_bytes().startswith(b"{")
 
 

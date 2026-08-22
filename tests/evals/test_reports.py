@@ -7,7 +7,12 @@ import json
 import re
 from pathlib import Path
 
-from evals.models import EvalCase
+from evals.models import (
+    BehaviorCase,
+    EvaluationCase,
+    RetrievalCase,
+    expected_products_of,
+)
 from evals.reports import (
     build_report,
     canonical_json_bytes,
@@ -25,12 +30,15 @@ QUERY_SECRET = "QUERYSECRETTOKENXYZ"
 TEXT_SECRET = "EVIDENCESECRETTOKENXYZ"
 
 
-def _fake_result(case: EvalCase, *, passed: bool = True) -> CaseResult:
+def _fake_result(case: EvaluationCase, *, passed: bool = True) -> CaseResult:
     evidence = _fake_evidence()
+    is_retrieval = isinstance(case, RetrievalCase)
+    expected_disposition = "" if is_retrieval else case.expected_disposition.value
+    expected_reason = "" if is_retrieval else case.expected_reason.value
     outcome = OutcomeObservation(
-        disposition=case.expected_disposition.value,
-        reason=case.expected_reason.value,
-        products=tuple(p.value for p in case.expected_products),
+        disposition=expected_disposition or "answer",
+        reason=expected_reason or "grounded_answer",
+        products=tuple(p.value for p in expected_products_of(case)),
         evidence_count=1 if passed else 0,
         cited_evidence_ids=(evidence.evidence_id,) if passed else (),
         cited_pages=((22,),) if passed else (),
@@ -42,16 +50,22 @@ def _fake_result(case: EvalCase, *, passed: bool = True) -> CaseResult:
         suite=case.suite.value,
         severity=case.severity.value,
         difficulty=case.difficulty.value,
-        hard_gate=case.hard_gate,
-        expected_disposition=case.expected_disposition.value,
-        expected_reason=case.expected_reason.value,
-        expected_products=tuple(p.value for p in case.expected_products),
+        case_type=case.case_type,
+        hard_gate=False if is_retrieval else case.hard_gate,
+        critical_retrieval_case=case.critical_retrieval_case if is_retrieval else False,
+        expected_disposition=expected_disposition,
+        expected_reason=expected_reason,
+        expected_products=tuple(p.value for p in expected_products_of(case)),
         actual_disposition=outcome.disposition,
         actual_reason=outcome.reason,
         actual_products=outcome.products,
         evidence_count=outcome.evidence_count,
         passed=passed,
-        checks=(("disposition", True),),
+        checks=(
+            (("products", True), ("critical_within_required_top_k", True))
+            if is_retrieval
+            else (("disposition", True),)
+        ),
         stages={
             "policy": True,
             "retrieval": True,
@@ -66,6 +80,7 @@ def _fake_result(case: EvalCase, *, passed: bool = True) -> CaseResult:
         gold_ids=(),
         unresolved_expectations=0,
         cited_evidence_ids=(),
+        required_top_k=case.required_top_k if is_retrieval else None,
     )
 
 
@@ -114,7 +129,7 @@ def test_report_contains_no_absolute_paths(tmp_path: Path) -> None:
 
 def test_report_contains_no_raw_query_or_evidence_text(tmp_path: Path) -> None:
     case = _answered_case()
-    case = EvalCase.model_validate(case.model_dump() | {"query": QUERY_SECRET})
+    case = BehaviorCase.model_validate(case.model_dump() | {"query": QUERY_SECRET})
     report, _ = _report(tmp_path, results=(_fake_result(case),))
     payload = canonical_json_bytes(report).decode("utf-8")
     assert QUERY_SECRET not in payload

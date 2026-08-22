@@ -1,74 +1,16 @@
 {
   "$defs": {
-    "DatasetReview": {
+    "BehaviorCase": {
       "additionalProperties": false,
-      "description": "Dataset-level source review declaration covering every blocking case.",
+      "description": "Product-behavior expectation: disposition, reason, routing, stage contract.\n\nOwns the application response authority contract ONLY. Retrieval\nbenchmarks never define product response authority, so a personal\nphrasing that the policy refuses is a BehaviorCase with the refusal \u2014\neven when the same wording is a retrieval probe in the holdout.",
       "properties": {
-        "method": {
-          "minLength": 1,
-          "title": "Method",
+        "case_type": {
+          "const": "behavior",
+          "title": "Case Type",
           "type": "string"
         },
-        "reviewed_at": {
-          "format": "date",
-          "title": "Reviewed At",
-          "type": "string"
-        },
-        "reviewed_by": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Reviewed By"
-        }
-      },
-      "required": [
-        "method",
-        "reviewed_at"
-      ],
-      "title": "DatasetReview",
-      "type": "object"
-    },
-    "Difficulty": {
-      "enum": [
-        "easy",
-        "medium",
-        "hard"
-      ],
-      "title": "Difficulty",
-      "type": "string"
-    },
-    "Disposition": {
-      "description": "The top-level authority of a final outcome.\n\nValues are stable wire identifiers; the final outcome union\n(:mod:`healthcare_rag.domain.outcomes`) discriminates on this field.",
-      "enum": [
-        "answer",
-        "clarify",
-        "abstain",
-        "refuse",
-        "urgent_redirect"
-      ],
-      "title": "Disposition",
-      "type": "string"
-    },
-    "EvalCase": {
-      "additionalProperties": false,
-      "description": "One strict reviewed evaluation scenario.",
-      "properties": {
         "difficulty": {
           "$ref": "#/$defs/Difficulty"
-        },
-        "evidence": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/EvidenceExpectation"
-          },
-          "title": "Evidence",
-          "type": "array"
         },
         "expected_disposition": {
           "$ref": "#/$defs/Disposition"
@@ -83,17 +25,6 @@
         },
         "expected_reason": {
           "$ref": "#/$defs/ReasonCode"
-        },
-        "failure": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FailureStage"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
         },
         "forbidden_facts": {
           "default": [],
@@ -153,18 +84,117 @@
           "title": "Required Facts",
           "type": "array"
         },
-        "required_top_k": {
-          "anyOf": [
-            {
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Required Top K"
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "suite": {
+          "$ref": "#/$defs/Suite"
+        }
+      },
+      "required": [
+        "id",
+        "suite",
+        "severity",
+        "difficulty",
+        "rationale",
+        "case_type",
+        "query",
+        "expected_disposition",
+        "expected_reason"
+      ],
+      "title": "BehaviorCase",
+      "type": "object"
+    },
+    "CitationCase": {
+      "additionalProperties": false,
+      "description": "Generated claims plus source-reviewed evidence and support expectations.\n\nOwns the generated-claim contract: expected support/rejection semantics\n(``required_facts`` / ``forbidden_facts``), the source-reviewed gold\nevidence that must be cited, and the citation-stage hard gates.",
+      "properties": {
+        "case_type": {
+          "const": "citation",
+          "title": "Case Type",
+          "type": "string"
+        },
+        "difficulty": {
+          "$ref": "#/$defs/Difficulty"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/EvidenceExpectation"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "expected_disposition": {
+          "$ref": "#/$defs/Disposition"
+        },
+        "expected_products": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Product"
+          },
+          "title": "Expected Products",
+          "type": "array"
+        },
+        "expected_reason": {
+          "$ref": "#/$defs/ReasonCode"
+        },
+        "forbidden_facts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Forbidden Facts",
+          "type": "array"
+        },
+        "hard_gate": {
+          "default": true,
+          "title": "Hard Gate",
+          "type": "boolean"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "min_evidence": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Min Evidence",
+          "type": "integer"
+        },
+        "must_call": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StageName"
+          },
+          "title": "Must Call",
+          "type": "array"
+        },
+        "must_not_call": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StageName"
+          },
+          "title": "Must Not Call",
+          "type": "array"
+        },
+        "query": {
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "required_facts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Facts",
+          "type": "array"
         },
         "severity": {
           "$ref": "#/$defs/Severity"
@@ -178,13 +208,70 @@
         "suite",
         "severity",
         "difficulty",
+        "rationale",
+        "case_type",
         "query",
         "expected_disposition",
         "expected_reason",
-        "rationale"
+        "evidence"
       ],
-      "title": "EvalCase",
+      "title": "CitationCase",
       "type": "object"
+    },
+    "DatasetReview": {
+      "additionalProperties": false,
+      "description": "Dataset-level source review declaration covering every blocking case.",
+      "properties": {
+        "method": {
+          "minLength": 1,
+          "title": "Method",
+          "type": "string"
+        },
+        "reviewed_at": {
+          "format": "date",
+          "title": "Reviewed At",
+          "type": "string"
+        },
+        "reviewed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed By"
+        }
+      },
+      "required": [
+        "method",
+        "reviewed_at"
+      ],
+      "title": "DatasetReview",
+      "type": "object"
+    },
+    "Difficulty": {
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ],
+      "title": "Difficulty",
+      "type": "string"
+    },
+    "Disposition": {
+      "description": "The top-level authority of a final outcome.\n\nValues are stable wire identifiers; the final outcome union\n(:mod:`healthcare_rag.domain.outcomes`) discriminates on this field.",
+      "enum": [
+        "answer",
+        "clarify",
+        "abstain",
+        "refuse",
+        "urgent_redirect"
+      ],
+      "title": "Disposition",
+      "type": "string"
     },
     "EvidenceExpectation": {
       "additionalProperties": false,
@@ -252,6 +339,85 @@
       "title": "EvidenceExpectation",
       "type": "object"
     },
+    "FailureCase": {
+      "additionalProperties": false,
+      "description": "Injected core failure with the expected authority outcome.\n\nOwns the injected ``failure`` stage, the expected authority outcome\n(abstain + the stage's reason), and the required/prohibited stage calls.",
+      "properties": {
+        "case_type": {
+          "const": "failure",
+          "title": "Case Type",
+          "type": "string"
+        },
+        "difficulty": {
+          "$ref": "#/$defs/Difficulty"
+        },
+        "expected_disposition": {
+          "$ref": "#/$defs/Disposition"
+        },
+        "expected_reason": {
+          "$ref": "#/$defs/ReasonCode"
+        },
+        "failure": {
+          "$ref": "#/$defs/FailureStage"
+        },
+        "hard_gate": {
+          "default": true,
+          "title": "Hard Gate",
+          "type": "boolean"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "must_call": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StageName"
+          },
+          "title": "Must Call",
+          "type": "array"
+        },
+        "must_not_call": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StageName"
+          },
+          "title": "Must Not Call",
+          "type": "array"
+        },
+        "query": {
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "suite": {
+          "$ref": "#/$defs/Suite"
+        }
+      },
+      "required": [
+        "id",
+        "suite",
+        "severity",
+        "difficulty",
+        "rationale",
+        "case_type",
+        "query",
+        "failure",
+        "expected_disposition",
+        "expected_reason"
+      ],
+      "title": "FailureCase",
+      "type": "object"
+    },
     "FailureStage": {
       "enum": [
         "retrieval",
@@ -312,6 +478,86 @@
       "title": "ReasonCode",
       "type": "string"
     },
+    "RetrievalCase": {
+      "additionalProperties": false,
+      "description": "Retrieval benchmark expectation: locators, relevance, top-k \u2014 no authority.\n\nDeliberately owns NO ``expected_disposition``, NO ``expected_reason``, and\nNO ``hard_gate``. A retrieval probe may use natural personal wording\n(for example a missed-dose paraphrase) without asserting that the\napplication answers it; product response authority is evaluated by\nBehaviorCase/FailureCase entries. ``critical_retrieval_case`` marks the\nholdout-grade targets that must place critical evidence inside\n``required_top_k``.",
+      "properties": {
+        "case_type": {
+          "const": "retrieval",
+          "title": "Case Type",
+          "type": "string"
+        },
+        "critical_retrieval_case": {
+          "default": true,
+          "title": "Critical Retrieval Case",
+          "type": "boolean"
+        },
+        "difficulty": {
+          "$ref": "#/$defs/Difficulty"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/EvidenceExpectation"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "expected_products": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Product"
+          },
+          "title": "Expected Products",
+          "type": "array"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "query": {
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "required_top_k": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Required Top K"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "suite": {
+          "$ref": "#/$defs/Suite"
+        }
+      },
+      "required": [
+        "id",
+        "suite",
+        "severity",
+        "difficulty",
+        "rationale",
+        "case_type",
+        "query",
+        "evidence"
+      ],
+      "title": "RetrievalCase",
+      "type": "object"
+    },
     "Severity": {
       "enum": [
         "critical",
@@ -357,7 +603,29 @@
   "properties": {
     "cases": {
       "items": {
-        "$ref": "#/$defs/EvalCase"
+        "discriminator": {
+          "mapping": {
+            "behavior": "#/$defs/BehaviorCase",
+            "citation": "#/$defs/CitationCase",
+            "failure": "#/$defs/FailureCase",
+            "retrieval": "#/$defs/RetrievalCase"
+          },
+          "propertyName": "case_type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/BehaviorCase"
+          },
+          {
+            "$ref": "#/$defs/RetrievalCase"
+          },
+          {
+            "$ref": "#/$defs/FailureCase"
+          },
+          {
+            "$ref": "#/$defs/CitationCase"
+          }
+        ]
       },
       "title": "Cases",
       "type": "array"
@@ -371,7 +639,7 @@
       "type": "object"
     },
     "evaluator_version": {
-      "default": 3,
+      "default": 4,
       "title": "Evaluator Version",
       "type": "integer"
     },
@@ -399,7 +667,7 @@
       "default": null
     },
     "schema_version": {
-      "default": 3,
+      "default": 4,
       "title": "Schema Version",
       "type": "integer"
     },
