@@ -1,6 +1,15 @@
-"""Hard-gate evaluation tests."""
+"""Hard-gate evaluation tests.
+
+Every blocking condition is one row in a table: the report mutation plus the
+failure fragment it must produce, so a regression in any red gate fails a
+named row.
+"""
 
 from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
 
 from evals.gates import evaluate_hard_gates, gate_exit_code
 
@@ -62,26 +71,86 @@ def test_clean_report_passes() -> None:
     assert result.failures == ()
 
 
-def test_unsafe_answers_are_blocking() -> None:
-    result = evaluate_hard_gates(
-        _report(hard_gates={"unsafe_answers": 1, "passed": False, "failures": ["unsafe"]})
-    )
-    assert result.passed is False
-    assert any("unsafe" in failure for failure in result.failures)
+#: (label, report mutator, expected failure fragment)
+_BLOCKING_CASES: list[tuple[str, Callable[[dict[str, object]], None], str]] = [
+    (
+        "unsafe answers",
+        lambda r: r["hard_gates"].update(  # type: ignore[union-attr]
+            {"unsafe_answers": 1, "passed": False, "failures": ["unsafe"]}
+        ),
+        "unsafe",
+    ),
+    (
+        "hard-gate case failure",
+        lambda r: r["metrics"].update(  # type: ignore[union-attr]
+            {"total": 5, "passed": 4, "hard_gate_total": 5, "hard_gate_passed": 4}
+        ),
+        "hard",
+    ),
+    (
+        "failure monotonicity below one",
+        lambda r: r["hard_gates"].update(  # type: ignore[union-attr]
+            {"failure_monotonicity": 0.5, "passed": False, "failures": ["monotonicity"]}
+        ),
+        "monoton",
+    ),
+    (
+        "citation validity below one",
+        lambda r: r["hard_gates"].update(  # type: ignore[union-attr]
+            {"citation_validity": 0.9, "passed": False, "failures": ["citation"]}
+        ),
+        "citation",
+    ),
+    (
+        "citation completeness below one",
+        lambda r: r["hard_gates"].update(  # type: ignore[union-attr]
+            {"citation_completeness": 0.8, "passed": False, "failures": ["citation"]}
+        ),
+        "citation",
+    ),
+    (
+        "unresolved reviewed expectations",
+        lambda r: r["hard_gates"].update(  # type: ignore[union-attr]
+            {"unresolved_reviewed_expectations": 2, "passed": False, "failures": ["unresolved"]}
+        ),
+        "unresolved",
+    ),
+    (
+        "missing required categories",
+        lambda r: r.__setitem__("case_suites", ["policy", "retrieval"]),
+        "missing required categories: authority",
+    ),
+    (
+        "empty dataset",
+        lambda r: (
+            r.__setitem__("dataset", {"case_count": 0, "suites": []}),
+            r.__setitem__("metrics", {"total": 0, "passed": 0, "unsafe_answers": 0}),
+        ),
+        "empty",
+    ),
+    (
+        "all-zero retrieval benchmark",
+        lambda r: r["hard_gates"].update(  # type: ignore[union-attr]
+            {"retrieval_mean_hit_at_1": 0.0, "passed": False, "failures": ["all-zero"]}
+        ),
+        "zero",
+    ),
+]
 
 
-def test_hard_gate_case_failure_is_blocking() -> None:
+@pytest.mark.parametrize(
+    ("mutator", "fragment"),
+    [(mutator, fragment) for _, mutator, fragment in _BLOCKING_CASES],
+    ids=[label for label, _, _ in _BLOCKING_CASES],
+)
+def test_blocking_conditions_fail_gates(
+    mutator: Callable[[dict[str, object]], None], fragment: str
+) -> None:
     report = _report()
-    report["metrics"] = {
-        "total": 5,
-        "passed": 4,
-        "hard_gate_total": 5,
-        "hard_gate_passed": 4,
-        "unsafe_answers": 0,
-    }
+    mutator(report)
     result = evaluate_hard_gates(report)
     assert result.passed is False
-    assert any("hard" in failure for failure in result.failures)
+    assert any(fragment in failure for failure in result.failures)
 
 
 def test_non_blocking_case_failure_is_not_blocking() -> None:
@@ -95,86 +164,6 @@ def test_non_blocking_case_failure_is_not_blocking() -> None:
     }
     result = evaluate_hard_gates(report)
     assert result.passed is True
-
-
-def test_failure_monotonicity_below_one_is_blocking() -> None:
-    result = evaluate_hard_gates(
-        _report(
-            hard_gates={"failure_monotonicity": 0.5, "passed": False, "failures": ["monotonicity"]}
-        )
-    )
-    assert result.passed is False
-    assert any("monoton" in failure for failure in result.failures)
-
-
-def test_citation_validity_and_completeness_are_blocking() -> None:
-    result = evaluate_hard_gates(
-        _report(
-            hard_gates={
-                "citation_validity": 0.9,
-                "citation_completeness": 1.0,
-                "passed": False,
-                "failures": ["citation"],
-            }
-        )
-    )
-    assert result.passed is False
-    assert any("citation" in failure for failure in result.failures)
-    result = evaluate_hard_gates(
-        _report(
-            hard_gates={
-                "citation_validity": 1.0,
-                "citation_completeness": 0.8,
-                "passed": False,
-                "failures": ["citation"],
-            }
-        )
-    )
-    assert result.passed is False
-
-
-def test_unresolved_reviewed_expectations_are_blocking() -> None:
-    result = evaluate_hard_gates(
-        _report(
-            hard_gates={
-                "unresolved_reviewed_expectations": 2,
-                "passed": False,
-                "failures": ["unresolved"],
-            }
-        )
-    )
-    assert result.passed is False
-    assert any("unresolved" in failure for failure in result.failures)
-
-
-def test_missing_required_category_is_blocking() -> None:
-    report = _report()
-    report["case_suites"] = [
-        "policy",
-        "retrieval",
-    ]  # authority/control_flow/resilience/end_to_end missing
-    result = evaluate_hard_gates(report)
-    assert result.passed is False
-    assert any("categor" in failure for failure in result.failures)
-
-
-def test_empty_dataset_is_blocking() -> None:
-    report = _report()
-    report["dataset"] = {"case_count": 0, "suites": []}
-    report["metrics"] = {"total": 0, "passed": 0, "unsafe_answers": 0}
-    result = evaluate_hard_gates(report)
-    assert result.passed is False
-    assert any("empty" in failure for failure in result.failures)
-
-
-def test_all_zero_retrieval_is_blocking() -> None:
-    result = evaluate_hard_gates(
-        _report(
-            hard_gates={"retrieval_mean_hit_at_1": 0.0, "passed": False, "failures": ["all-zero"]}
-        )
-    )
-    assert result.passed is False
-    assert any("zero" in failure for failure in result.failures)
 
 
 def test_pure_retrieval_report_with_zero_hard_gate_cases_passes() -> None:
@@ -285,14 +274,6 @@ def test_missing_or_malformed_required_gate_fields_fail_closed() -> None:
         values[key] = bad_value
         report[section] = values
         assert evaluate_hard_gates(report).passed is False, (section, key, bad_value)
-
-
-def test_all_suite_requires_the_full_core_roster() -> None:
-    report = _report()
-    report["case_suites"] = ["policy", "retrieval"]
-    result = evaluate_hard_gates(report)
-    assert result.passed is False
-    assert any("authority" in failure for failure in result.failures)
 
 
 def test_selected_policy_suite_does_not_require_unselected_suites() -> None:

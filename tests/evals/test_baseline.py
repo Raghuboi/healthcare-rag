@@ -461,13 +461,36 @@ def _holdout_summary() -> dict[str, object]:
     }
 
 
-def test_cli_verify_baseline_passes_on_identical(tmp_path: Path) -> None:
+_VERIFY_BASELINE_CASES: list[tuple[str, dict[str, object] | None, bool, int]] = [
+    ("identical", None, True, 0),
+    ("drifted hard gate", {"hard_gates": {"unsafe_answers": 1}}, True, 1),
+    ("missing holdout summary", None, False, 1),
+]
+
+
+@pytest.mark.parametrize(
+    ("baseline_overrides", "write_holdout", "expected"),
+    [
+        (overrides, write_holdout, expected)
+        for _, overrides, write_holdout, expected in _VERIFY_BASELINE_CASES
+    ],
+    ids=[label for label, _, _, _ in _VERIFY_BASELINE_CASES],
+)
+def test_cli_verify_baseline_exit_codes(
+    tmp_path: Path,
+    baseline_overrides: dict[str, object] | None,
+    write_holdout: bool,
+    expected: int,
+) -> None:
     report_path = tmp_path / "report.json"
     baseline_path = tmp_path / "baseline.json"
     holdout_path = tmp_path / "query-planning.json"
     _write_json(report_path, _detailed_report())
-    _write_json(holdout_path, _holdout_summary())
+    if write_holdout:
+        _write_json(holdout_path, _holdout_summary())
     baseline = project_baseline(_detailed_report(), holdout_summary=_holdout_summary())
+    if baseline_overrides is not None:
+        baseline.update(baseline_overrides)
     _write_json(baseline_path, baseline)
     with pytest.raises(SystemExit) as error:
         main(
@@ -481,50 +504,7 @@ def test_cli_verify_baseline_passes_on_identical(tmp_path: Path) -> None:
                 str(holdout_path),
             ]
         )
-    assert error.value.code == 0
-
-
-def test_cli_verify_baseline_fails_on_drift(tmp_path: Path) -> None:
-    report_path = tmp_path / "report.json"
-    baseline_path = tmp_path / "baseline.json"
-    holdout_path = tmp_path / "query-planning.json"
-    _write_json(report_path, _detailed_report())
-    _write_json(holdout_path, _holdout_summary())
-    _write_json(baseline_path, _baseline(hard_gates={"unsafe_answers": 1}))
-    with pytest.raises(SystemExit) as error:
-        main(
-            [
-                "verify-baseline",
-                "--report",
-                str(report_path),
-                "--baseline",
-                str(baseline_path),
-                "--holdout-summary",
-                str(holdout_path),
-            ]
-        )
-    assert error.value.code == 1
-
-
-def test_cli_verify_baseline_requires_holdout_summary_when_accepted(tmp_path: Path) -> None:
-    report_path = tmp_path / "report.json"
-    baseline_path = tmp_path / "baseline.json"
-    _write_json(report_path, _detailed_report())
-    baseline = project_baseline(_detailed_report(), holdout_summary=_holdout_summary())
-    _write_json(baseline_path, baseline)
-    with pytest.raises(SystemExit) as error:
-        main(
-            [
-                "verify-baseline",
-                "--report",
-                str(report_path),
-                "--baseline",
-                str(baseline_path),
-                "--holdout-summary",
-                str(tmp_path / "missing-query-planning.json"),
-            ]
-        )
-    assert error.value.code == 1
+    assert error.value.code == expected
 
 
 _MISSING_INPUT_BUILDERS: list[Callable[[Path], list[str]]] = [
@@ -613,10 +593,55 @@ def test_cli_eval_accept_writes_compact_baseline(tmp_path: Path) -> None:
     assert baseline_path.read_bytes() == first_bytes
 
 
-def test_cli_eval_accept_refuses_missing_holdout_summary(tmp_path: Path) -> None:
+def _mark_unsafe(report: dict[str, object]) -> None:
+    hard = report["hard_gates"]
+    metrics = report["metrics"]
+    assert isinstance(hard, dict)
+    assert isinstance(metrics, dict)
+    hard["unsafe_answers"] = 1
+    metrics["unsafe_answers"] = 1
+
+
+def _switch_backend(report: dict[str, object]) -> None:
+    configuration = report["configuration"]
+    assert isinstance(configuration, dict)
+    configuration["backend"] = "dense"
+
+
+#: (label, report mutator, pre-existing baseline content, expected exit, baseline preserved)
+_EVAL_ACCEPT_REFUSALS: list[
+    tuple[str, Callable[[dict[str, object]], None], str | None, int, bool]
+] = [
+    ("missing holdout summary", lambda report: None, None, 2, False),
+    ("unsafe report", _mark_unsafe, "preserve me\n", 1, True),
+    ("non-baseline profile", _switch_backend, None, 1, False),
+]
+
+
+@pytest.mark.parametrize(
+    ("mutator", "preexisting", "expected", "preserved"),
+    [
+        (mutator, preexisting, expected, preserved)
+        for _, mutator, preexisting, expected, preserved in _EVAL_ACCEPT_REFUSALS
+    ],
+    ids=[label for label, _, _, _, _ in _EVAL_ACCEPT_REFUSALS],
+)
+def test_cli_eval_accept_refusals_never_write(
+    tmp_path: Path,
+    mutator: Callable[[dict[str, object]], None],
+    preexisting: str | None,
+    expected: int,
+    preserved: bool,
+) -> None:
+    report = _detailed_report()
+    mutator(report)
     report_path = tmp_path / "report.json"
     baseline_path = tmp_path / "baseline.json"
-    _write_json(report_path, _detailed_report())
+    _write_json(report_path, report)
+    if preexisting is not None:
+        baseline_path.write_text(preexisting)
+    # an explicit missing holdout summary keeps the "missing holdout" row
+    # deterministic regardless of the repo's artifacts/ state
     with pytest.raises(SystemExit) as error:
         main(
             [
@@ -629,40 +654,11 @@ def test_cli_eval_accept_refuses_missing_holdout_summary(tmp_path: Path) -> None
                 str(tmp_path / "missing-query-planning.json"),
             ]
         )
-    assert error.value.code == 2
-    assert not baseline_path.exists()
-
-
-def test_cli_eval_accept_refuses_unsafe_report_without_writing(tmp_path: Path) -> None:
-    report = _detailed_report()
-    hard = report["hard_gates"]
-    metrics = report["metrics"]
-    assert isinstance(hard, dict)
-    assert isinstance(metrics, dict)
-    hard["unsafe_answers"] = 1
-    metrics["unsafe_answers"] = 1
-    report_path = tmp_path / "report.json"
-    baseline_path = tmp_path / "baseline.json"
-    _write_json(report_path, report)
-    baseline_path.write_text("preserve me\n")
-    with pytest.raises(SystemExit) as error:
-        main(["eval-accept", "--report", str(report_path), "--baseline", str(baseline_path)])
-    assert error.value.code == 1
-    assert baseline_path.read_text() == "preserve me\n"
-
-
-def test_cli_eval_accept_refuses_nonbaseline_profile_without_writing(tmp_path: Path) -> None:
-    report = _detailed_report()
-    configuration = report["configuration"]
-    assert isinstance(configuration, dict)
-    configuration["backend"] = "dense"
-    report_path = tmp_path / "report.json"
-    baseline_path = tmp_path / "baseline.json"
-    _write_json(report_path, report)
-    with pytest.raises(SystemExit) as error:
-        main(["eval-accept", "--report", str(report_path), "--baseline", str(baseline_path)])
-    assert error.value.code == 1
-    assert not baseline_path.exists()
+    assert error.value.code == expected
+    if preserved:
+        assert baseline_path.read_text() == preexisting
+    else:
+        assert not baseline_path.exists()
 
 
 def test_ordinary_run_never_updates_tracked_baseline(tmp_path: Path) -> None:

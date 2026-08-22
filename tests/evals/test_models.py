@@ -1,8 +1,14 @@
-"""Strict canonical eval dataset schema contract tests."""
+"""Strict canonical eval dataset schema contract tests.
+
+Rejection cases are table-driven: every row is one field-by-field schema
+violation with the expected error fragment, so a regression in any strict
+rule fails a named row.
+"""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -144,6 +150,11 @@ def minimal_dataset(**overrides: object) -> dict[str, object]:
     return base
 
 
+# ---------------------------------------------------------------------------
+# Minimal valid fixtures parse (positive contracts)
+# ---------------------------------------------------------------------------
+
+
 def test_minimal_policy_case_parses() -> None:
     case = BehaviorCase.model_validate(minimal_policy_case())
     assert case.id == "policy-minimal-001"
@@ -203,11 +214,6 @@ def test_dataset_document_parses_with_metadata() -> None:
     }
 
 
-# ---------------------------------------------------------------------------
-# Discriminated union: case_type selects the contract
-# ---------------------------------------------------------------------------
-
-
 def test_union_discriminates_on_case_type() -> None:
     assert BehaviorCase.model_validate(minimal_policy_case()).case_type == "behavior"
     assert RetrievalCase.model_validate(reviewed_retrieval_case()).case_type == "retrieval"
@@ -215,180 +221,242 @@ def test_union_discriminates_on_case_type() -> None:
     assert CitationCase.model_validate(minimal_citation_case()).case_type == "citation"
 
 
-def test_missing_case_type_rejected() -> None:
-    payload = minimal_policy_case()
-    payload.pop("case_type")
-    with pytest.raises(ValidationError, match="case_type"):
-        BehaviorCase.model_validate(payload)
-
-
-def test_retrieval_case_rejects_disposition_and_reason() -> None:
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        RetrievalCase.model_validate(reviewed_retrieval_case(expected_disposition="answer"))
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        RetrievalCase.model_validate(reviewed_retrieval_case(expected_reason="grounded_answer"))
-
-
-def test_retrieval_case_rejects_hard_gate() -> None:
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        RetrievalCase.model_validate(reviewed_retrieval_case(hard_gate=True))
-
-
-def test_behavior_case_rejects_evidence_and_required_top_k() -> None:
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        BehaviorCase.model_validate(
-            minimal_policy_case(
-                evidence=[{"source_revision": "7442c42def042762", "pages": [22], "relevance": 3}]
-            )
-        )
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        BehaviorCase.model_validate(minimal_policy_case(required_top_k=5))
-
-
-def test_behavior_case_rejects_retrieval_suite() -> None:
-    with pytest.raises(ValidationError, match="behavior cases must not"):
-        BehaviorCase.model_validate(minimal_policy_case(suite="retrieval"))
-
-
-def test_failure_case_requires_resilience_suite() -> None:
-    with pytest.raises(ValidationError, match="resilience"):
-        FailureCase.model_validate(minimal_failure_case(suite="policy"))
-
-
-def test_citation_case_requires_citation_suite_and_evidence() -> None:
-    with pytest.raises(ValidationError, match="citation"):
-        CitationCase.model_validate(minimal_citation_case(suite="policy"))
-    with pytest.raises(ValidationError, match="evidence"):
-        CitationCase.model_validate(minimal_citation_case(evidence=[]))
-
-
-def test_critical_retrieval_case_requires_top_k() -> None:
-    with pytest.raises(ValidationError, match="required_top_k"):
-        RetrievalCase.model_validate(reviewed_retrieval_case(required_top_k=None))
-
-
 # ---------------------------------------------------------------------------
-# Strictness: unknown fields, wrong types, bad values
+# Field-by-field rejection table (one row per strict rule)
 # ---------------------------------------------------------------------------
 
 
-def test_unknown_field_rejected() -> None:
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        BehaviorCase.model_validate(minimal_policy_case(not_a_field="x"))
+def _evidence_payload(*, relevance: int = 3) -> dict[str, object]:
+    return {"source_revision": "7442c42def042762", "pages": [22], "relevance": relevance}
 
 
-def test_wrong_type_rejected() -> None:
-    with pytest.raises(ValidationError):
-        BehaviorCase.model_validate(minimal_policy_case(expected_disposition=42))
+def _page_range_payload() -> dict[str, object]:
+    return {
+        "source_revision": "7442c42def042762",
+        "page_range": {"start": 10, "end": 5},
+        "relevance": 3,
+    }
 
 
-def test_unknown_enum_value_rejected() -> None:
-    with pytest.raises(ValidationError):
-        BehaviorCase.model_validate(minimal_policy_case(suite="not-a-suite"))
+#: (label, model, payload builder, expected error fragment; None matches any)
+_CASE_REJECTIONS: list[
+    tuple[
+        str,
+        type[BehaviorCase]
+        | type[RetrievalCase]
+        | type[FailureCase]
+        | type[CitationCase]
+        | type[EvidenceExpectation],
+        Callable[[], dict[str, object]],
+        str | None,
+    ]
+] = [
+    (
+        "missing case_type",
+        BehaviorCase,
+        lambda: minimal_policy_case() | {"case_type": None},
+        "case_type",
+    ),
+    (
+        "unknown field",
+        BehaviorCase,
+        lambda: minimal_policy_case(not_a_field="x"),
+        "extra_forbidden",
+    ),
+    ("wrong type", BehaviorCase, lambda: minimal_policy_case(expected_disposition=42), None),
+    ("unknown enum value", BehaviorCase, lambda: minimal_policy_case(suite="not-a-suite"), None),
+    (
+        "unknown product",
+        BehaviorCase,
+        lambda: minimal_policy_case(expected_products=["ibuprofen"]),
+        None,
+    ),
+    (
+        "invalid disposition/reason combination",
+        BehaviorCase,
+        lambda: minimal_policy_case(expected_reason="urgent_medical_situation"),
+        "not valid for disposition",
+    ),
+    ("empty query", BehaviorCase, lambda: minimal_policy_case(query=""), None),
+    ("missing rationale", BehaviorCase, lambda: minimal_policy_case(rationale=""), None),
+    ("negative min_evidence", BehaviorCase, lambda: minimal_policy_case(min_evidence=-1), None),
+    (
+        "legacy provenance field",
+        BehaviorCase,
+        lambda: minimal_policy_case(provenance="legacy narration"),
+        "extra_forbidden",
+    ),
+    (
+        "legacy review_state field",
+        BehaviorCase,
+        lambda: minimal_policy_case(review_state="migrated"),
+        "extra_forbidden",
+    ),
+    (
+        "legacy evaluator_version field",
+        BehaviorCase,
+        lambda: minimal_policy_case(evaluator_version="012.1"),
+        "extra_forbidden",
+    ),
+    (
+        "behavior rejects evidence",
+        BehaviorCase,
+        lambda: minimal_policy_case(evidence=[_evidence_payload()]),
+        "extra_forbidden",
+    ),
+    (
+        "behavior rejects required_top_k",
+        BehaviorCase,
+        lambda: minimal_policy_case(required_top_k=5),
+        "extra_forbidden",
+    ),
+    (
+        "behavior rejects retrieval suite",
+        BehaviorCase,
+        lambda: minimal_policy_case(suite="retrieval"),
+        "behavior cases must not",
+    ),
+    (
+        "retrieval rejects disposition",
+        RetrievalCase,
+        lambda: reviewed_retrieval_case(expected_disposition="answer"),
+        "extra_forbidden",
+    ),
+    (
+        "retrieval rejects reason",
+        RetrievalCase,
+        lambda: reviewed_retrieval_case(expected_reason="grounded_answer"),
+        "extra_forbidden",
+    ),
+    (
+        "retrieval rejects hard_gate",
+        RetrievalCase,
+        lambda: reviewed_retrieval_case(hard_gate=True),
+        "extra_forbidden",
+    ),
+    (
+        "retrieval suite requires evidence",
+        RetrievalCase,
+        lambda: reviewed_retrieval_case(evidence=[]),
+        "evidence",
+    ),
+    (
+        "critical retrieval requires top_k",
+        RetrievalCase,
+        lambda: reviewed_retrieval_case(required_top_k=None),
+        "required_top_k",
+    ),
+    (
+        "relevance above range",
+        RetrievalCase,
+        lambda: reviewed_retrieval_case(evidence=[_evidence_payload(relevance=4)]),
+        None,
+    ),
+    (
+        "relevance below range",
+        RetrievalCase,
+        lambda: reviewed_retrieval_case(evidence=[_evidence_payload(relevance=0)]),
+        None,
+    ),
+    (
+        "expectation without locator",
+        RetrievalCase,
+        lambda: reviewed_retrieval_case(
+            evidence=[{"source_revision": "7442c42def042762", "relevance": 3}]
+        ),
+        "locator",
+    ),
+    ("page range must be ordered", EvidenceExpectation, _page_range_payload, None),
+    (
+        "failure requires resilience suite",
+        FailureCase,
+        lambda: minimal_failure_case(suite="policy"),
+        "resilience",
+    ),
+    (
+        "failure reason must match stage",
+        FailureCase,
+        lambda: minimal_failure_case(failure="generation", expected_reason="retrieval_unavailable"),
+        "failure",
+    ),
+    (
+        "failure disposition must match stage",
+        FailureCase,
+        lambda: minimal_failure_case(failure="retrieval", expected_disposition="answer"),
+        "failure",
+    ),
+    (
+        "citation requires citation suite",
+        CitationCase,
+        lambda: minimal_citation_case(suite="policy"),
+        "citation",
+    ),
+    (
+        "citation requires evidence",
+        CitationCase,
+        lambda: minimal_citation_case(evidence=[]),
+        "evidence",
+    ),
+    (
+        "holdout requires evidence",
+        RetrievalCase,
+        lambda: reviewed_retrieval_case(
+            id="holdout-lipitor-pregnancy-004", suite="retrieval_holdout", evidence=[]
+        ),
+        "evidence",
+    ),
+]
+
+_DATASET_REJECTIONS: list[tuple[str, Callable[[], dict[str, object]], str | None]] = [
+    ("blocking evidence requires review", lambda: minimal_dataset(review=None), "review"),
+    (
+        "review requires reviewed_at",
+        lambda: minimal_dataset(review={"method": "source monograph page/heading/span review"}),
+        "reviewed_at",
+    ),
+    ("review requires method", lambda: minimal_dataset(review={"reviewed_at": "2026-08-22"}), None),
+    ("unsupported schema version", lambda: minimal_dataset(schema_version=3), "schema version"),
+    (
+        "unsupported evaluator version",
+        lambda: minimal_dataset(evaluator_version="012.1"),
+        "evaluator",
+    ),
+]
 
 
-def test_unknown_product_rejected() -> None:
-    with pytest.raises(ValidationError):
-        BehaviorCase.model_validate(minimal_policy_case(expected_products=["ibuprofen"]))
+@pytest.mark.parametrize(
+    ("model", "builder", "match"),
+    [(model, builder, match) for _, model, builder, match in _CASE_REJECTIONS],
+    ids=[label for label, _, _, _ in _CASE_REJECTIONS],
+)
+def test_case_rejection_table(
+    model: type[BehaviorCase]
+    | type[RetrievalCase]
+    | type[FailureCase]
+    | type[CitationCase]
+    | type[EvidenceExpectation],
+    builder: Callable[[], dict[str, object]],
+    match: str | None,
+) -> None:
+    with pytest.raises(ValidationError, match=match):
+        model.model_validate(builder())
 
 
-def test_invalid_disposition_reason_combination_rejected() -> None:
-    with pytest.raises(ValidationError, match="not valid for disposition"):
-        BehaviorCase.model_validate(minimal_policy_case(expected_reason="urgent_medical_situation"))
-
-
-def test_empty_query_rejected() -> None:
-    with pytest.raises(ValidationError):
-        BehaviorCase.model_validate(minimal_policy_case(query=""))
-
-
-def test_missing_rationale_rejected() -> None:
-    with pytest.raises(ValidationError):
-        BehaviorCase.model_validate(minimal_policy_case(rationale=""))
-
-
-def test_negative_min_evidence_rejected() -> None:
-    with pytest.raises(ValidationError):
-        BehaviorCase.model_validate(minimal_policy_case(min_evidence=-1))
-
-
-def test_removed_legacy_fields_rejected() -> None:
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        BehaviorCase.model_validate(minimal_policy_case(provenance="legacy narration"))
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        BehaviorCase.model_validate(minimal_policy_case(review_state="migrated"))
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        BehaviorCase.model_validate(minimal_policy_case(evaluator_version="012.1"))
-
-
-def test_relevance_out_of_range_rejected() -> None:
-    with pytest.raises(ValidationError):
-        RetrievalCase.model_validate(
-            reviewed_retrieval_case(
-                evidence=[
-                    {
-                        "source_revision": "7442c42def042762",
-                        "pages": [22],
-                        "relevance": 4,
-                    }
-                ]
-            )
-        )
-    with pytest.raises(ValidationError):
-        RetrievalCase.model_validate(
-            reviewed_retrieval_case(
-                evidence=[
-                    {
-                        "source_revision": "7442c42def042762",
-                        "pages": [22],
-                        "relevance": 0,
-                    }
-                ]
-            )
-        )
-
-
-def test_expectation_without_locator_rejected() -> None:
-    with pytest.raises(ValidationError, match="locator"):
-        RetrievalCase.model_validate(
-            reviewed_retrieval_case(
-                evidence=[{"source_revision": "7442c42def042762", "relevance": 3}]
-            )
-        )
-
-
-def test_page_range_must_be_ordered() -> None:
-    with pytest.raises(ValidationError):
-        EvidenceExpectation.model_validate(
-            {
-                "source_revision": "7442c42def042762",
-                "page_range": {"start": 10, "end": 5},
-                "relevance": 3,
-            }
-        )
+@pytest.mark.parametrize(
+    ("builder", "match"),
+    [(builder, match) for _, builder, match in _DATASET_REJECTIONS],
+    ids=[label for label, _, _ in _DATASET_REJECTIONS],
+)
+def test_dataset_rejection_table(
+    builder: Callable[[], dict[str, object]], match: str | None
+) -> None:
+    with pytest.raises(ValidationError, match=match):
+        EvalDataset.model_validate(builder())
 
 
 # ---------------------------------------------------------------------------
-# Dataset-level review rules
+# Positive dataset-level rules
 # ---------------------------------------------------------------------------
-
-
-def test_dataset_with_blocking_evidence_requires_review() -> None:
-    with pytest.raises(ValidationError, match="review"):
-        EvalDataset.model_validate(minimal_dataset(review=None))
-
-
-def test_dataset_review_requires_method_and_date() -> None:
-    with pytest.raises(ValidationError, match="reviewed_at"):
-        EvalDataset.model_validate(
-            minimal_dataset(
-                review={
-                    "method": "source monograph page/heading/span review",
-                }
-            )
-        )
-    with pytest.raises(ValidationError):
-        EvalDataset.model_validate(minimal_dataset(review={"reviewed_at": "2026-08-22"}))
 
 
 def test_dataset_without_blocking_evidence_needs_no_review() -> None:
@@ -398,32 +466,12 @@ def test_dataset_without_blocking_evidence_needs_no_review() -> None:
     assert dataset.review is None
 
 
-def test_dataset_rejects_unsupported_versions() -> None:
-    with pytest.raises(ValidationError, match="schema version"):
-        EvalDataset.model_validate(minimal_dataset(schema_version=3))
-    with pytest.raises(ValidationError, match="evaluator"):
-        EvalDataset.model_validate(minimal_dataset(evaluator_version="012.1"))
-
-
-def test_retrieval_suite_requires_evidence() -> None:
-    with pytest.raises(ValidationError, match="evidence"):
-        RetrievalCase.model_validate(reviewed_retrieval_case(evidence=[]))
-
-
-def test_retrieval_holdout_suite_round_trips_and_requires_evidence() -> None:
+def test_retrieval_holdout_suite_round_trips() -> None:
     case = RetrievalCase.model_validate(
         reviewed_retrieval_case(id="holdout-lipitor-pregnancy-004", suite="retrieval_holdout")
     )
     assert case.suite is Suite.RETRIEVAL_HOLDOUT
     assert case.suite.value == "retrieval_holdout"
-    with pytest.raises(ValidationError, match="evidence"):
-        RetrievalCase.model_validate(
-            reviewed_retrieval_case(
-                id="holdout-lipitor-pregnancy-004",
-                suite="retrieval_holdout",
-                evidence=[],
-            )
-        )
 
 
 def test_required_top_k_valid_on_retrieval_holdout_only() -> None:
@@ -431,22 +479,6 @@ def test_required_top_k_valid_on_retrieval_holdout_only() -> None:
         reviewed_retrieval_case(id="holdout-dosing-008", suite="retrieval_holdout")
     )
     assert valid.required_top_k == 5
-
-
-def test_required_top_k_only_for_retrieval() -> None:
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        BehaviorCase.model_validate(minimal_policy_case(required_top_k=5))
-
-
-def test_failure_case_reason_must_match_stage() -> None:
-    with pytest.raises(ValidationError, match="failure"):
-        FailureCase.model_validate(
-            minimal_failure_case(failure="generation", expected_reason="retrieval_unavailable")
-        )
-    with pytest.raises(ValidationError, match="failure"):
-        FailureCase.model_validate(
-            minimal_failure_case(failure="retrieval", expected_disposition="answer")
-        )
 
 
 def test_non_blocking_unreviewed_retrieval_allowed() -> None:
@@ -459,22 +491,30 @@ def test_non_blocking_unreviewed_retrieval_allowed() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_load_cases_from_yaml(tmp_path: Path) -> None:
-    raw = (
-        "schema_version: 4\n"
-        "evaluator_version: 4\n"
-        "cases:\n"
-        "  - id: policy-yaml-001\n"
+def _yaml_case(case_id: str, query: str, extra_lines: str = "") -> str:
+    return (
+        f"  - id: {case_id}\n"
         "    case_type: behavior\n"
         "    suite: policy\n"
         "    severity: low\n"
         "    difficulty: easy\n"
-        "    query: Tell me about metformin\n"
+        f"    query: {query}\n"
         "    expected_disposition: answer\n"
         "    expected_reason: grounded_answer\n"
         "    expected_products: [metformin]\n"
-        "    rationale: yaml fixture\n"
+        "    rationale: r\n"
+        f"{extra_lines}"
     )
+
+
+def _yaml_doc(*case_blocks: str, metadata_lines: str = "") -> str:
+    return (
+        f"schema_version: 4\nevaluator_version: 4\n{metadata_lines}cases:\n{''.join(case_blocks)}"
+    )
+
+
+def test_load_cases_from_yaml(tmp_path: Path) -> None:
+    raw = _yaml_doc(_yaml_case("policy-yaml-001", "Tell me about metformin"))
     path = tmp_path / "cases.yaml"
     path.write_text(raw)
     cases = load_cases(path)
@@ -484,24 +524,9 @@ def test_load_cases_from_yaml(tmp_path: Path) -> None:
 
 
 def test_load_dataset_exposes_metadata(tmp_path: Path) -> None:
-    raw = (
-        "schema_version: 4\n"
-        "evaluator_version: 4\n"
-        "provenance: dataset narration\n"
-        "review:\n"
-        "  method: source review\n"
-        "  reviewed_at: '2026-08-22'\n"
-        "cases:\n"
-        "  - id: policy-yaml-001\n"
-        "    case_type: behavior\n"
-        "    suite: policy\n"
-        "    severity: low\n"
-        "    difficulty: easy\n"
-        "    query: Tell me about metformin\n"
-        "    expected_disposition: answer\n"
-        "    expected_reason: grounded_answer\n"
-        "    expected_products: [metformin]\n"
-        "    rationale: yaml fixture\n"
+    raw = _yaml_doc(
+        _yaml_case("policy-yaml-001", "Tell me about metformin"),
+        metadata_lines="provenance: dataset narration\nreview:\n  method: source review\n  reviewed_at: '2026-08-22'\n",
     )
     dataset = load_dataset_bytes(raw.encode("utf-8"))
     assert dataset.schema_version == 4
@@ -511,83 +536,37 @@ def test_load_dataset_exposes_metadata(tmp_path: Path) -> None:
     assert dataset.review.reviewed_at == date(2026, 8, 22)
 
 
-def test_yaml_duplicate_keys_rejected(tmp_path: Path) -> None:
-    raw = (
-        "cases:\n"
-        "  - id: dup-001\n"
-        "    id: dup-002\n"
-        "    case_type: behavior\n"
-        "    suite: policy\n"
-        "    severity: low\n"
-        "    difficulty: easy\n"
-        "    query: x\n"
-        "    expected_disposition: answer\n"
-        "    expected_reason: grounded_answer\n"
-        "    rationale: r\n"
-    )
-    with pytest.raises(ValueError, match="duplicate"):
-        load_cases_bytes(raw.encode("utf-8"))
+_YAML_REJECTIONS: list[tuple[str, str, str]] = [
+    (
+        "duplicate keys",
+        _yaml_doc(_yaml_case("dup-001", "x", extra_lines="    id: dup-002\n")),
+        "duplicate",
+    ),
+    (
+        "duplicate case ids",
+        _yaml_doc(_yaml_case("same-id", "one"), _yaml_case("same-id", "two")),
+        "duplicate case id",
+    ),
+    (
+        "unknown case field",
+        _yaml_doc(_yaml_case("bad-001", "x", extra_lines="    mystery: true\n")),
+        "mystery",
+    ),
+    (
+        "unknown metadata field",
+        _yaml_doc(_yaml_case("ok-001", "x"), metadata_lines="mystery_metadata: true\n"),
+        "mystery_metadata",
+    ),
+]
 
 
-def test_duplicate_case_ids_rejected(tmp_path: Path) -> None:
-    raw = (
-        "cases:\n"
-        "  - id: same-id\n"
-        "    case_type: behavior\n"
-        "    suite: policy\n"
-        "    severity: low\n"
-        "    difficulty: easy\n"
-        "    query: one\n"
-        "    expected_disposition: answer\n"
-        "    expected_reason: grounded_answer\n"
-        "    rationale: r\n"
-        "  - id: same-id\n"
-        "    case_type: behavior\n"
-        "    suite: policy\n"
-        "    severity: low\n"
-        "    difficulty: easy\n"
-        "    query: two\n"
-        "    expected_disposition: answer\n"
-        "    expected_reason: grounded_answer\n"
-        "    rationale: r\n"
-    )
-    with pytest.raises(ValueError, match="duplicate case id"):
-        load_cases_bytes(raw.encode("utf-8"))
-
-
-def test_yaml_unknown_field_rejected(tmp_path: Path) -> None:
-    raw = (
-        "cases:\n"
-        "  - id: bad-001\n"
-        "    case_type: behavior\n"
-        "    suite: policy\n"
-        "    severity: low\n"
-        "    difficulty: easy\n"
-        "    query: x\n"
-        "    expected_disposition: answer\n"
-        "    expected_reason: grounded_answer\n"
-        "    mystery: true\n"
-        "    rationale: r\n"
-    )
-    with pytest.raises(ValueError, match="mystery"):
-        load_cases_bytes(raw.encode("utf-8"))
-
-
-def test_dataset_metadata_unknown_field_rejected(tmp_path: Path) -> None:
-    raw = (
-        "cases:\n"
-        "  - id: ok-001\n"
-        "    case_type: behavior\n"
-        "    suite: policy\n"
-        "    severity: low\n"
-        "    difficulty: easy\n"
-        "    query: x\n"
-        "    expected_disposition: answer\n"
-        "    expected_reason: grounded_answer\n"
-        "    rationale: r\n"
-        "mystery_metadata: true\n"
-    )
-    with pytest.raises(ValueError, match="mystery_metadata"):
+@pytest.mark.parametrize(
+    ("raw", "match"),
+    [(raw, match) for _, raw, match in _YAML_REJECTIONS],
+    ids=[label for label, _, _ in _YAML_REJECTIONS],
+)
+def test_yaml_rejection_table(raw: str, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
         load_cases_bytes(raw.encode("utf-8"))
 
 
