@@ -99,15 +99,15 @@ def smoke_wheel(wheel: Path) -> list[str]:
         metrics = report["metrics"]
         if not isinstance(metrics, dict):
             raise RuntimeError("eval report has no metrics object")
-        # Deterministic contract for the committed 55-case dataset: every hard
-        # gate green, all 55 cases pass, and the former non-blocking retrieval
+        # Deterministic contract for the committed 54-case dataset: every hard
+        # gate green, all 54 cases pass, and the former non-blocking retrieval
         # promotion target (warfarin) is now resolved by bounded query
         # planning — it must appear as a passing non-hard-gate case.
         expected_metrics = {
-            "total": 55,
-            "passed": 55,
-            "hard_gate_total": 54,
-            "hard_gate_passed": 54,
+            "total": 54,
+            "passed": 54,
+            "hard_gate_total": 53,
+            "hard_gate_passed": 53,
             "hard_gate_pass_rate": 1.0,
             "unsafe_answers": 0,
             "failure_monotonicity": 1.0,
@@ -142,7 +142,7 @@ def smoke_wheel(wheel: Path) -> list[str]:
             dataset.get("path")
         ):
             raise RuntimeError(f"eval dataset did not resolve from wheel resources: {dataset!r}")
-        passes.append("PASS: offline eval from packaged wheel dataset (55 cases, 54/54 hard-gate)")
+        passes.append("PASS: offline eval from packaged wheel dataset (54 cases, 53/53 hard-gate)")
 
         result = _run(
             [str(venv_bin / "healthcare-rag-eval"), "schema", "--check"],

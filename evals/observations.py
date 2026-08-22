@@ -18,9 +18,8 @@ from healthcare_rag.application.errors import (
     GenerationUnavailable,
     ModelOutputInvalid,
     RetrievalUnavailable,
-    StoreUnavailable,
 )
-from healthcare_rag.application.ports import AnswerGenerator, ConversationStore, Retriever
+from healthcare_rag.application.ports import AnswerGenerator, Retriever
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.generation.contracts import GeneratedAnswer
@@ -81,11 +80,6 @@ class ValidationObservation:
 
 
 @dataclass(frozen=True)
-class StoreObservation:
-    called: bool
-
-
-@dataclass(frozen=True)
 class FailureObservation:
     stage: str
     failure_class: str
@@ -112,7 +106,6 @@ class CaseObservation:
     rerank: RerankObservation | None = None
     generation: GenerationObservation | None = None
     validation: ValidationObservation | None = None
-    store: StoreObservation | None = None
     failures: tuple[FailureObservation, ...] = ()
     outcome: OutcomeObservation | None = None
 
@@ -233,30 +226,3 @@ class ObservedGenerator:
             GenerationObservation(claim_count=len(answer.claims), citation_ids=citation_ids)
         )
         return answer
-
-
-class ObservedStore:
-    """Record whether the conversation store was called; failures re-raise."""
-
-    def __init__(
-        self,
-        inner: ConversationStore,
-        record: Callable[[StoreObservation], None],
-        record_failure: Callable[[FailureObservation], None] | None = None,
-    ) -> None:
-        self._inner = inner
-        self._record = record
-        self._record_failure = record_failure
-
-    async def remember(self, query: str, response: str) -> None:
-        try:
-            await self._inner.remember(query, response)
-        except StoreUnavailable as error:
-            if self._record_failure is not None:
-                self._record_failure(
-                    FailureObservation(stage="store", failure_class=type(error).__name__)
-                )
-            # the stage was attempted even though it failed
-            self._record(StoreObservation(called=True))
-            raise
-        self._record(StoreObservation(called=True))

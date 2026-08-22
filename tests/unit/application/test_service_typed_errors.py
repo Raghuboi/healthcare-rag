@@ -1,11 +1,10 @@
 """Service catch-narrowing contract tests (Plan 004).
 
 Typed operational failures map to existing abstain reasons; unexpected defects
-and asyncio.CancelledError propagate; history only swallows StoreUnavailable.
+and asyncio.CancelledError propagate.
 """
 
 import asyncio
-import logging
 
 import pytest
 
@@ -25,7 +24,7 @@ from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.safety.policy import SafetyPolicy
-from tests.support.fakes import DefectHistory, FakeGenerator, FakeRetriever, StoreUnavailableHistory
+from tests.support.fakes import FakeGenerator, FakeRetriever
 
 
 @pytest.fixture
@@ -150,35 +149,6 @@ async def test_generator_cancellation_propagates(evidence: Evidence) -> None:
         FakeGenerator(error=asyncio.CancelledError()),
     )
     with pytest.raises(asyncio.CancelledError):
-        await service.answer(request())
-
-
-@pytest.mark.asyncio
-async def test_store_unavailable_history_does_not_hide_safe_response(
-    evidence: Evidence, caplog: pytest.LogCaptureFixture
-) -> None:
-    service = RagApplicationService(
-        SafetyPolicy(),
-        FakeRetriever((evidence,)),
-        FakeGenerator(_valid_answer(evidence)),
-        StoreUnavailableHistory(),
-    )
-    with caplog.at_level(logging.WARNING, logger="healthcare_rag.application"):
-        response = await service.answer(request())
-    assert response.disposition is Disposition.ANSWER
-    assert "test-correlation" in caplog.text
-    assert "How should Lipitor be stored?" not in caplog.text
-
-
-@pytest.mark.asyncio
-async def test_history_defect_propagates(evidence: Evidence) -> None:
-    service = RagApplicationService(
-        SafetyPolicy(),
-        FakeRetriever((evidence,)),
-        FakeGenerator(_valid_answer(evidence)),
-        DefectHistory(),
-    )
-    with pytest.raises(RuntimeError):
         await service.answer(request())
 
 

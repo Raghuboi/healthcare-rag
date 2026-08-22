@@ -25,8 +25,8 @@ Read root `AGENTS.md` and `CONTEXT.md` first.
 | `validation/normalization.py` | Span normalization | `normalize_span` |
 | `validation/rendering.py` | Trusted rendering | `render_supported` |
 | `application/service.py` | One use case | `RagApplicationService` |
-| `application/ports.py` | External ports | `PolicyEvaluator`, `Retriever`, `Reranker`, `AnswerGenerator`, `ConversationStore`, `NoOpConversationStore` |
-| `application/errors.py` | Typed failures | `HealthcareRagError`, `CorpusUnavailable`, `RetrievalUnavailable`, `GenerationUnavailable` (+ `GenerationTimedOut`, `GenerationRateLimited`, `ProviderAuthenticationError`), `ModelOutputInvalid`, `StoreUnavailable` |
+| `application/ports.py` | External ports | `PolicyEvaluator`, `Retriever`, `Reranker`, `AnswerGenerator` |
+| `application/errors.py` | Typed failures | `HealthcareRagError`, `CorpusUnavailable`, `RetrievalUnavailable`, `GenerationUnavailable` (+ `GenerationTimedOut`, `GenerationRateLimited`, `ProviderAuthenticationError`), `ModelOutputInvalid` |
 | `adapters/retrieval/local_bm25.py` | Default retriever | `LocalBM25Retriever`, `load_local_corpus` |
 | `adapters/generation/extractive.py` | Default generator | `ExtractiveAnswerGenerator` |
 | `adapters/generation/openai.py` | Optional generator | `OpenAIAnswerGenerator`, `OwnedOpenAIGenerator`, `create_owned_generator` |
@@ -78,8 +78,7 @@ never imported by adapters or services.
   `CONTEXT.md`, and the relevant ADR together.
 - Typed operational failures (the `application/errors.py` taxonomy) are
   caught only in the service boundary and map to abstention via their stable
-  `reason_code`; history catches only `StoreUnavailable` and logs sanitized
-  metadata. Unexpected programming defects and `asyncio.CancelledError`
+  `reason_code`. Unexpected programming defects and `asyncio.CancelledError`
   propagate to the process boundary.
 - No raw health content in `repr`, logs, or serialized operational output.
 

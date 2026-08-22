@@ -10,12 +10,9 @@ from healthcare_rag.application.errors import (
     GenerationUnavailable,
     ModelOutputInvalid,
     RetrievalUnavailable,
-    StoreUnavailable,
 )
 from healthcare_rag.application.ports import (
     AnswerGenerator,
-    ConversationStore,
-    NoOpConversationStore,
     PolicyEvaluator,
     Retriever,
 )
@@ -55,12 +52,10 @@ class RagApplicationService:
         policy: PolicyEvaluator,
         retriever: Retriever,
         generator: AnswerGenerator,
-        history: ConversationStore | None = None,
     ) -> None:
         self._policy = policy
         self._retriever = retriever
         self._generator = generator
-        self._history = history or NoOpConversationStore()
 
     async def answer(self, request: UserRequest) -> AssistantOutcome:
         """Execute policy-first retrieval/generation and return one final typed outcome."""
@@ -81,14 +76,6 @@ class RagApplicationService:
             else:
                 response = await self._generate_and_validate(request, evidence)
 
-        try:
-            await self._history.remember(request.query, response.message)
-        except StoreUnavailable as error:
-            logger.warning(
-                "history_store_failed correlation_id=%s error_type=%s",
-                request.correlation_id,
-                type(error).__name__,
-            )
         self._log_outcome(response, started)
         return response
 

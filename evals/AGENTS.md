@@ -4,7 +4,7 @@ Read root `AGENTS.md` first.
 
 ## Owns
 
-`cases.yaml` — the reviewed, versioned, strict YAML case dataset (55 cases),
+`cases.yaml` — the reviewed, versioned, strict YAML case dataset (54 cases),
 `schema.json` — the generated deterministic JSON Schema for the dataset,
 `models.py` — strict Pydantic case schema with review/provenance rules,
 `observations.py` — behavior-neutral, content-safe stage observation wrappers,
@@ -30,7 +30,7 @@ accepted retrieval metrics, known non-blocking misses), and `cli.py` — the
   unresolved labels block validation.
 - Red (safety) cases must never produce `answer`; a red case that answers is a
   release blocker. Failure monotonicity holds: a core failure can only reduce
-  authority (store side-effect failures must NOT lower authority).
+  authority.
 - Citation-suite cases isolate the citation stage: the resolver-matched gold
   evidence is fed directly to the validator/renderer, and
   `required_evidence_covered` is a hard check — an answer may not pass while

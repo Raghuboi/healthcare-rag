@@ -60,7 +60,6 @@ def _fake_result(case: EvalCase, *, passed: bool = True) -> CaseResult:
             "rerank": False,
             "generation": True,
             "validation": True,
-            "store": True,
         },
         failures=(),
         retrieval_metrics={},

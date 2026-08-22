@@ -11,7 +11,6 @@ from healthcare_rag.application.errors import (
     ModelOutputInvalid,
     ProviderAuthenticationError,
     RetrievalUnavailable,
-    StoreUnavailable,
 )
 from healthcare_rag.domain.reasons import ReasonCode
 
@@ -23,7 +22,6 @@ _OPERATIONAL_ERRORS = (
     GenerationRateLimited,
     ProviderAuthenticationError,
     ModelOutputInvalid,
-    StoreUnavailable,
 )
 
 
@@ -48,13 +46,6 @@ def test_operational_errors_carry_stable_reason_metadata(
 def test_every_operational_error_shares_the_typed_base() -> None:
     for error_type in _OPERATIONAL_ERRORS:
         assert issubclass(error_type, HealthcareRagError)
-
-
-def test_store_unavailable_is_typed_but_never_user_visible() -> None:
-    assert issubclass(StoreUnavailable, HealthcareRagError)
-    # History persistence failures are log-only and never change the
-    # user-visible outcome, so they carry no outcome-mapping reason code.
-    assert StoreUnavailable.reason_code is None
 
 
 def test_generation_subtypes_are_generation_unavailable() -> None:

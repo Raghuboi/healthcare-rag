@@ -6,12 +6,11 @@ Read root, package, and domain guides first.
 
 `service.py` (`RagApplicationService`): the single answer/refuse/abstain use
 case. `ports.py` defines the external dependency contracts (`PolicyEvaluator`,
-`Retriever`, `Reranker`, `AnswerGenerator`, `ConversationStore`;
-`NoOpConversationStore` is the default). `errors.py` defines the content-free
-typed operational taxonomy with stable `ReasonCode` metadata
+`Retriever`, `Reranker`, `AnswerGenerator`). `errors.py` defines the
+content-free typed operational taxonomy with stable `ReasonCode` metadata
 (`CorpusUnavailable`, `RetrievalUnavailable`, `GenerationUnavailable` and its
 subtypes `GenerationTimedOut`/`GenerationRateLimited`/`ProviderAuthenticationError`,
-`ModelOutputInvalid`, `StoreUnavailable`). Exact-span evidence validation and
+`ModelOutputInvalid`). Exact-span evidence validation and
 trusted rendering live in the sibling `healthcare_rag.validation` package
 (`citations.support_answer`, `normalization.normalize_span`,
 `rendering.render_supported`); the application service calls it, it does not
@@ -24,7 +23,7 @@ own it.
   -> final outcome; policy and validation are deterministic and trusted.
 - Catch only repository-owned typed operational errors; unexpected programming
   defects and `asyncio.CancelledError` propagate to the interface/process
-  boundary. History swallows only `StoreUnavailable` (log-only, sanitized).
+  boundary.
 - A dependency failure can only reduce authority to `abstain`.
 - No rendering to terminal, prompt construction, corpus parsing, or provider
   lifecycle here.

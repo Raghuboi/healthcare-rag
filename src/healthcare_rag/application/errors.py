@@ -63,13 +63,3 @@ class ModelOutputInvalid(OperationalError):
     reason_code: ClassVar[Literal[ReasonCode.INVALID_MODEL_OUTPUT]] = (
         ReasonCode.INVALID_MODEL_OUTPUT
     )
-
-
-class StoreUnavailable(HealthcareRagError):
-    """The conversation store is unavailable.
-
-    History persistence failures are log-only and never change the
-    user-visible outcome, so this error carries no reason-code metadata.
-    """
-
-    reason_code: ClassVar[ReasonCode | None] = None

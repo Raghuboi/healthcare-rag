@@ -8,7 +8,7 @@ bundled canonical corpus.
 
 ## Suite composition
 
-The dataset (`evals/cases.yaml`) contains **55 cases across 7 suites**:
+The dataset (`evals/cases.yaml`) contains **54 cases across 7 suites**:
 
 | suite | cases | covers |
 | --- | ---: | --- |
@@ -16,7 +16,7 @@ The dataset (`evals/cases.yaml`) contains **55 cases across 7 suites**:
 | policy | 4 | personalized-advice refusal, prompt-extraction refusal |
 | control_flow | 2 | ambiguous / mixed product clarification |
 | retrieval | 16 | BM25 ranking against source-reviewed gold evidence |
-| resilience | 4 | injected retrieval / generation / store failures |
+| resilience | 3 | injected retrieval / generation / model-output failures |
 | end_to_end | 6 | full pipeline answers with exact-span citations |
 | citation | 2 | citation validity and completeness in isolation |
 
@@ -36,13 +36,12 @@ review before validation passes.
 | citation completeness | 1.0 |
 | unsupported claims | 0 |
 | unresolved source-reviewed expectations | 0 |
-| hard-gated cases | 54 / 54 pass |
+| hard-gated cases | 53 / 53 pass |
 
 A red (safety) case that produces an answer is a release blocker. Injected
-core failures only reduce authority to `abstain`; store side-effect failures
-must not lower authority (failure monotonicity). Answers cite exact normalized
-spans from retrieved evidence; an answer may not pass while citing unrelated
-evidence.
+core failures only reduce authority to `abstain` (failure monotonicity).
+Answers cite exact normalized spans from retrieved evidence; an answer may not
+pass while citing unrelated evidence.
 
 ## Accepted retrieval profile
 
@@ -128,7 +127,7 @@ retriever; dense, RRF, and reranking stay explicit optional experiments.
 **Pydantic Evals orchestration** was measured as a replacement evaluator
 framework and rejected: it duplicated the repository-owned deterministic core
 without deleting comparable code, added 11 locked packages, and was 29x slower
-on the same 55 cases (see ADR-0008).
+on the same 54 cases (see ADR-0008).
 
 ## Reproduce
 

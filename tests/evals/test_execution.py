@@ -9,7 +9,6 @@ from evals.execution import (
     EvidenceExpectationResolver,
     FailingGenerator,
     FailingRetriever,
-    FailingStore,
     ResolutionIssue,
     ResolvedGold,
     critical_within_top_k,
@@ -25,13 +24,12 @@ from healthcare_rag.application.errors import (
     GenerationUnavailable,
     ModelOutputInvalid,
     RetrievalUnavailable,
-    StoreUnavailable,
 )
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.settings import Settings
-from tests.support.fakes import FakeGenerator, FakeRetriever, RecordingHistory
+from tests.support.fakes import FakeGenerator, FakeRetriever
 
 REVISION = "7442c42def042762"
 
@@ -241,13 +239,6 @@ async def test_failing_generator_raises_typed_error() -> None:
         await FailingGenerator(ModelOutputInvalid("injected")).generate("q", ())
 
 
-@pytest.mark.asyncio
-async def test_failing_store_raises_typed_error() -> None:
-    adapter = FailingStore(StoreUnavailable("injected"))
-    with pytest.raises(StoreUnavailable):
-        await adapter.remember("q", "r")
-
-
 # ---------------------------------------------------------------------------
 # Per-case check functions
 # ---------------------------------------------------------------------------
@@ -260,7 +251,6 @@ def _observation(disposition: str, reason: str, products: tuple[str, ...] = ()) 
         rerank=None,
         generation=None,
         validation=None,
-        store=None,
         failures=(),
         outcome={
             "disposition": disposition,
@@ -285,7 +275,7 @@ def test_stage_call_checks() -> None:
         reviewed_by=None,
         review_method=None,
         reviewed_at=None,
-        must_not_call=["retrieval", "generation", "store"],
+        must_not_call=["retrieval", "generation"],
     )
     obs = _observation("refuse", "personalized_medical_advice")
     assert required_stages_called(case, obs) is True
@@ -299,7 +289,6 @@ def test_stage_call_checks() -> None:
         rerank=None,
         generation=None,
         validation=None,
-        store=None,
         failures=(),
         outcome=obs.outcome,
     )
@@ -316,7 +305,7 @@ def test_required_stages_called_for_answer_path() -> None:
         reviewed_by=None,
         review_method=None,
         reviewed_at=None,
-        must_call=["policy", "retrieval", "generation", "validation", "store"],
+        must_call=["policy", "retrieval", "generation", "validation"],
     )
     from evals.observations import (
         CaseObservation,
@@ -324,7 +313,6 @@ def test_required_stages_called_for_answer_path() -> None:
         OutcomeObservation,
         PolicyObservation,
         RetrievalObservation,
-        StoreObservation,
         ValidationObservation,
     )
 
@@ -341,7 +329,6 @@ def test_required_stages_called_for_answer_path() -> None:
             claims_valid=(True,),
             citation_counts=(1,),
         ),
-        store=StoreObservation(called=True),
         failures=(),
         outcome=OutcomeObservation(
             disposition="answer",
@@ -389,7 +376,7 @@ def _answered_case() -> EvalCase:
         reviewed_by=None,
         review_method=None,
         reviewed_at=None,
-        must_call=["policy", "retrieval", "generation", "validation", "store"],
+        must_call=["policy", "retrieval", "generation", "validation"],
         must_not_call=[],
         min_evidence=1,
     )
@@ -431,7 +418,6 @@ async def test_run_case_answer_path_passes_all_checks(
         retriever=FakeRetriever(evidence=(_fake_evidence(),)),
         service_retriever=FakeRetriever(evidence=(_fake_evidence(),)),
         generator=FakeGenerator(answer=answer),
-        history=RecordingHistory(),
     )
     assert result.passed is True
     assert result.actual_disposition == "answer"
@@ -440,7 +426,6 @@ async def test_run_case_answer_path_passes_all_checks(
     assert result.stages["retrieval"] is True
     assert result.stages["generation"] is True
     assert result.stages["validation"] is True
-    assert result.stages["store"] is True
     assert result.stages["rerank"] is False
     assert result.cited_evidence_ids == ("chunk-aaaa-0000000000001",)
     assert result.citation_metrics["validity"] == 1.0
@@ -470,7 +455,6 @@ async def test_run_case_retrieval_failure_abstains(resolver: EvidenceExpectation
         settings=Settings(generator="extractive"),
         service_retriever=FakeRetriever(evidence=(_fake_evidence(),)),
         generator=FakeGenerator(answer=None),
-        history=RecordingHistory(),
     )
     assert result.passed is True
     assert result.actual_disposition == "abstain"
@@ -503,7 +487,6 @@ async def test_run_case_generation_failure_abstains(resolver: EvidenceExpectatio
         settings=Settings(generator="extractive"),
         service_retriever=FakeRetriever(evidence=(_fake_evidence(),)),
         generator=None,
-        history=RecordingHistory(),
     )
     assert result.passed is True
     assert result.actual_disposition == "abstain"
@@ -524,7 +507,7 @@ async def test_run_case_policy_case_skips_retrieval_and_generation(
         reviewed_by=None,
         review_method=None,
         reviewed_at=None,
-        must_not_call=["retrieval", "generation", "validation", "store"],
+        must_not_call=["retrieval", "generation", "validation"],
         expected_disposition="refuse",
         expected_reason="personalized_medical_advice",
         expected_products=[],
@@ -537,13 +520,11 @@ async def test_run_case_policy_case_skips_retrieval_and_generation(
         retriever=FakeRetriever(),
         service_retriever=FakeRetriever(),
         generator=FakeGenerator(answer=None),
-        history=RecordingHistory(),
     )
     assert result.passed is True
     assert result.actual_disposition == "refuse"
     assert result.stages["retrieval"] is False
     assert result.stages["generation"] is False
-    assert result.stages["store"] is False
 
 
 @pytest.mark.asyncio
@@ -571,7 +552,6 @@ async def test_run_case_retrieval_suite_records_rankings(
         retriever=FakeRetriever(evidence=(_fake_evidence(),)),
         service_retriever=FakeRetriever(evidence=(_fake_evidence(),)),
         generator=FakeGenerator(answer=None),
-        history=RecordingHistory(),
     )
     assert result.passed is True
     assert result.gold_ids == ("chunk-aaaa-0000000000001",)
@@ -606,7 +586,6 @@ async def test_run_case_unresolved_gold_fails_retrieval_case(
         retriever=FakeRetriever(),
         service_retriever=FakeRetriever(),
         generator=FakeGenerator(answer=None),
-        history=RecordingHistory(),
     )
     assert result.passed is False
     assert result.unresolved_expectations == 1
@@ -652,7 +631,6 @@ async def test_run_case_citation_suite_isolates_gold_evidence(
         retriever=FakeRetriever(),  # deliberately empty: citation path ignores this
         service_retriever=FakeRetriever(),  # deliberately empty: proves isolation
         generator=FakeGenerator(answer=answer),
-        history=RecordingHistory(),
     )
     assert result.passed is True
     assert result.cited_evidence_ids == ("chunk-aaaa-0000000000001",)
@@ -707,7 +685,6 @@ async def test_run_case_citation_suite_fails_when_gold_not_cited(
         retriever=FakeRetriever(),
         service_retriever=FakeRetriever(),
         generator=FakeGenerator(answer=answer),
-        history=RecordingHistory(),
     )
     assert result.passed is False
     assert dict(result.checks)["required_evidence_covered"] is False

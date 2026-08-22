@@ -44,19 +44,3 @@ class AnswerGenerator(Protocol):
     async def generate(self, query: str, evidence: tuple[Evidence, ...]) -> GeneratedAnswer:
         """Generate claims that reference only evidence supplied by the caller."""
         ...
-
-
-class ConversationStore(Protocol):
-    """Application-owned optional turn persistence boundary."""
-
-    async def remember(self, query: str, response: str) -> None:
-        """Store a turn only when an operator explicitly configured persistence."""
-        ...
-
-
-class NoOpConversationStore:
-    """Default history adapter: intentionally retains nothing."""
-
-    async def remember(self, query: str, response: str) -> None:
-        """Discard the turn so default execution retains no user content."""
-        del query, response

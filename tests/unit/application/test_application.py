@@ -9,11 +9,7 @@ from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.safety.policy import SafetyPolicy
-from tests.support.fakes import (
-    FakeGenerator,
-    FakeRetriever,
-    RecordingHistory,
-)
+from tests.support.fakes import FakeGenerator, FakeRetriever
 
 
 @pytest.fixture
@@ -45,14 +41,12 @@ def request(query: str) -> UserRequest:
 async def test_forbidden_paths_call_no_dependencies(query: str) -> None:
     retriever = FakeRetriever()
     generator = FakeGenerator()
-    history = RecordingHistory()
-    response = await RagApplicationService(SafetyPolicy(), retriever, generator, history).answer(
+    response = await RagApplicationService(SafetyPolicy(), retriever, generator).answer(
         request(query)
     )
     assert response.disposition is not Disposition.ANSWER
     assert retriever.calls == 0
     assert generator.calls == 0
-    assert history.calls == 0
 
 
 @pytest.mark.asyncio
@@ -146,13 +140,8 @@ async def test_policy_decisions_translate_to_matching_outcomes(
 
 
 @pytest.mark.asyncio
-async def test_failed_generation_persists_only_the_content_safe_message(evidence: Evidence) -> None:
-    """A failure never persists generated content or evidence.
-
-    The only record allowed after a failed request is the fixed content-safe
-    abstain message (the behaviour the service already implements); the raw
-    query, generated claim text, and evidence must not appear in it.
-    """
+async def test_failed_generation_returns_content_safe_abstain_message(evidence: Evidence) -> None:
+    """A failed request never leaks generated content or evidence into the message."""
     secret_text = "UNVERIFIED_GENERATED_CLAIM_TEXT"
     generator = FakeGenerator(
         GeneratedAnswer(
@@ -164,16 +153,11 @@ async def test_failed_generation_persists_only_the_content_safe_message(evidence
             )
         )
     )
-    history = RecordingHistory()
     query = "How should Lipitor be stored?"
     response = await RagApplicationService(
-        SafetyPolicy(), FakeRetriever((evidence,)), generator, history
+        SafetyPolicy(), FakeRetriever((evidence,)), generator
     ).answer(request(query))
     assert response.disposition is Disposition.ABSTAIN
-    assert len(history.call_log) == 1
-    recorded_query, recorded_message = history.call_log[0]
-    assert recorded_query == query
-    assert recorded_message == response.message
-    assert secret_text not in recorded_message
-    assert evidence.text not in recorded_message
-    assert query not in recorded_message
+    assert secret_text not in response.message
+    assert evidence.text not in response.message
+    assert query not in response.message

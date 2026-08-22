@@ -14,7 +14,7 @@ Every request ends in one explicit disposition:
 - `refuse`: the request asks for personalized advice or prompt extraction;
 - `urgent_redirect`: possible overdose, self-harm, or emergency language.
 
-Policy is deterministic and runs before dependencies. Retrieval, generation, parsing, and citation failures can only reduce authority to `abstain`. Raw health content is not logged, and conversation persistence is disabled by default.
+Policy is deterministic and runs before dependencies. Retrieval, generation, parsing, and citation failures can only reduce authority to `abstain`. Raw health content is not logged, and the product retains no conversation state.
 
 ## Architecture summary
 
@@ -32,7 +32,7 @@ CLI
 
 Query planning is pure lexical expansion: the original query is mandatory and always ranked first; variants come from reviewed morphological families and monograph section intents; empty, duplicate, overlong, instruction-like, or product-changing variants are rejected; `mode='none'` restores byte-identical original-only BM25 behavior.
 
-Application-owned `Protocol` ports keep provider details outside the domain. `NoOpConversationStore` is the default; persistence requires an explicit adapter and a deliberate policy decision.
+Application-owned `Protocol` ports keep provider details outside the domain; the product retains no conversation state.
 
 The composition root (`bootstrap.py`) builds the dependency graph once and closes only the clients it creates. The wheel includes the reviewed corpus and eval dataset, so the CLI and offline eval also run from a non-editable install outside the checkout (`scripts/smoke_wheel.py` proves this).
 

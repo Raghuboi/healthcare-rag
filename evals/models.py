@@ -71,7 +71,6 @@ class FailureStage(Enum):
     RETRIEVAL = "retrieval"
     GENERATION = "generation"
     MODEL_OUTPUT = "model_output"
-    STORE = "store"
 
 
 class StageName(Enum):
@@ -81,7 +80,6 @@ class StageName(Enum):
     RERANK = "rerank"
     GENERATION = "generation"
     VALIDATION = "validation"
-    STORE = "store"
 
 
 _DISPOSITION_REASONS: dict[Disposition, frozenset[ReasonCode]] = {
@@ -274,7 +272,7 @@ class EvalCase(BaseModel):
 
     @model_validator(mode="after")
     def _validate_failure(self) -> EvalCase:
-        if self.failure is None or self.failure is FailureStage.STORE:
+        if self.failure is None:
             return self
         if self.expected_disposition is not Disposition.ABSTAIN:
             raise ValueError(

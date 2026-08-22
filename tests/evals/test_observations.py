@@ -13,17 +13,15 @@ from evals.observations import (
     ObservedGenerator,
     ObservedPolicy,
     ObservedRetriever,
-    ObservedStore,
     PolicyObservation,
     RerankObservation,
     RetrievalObservation,
-    StoreObservation,
 )
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.safety.policy import SafetyPolicy
-from tests.support.fakes import FakeGenerator, FakeRetriever, RecordingHistory
+from tests.support.fakes import FakeGenerator, FakeRetriever
 
 DISTINCTIVE_QUERY = "ZXYQUERYTOKEN123"
 DISTINCTIVE_TEXT = "ZXYEVIDENCETOKEN456"
@@ -102,16 +100,6 @@ async def test_observed_generator_is_behavior_neutral_and_records() -> None:
     assert result == answer
     assert recorded[0].claim_count == 2
     assert set(recorded[0].citation_ids) == {"chunk-aaaa-0001", "chunk-aaaa-0002"}
-
-
-@pytest.mark.asyncio
-async def test_observed_store_is_behavior_neutral_and_records() -> None:
-    inner = RecordingHistory()
-    recorded: list[StoreObservation] = []
-    observed = ObservedStore(inner, recorded.append)
-    await observed.remember(DISTINCTIVE_QUERY, "response")
-    assert inner.call_log == ((DISTINCTIVE_QUERY, "response"),)
-    assert recorded[0].called is True
 
 
 def test_rerank_observation_defaults_to_not_run() -> None:

@@ -292,8 +292,7 @@
       "enum": [
         "retrieval",
         "generation",
-        "model_output",
-        "store"
+        "model_output"
       ],
       "title": "FailureStage",
       "type": "string"
@@ -374,8 +373,7 @@
         "retrieval",
         "rerank",
         "generation",
-        "validation",
-        "store"
+        "validation"
       ],
       "title": "StageName",
       "type": "string"

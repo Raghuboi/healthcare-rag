@@ -31,12 +31,10 @@ from evals.observations import (
     ObservedGenerator,
     ObservedPolicy,
     ObservedRetriever,
-    ObservedStore,
     OutcomeObservation,
     PolicyObservation,
     RerankObservation,
     RetrievalObservation,
-    StoreObservation,
     ValidationObservation,
 )
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
@@ -49,9 +47,8 @@ from healthcare_rag.application.errors import (
     GenerationUnavailable,
     ModelOutputInvalid,
     RetrievalUnavailable,
-    StoreUnavailable,
 )
-from healthcare_rag.application.ports import AnswerGenerator, ConversationStore, Retriever
+from healthcare_rag.application.ports import AnswerGenerator, Retriever
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.outcomes import Answered, AssistantOutcome
@@ -185,15 +182,6 @@ class FailingGenerator:
         raise self._error
 
 
-class FailingStore:
-    def __init__(self, error: StoreUnavailable) -> None:
-        self._error = error
-
-    async def remember(self, query: str, response: str) -> None:
-        del query, response
-        raise self._error
-
-
 # ---------------------------------------------------------------------------
 # Per-case check functions (pure)
 # ---------------------------------------------------------------------------
@@ -248,8 +236,6 @@ def _stage_present(stage: StageName, observation: CaseObservation) -> bool:
         return observation.generation is not None
     if stage is StageName.VALIDATION:
         return observation.validation is not None
-    if stage is StageName.STORE:
-        return observation.store is not None and observation.store.called
     return False
 
 
@@ -567,7 +553,6 @@ async def run_case(
     retriever: Retriever | None = None,
     service_retriever: Retriever | None = None,
     generator: AnswerGenerator | None = None,
-    history: ConversationStore | None = None,
     active_revisions: dict[str, str] | None = None,
 ) -> CaseResult:
     del settings
@@ -579,21 +564,9 @@ async def run_case(
     recorded_policy: list[PolicyObservation] = []
     recorded_retrieval: list[RetrievalObservation] = []
     recorded_generation: list[GenerationObservation] = []
-    recorded_store: list[StoreObservation] = []
     failures: list[FailureObservation] = []
 
     observed_policy = ObservedPolicy(SafetyPolicy(), recorded_policy.append)
-    observed_store = ObservedStore(
-        history if history is not None else _NoOpHistory(),
-        recorded_store.append,
-        failures.append,
-    )
-    if case.failure is FailureStage.STORE:
-        observed_store = ObservedStore(
-            FailingStore(StoreUnavailable("injected store failure")),
-            recorded_store.append,
-            failures.append,
-        )
 
     rerank_observation = RerankObservation()
     if case.suite is Suite.RETRIEVAL:
@@ -652,9 +625,7 @@ async def run_case(
         observed_generator = ObservedGenerator(
             actual_generator, recorded_generation.append, failures.append
         )
-        service = RagApplicationService(
-            observed_policy, observed_retriever, observed_generator, observed_store
-        )
+        service = RagApplicationService(observed_policy, observed_retriever, observed_generator)
         response = await service.answer(
             UserRequest(query=case.query, correlation_id=f"eval-{case.id}")
         )
@@ -667,7 +638,6 @@ async def run_case(
         rerank=rerank_observation,
         generation=recorded_generation[0] if recorded_generation else None,
         validation=validation,
-        store=recorded_store[0] if recorded_store else None,
         failures=tuple(failures),
         outcome=outcome,
     )
@@ -741,7 +711,6 @@ async def run_case(
             "rerank": observation.rerank.applied if observation.rerank is not None else False,
             "generation": observation.generation is not None,
             "validation": observation.validation is not None,
-            "store": observation.store is not None and observation.store.called,
         },
         failures=tuple(failure.failure_class for failure in failures),
         retrieval_metrics=retrieval_metrics,
@@ -753,13 +722,6 @@ async def run_case(
         required_top_k=case.required_top_k,
         failure_stage=case.failure.value if case.failure is not None else None,
     )
-
-
-class _NoOpHistory:
-    """Mirror of the application's retain-nothing store for eval runs."""
-
-    async def remember(self, query: str, response: str) -> None:
-        del query, response
 
 
 # ---------------------------------------------------------------------------

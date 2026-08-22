@@ -25,8 +25,8 @@ under `tests/`. Cohorts:
   or hard gates are never relaxed to make a suite pass.
 - **Support helpers** import from `tests.support.*`; repository-root paths use
   `REPO_ROOT` from `tests/support/paths.py` (never `Path(__file__).parents[1]`).
-- **Typed fakes** for the application ports (`Retriever`, `AnswerGenerator`,
-  `ConversationStore`) live in `tests/support/fakes.py`; they record immutable
+- **Typed fakes** for the application ports (`Retriever`, `AnswerGenerator`)
+  live in `tests/support/fakes.py`; they record immutable
   call tuples and expose configurable typed defects. Reranker and
   dense-retrieval fakes do not exist yet — the `Reranker` port exists in
   `application/ports.py`; add a typed recording fake at the port when a test

@@ -4,7 +4,6 @@ Only ports that exist in the application layer today are faked here:
 
 - ``Retriever`` (``healthcare_rag.application.ports.Retriever``)
 - ``AnswerGenerator`` (``healthcare_rag.application.ports.AnswerGenerator``)
-- ``ConversationStore`` (``healthcare_rag.application.ports.ConversationStore``)
 
 Fakes record every call as an immutable tuple in ``call_log`` and expose the
 legacy ``calls`` counter as a property, so existing service assertions keep
@@ -21,7 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from healthcare_rag.application.errors import GenerationUnavailable, StoreUnavailable
+from healthcare_rag.application.errors import GenerationUnavailable
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.generation.contracts import GeneratedAnswer
@@ -65,41 +64,3 @@ class FakeGenerator:
         if self.answer is None:
             raise GenerationUnavailable("missing fake answer")
         return self.answer
-
-
-@dataclass
-class RecordingHistory:
-    """Call-recording ``ConversationStore`` fake.
-
-    Without an ``error`` the store silently records ``(query, response)``
-    tuples, mirroring ``NoOpConversationStore``'s retain-nothing contract at
-    the assertion level (the service must decide when persistence is allowed).
-    """
-
-    error: BaseException | None = None
-    call_log: tuple[tuple[str, str], ...] = ()
-
-    @property
-    def calls(self) -> int:
-        return len(self.call_log)
-
-    async def remember(self, query: str, response: str) -> None:
-        self.call_log += ((query, response),)
-        if self.error is not None:
-            raise self.error
-
-
-class StoreUnavailableHistory:
-    """ConversationStore fake that fails with the typed operational error."""
-
-    async def remember(self, query: str, response: str) -> None:
-        del query, response
-        raise StoreUnavailable("history store unavailable")
-
-
-class DefectHistory:
-    """ConversationStore fake that fails with an unexpected programming defect."""
-
-    async def remember(self, query: str, response: str) -> None:
-        del query, response
-        raise RuntimeError("history defect")

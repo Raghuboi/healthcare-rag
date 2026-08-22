@@ -33,7 +33,7 @@ evidence invariants below.
 - `answer` requires evidence; non-answer outcomes must not expose evidence.
 - Raw health queries, answers, prompts, evidence text, identifiers, and secrets
   are not logged; logging is sanitized metadata only.
-- Conversation persistence remains disabled by default (`NoOpConversationStore`).
+- The product retains no conversation state; no query or answer is persisted.
 - Preserve the strict Pydantic trust boundaries and the stable
   disposition/reason-code vocabulary.
 - Every safety change requires unit tests plus a reviewed `evals/cases.yaml` case.
