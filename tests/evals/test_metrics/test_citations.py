@@ -47,6 +47,8 @@ def test_page_heading_span_completeness() -> None:
     assert heading_completeness([True]) == pytest.approx(1.0)
     assert span_completeness([False, False]) == pytest.approx(0.0)
     assert page_completeness([]) is None
+    assert heading_completeness([]) is None
+    assert span_completeness([]) is None
 
 
 def test_revision_consistency() -> None:

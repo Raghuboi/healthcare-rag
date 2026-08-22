@@ -160,6 +160,9 @@ def migrate(
     payload = json.loads(input_path.read_text(encoding="utf-8"))
     if not isinstance(payload, list):
         raise ValueError("chunk input must be a JSON array of legacy rows")
+    # json.loads returns Any; the isinstance guard above establishes the list
+    # shape at runtime, and convert_legacy_rows coerces/validates every row's
+    # values (str/int coercion with fallbacks), so the cast is safe here.
     rows = cast(list[dict[str, Any]], payload)
     records, entries = convert_legacy_rows(rows, source_path, product)
     source_hash = source_sha256(source_path)

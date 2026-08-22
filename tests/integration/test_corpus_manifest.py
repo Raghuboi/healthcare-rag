@@ -7,13 +7,18 @@ from pathlib import Path
 
 import pytest
 
+from healthcare_rag.ingestion.identity import make_index_fingerprint
 from healthcare_rag.ingestion.manifest import (
     CorpusValidationError,
     ManifestError,
+    _validate_index_fingerprint,
+    atomic_write_bytes,
     compute_corpus_fingerprint,
     file_digest,
+    json_bytes,
     load_manifest,
     validate_corpus,
+    write_corpus_manifest,
 )
 from tests.support.corpus import build_synthetic_corpus
 
@@ -171,3 +176,167 @@ def test_manifest_error_messages_never_contain_corpus_content(tmp_path: Path) ->
     with pytest.raises(ManifestError) as info:
         load_manifest(manifest_path)
     assert secret not in str(info.value)
+
+
+def test_unexpected_canonical_corpus_file_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    paths.data_dir.joinpath("chunks_extra.json").write_text(
+        paths.data_dir.joinpath("chunks_lipitor.json").read_text()
+    )
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="unexpected canonical corpus file"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+
+
+def test_invalid_canonical_envelope_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload["schema_version"] = "9"
+    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="failed validation"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+
+
+def test_canonical_product_mismatch_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload["product"] = "metformin"
+    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="product does not match manifest"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+
+
+def test_canonical_source_revision_mismatch_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload["source"]["revision"] = "f" * 16
+    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="source revision does not match"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+
+
+def test_canonical_parser_chunker_fingerprint_mismatch_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload["parser_fingerprint"] = "docling-9"
+    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="fingerprints do not match manifest"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+
+
+def test_chunk_count_mismatch_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    payload = json.loads(paths.manifest_path.read_text())
+    payload["products"]["lipitor"]["chunk_count"] = 3
+    paths.manifest_path.write_text(json.dumps(payload))
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="chunk count mismatch"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+
+
+def test_chunk_token_count_mismatch_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload["chunks"][0]["token_count"] = 999
+    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="token count does not match"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+
+
+def test_chunk_source_hash_mismatch_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload["chunks"][0]["source_sha256"] = "0" * 64
+    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="chunk source hash does not match"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+
+
+def test_missing_source_document_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    paths.docs_dir.joinpath("lipitor.pdf").unlink()
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="source document is missing"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+
+
+def test_expected_experiment_index_fingerprint_mismatch_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    manifest = load_manifest(paths.manifest_path)
+    different = make_index_fingerprint(chunk_target=511, chunk_overlap=64)
+    with pytest.raises(CorpusValidationError, match="experiment config"):
+        validate_corpus(
+            manifest,
+            paths.data_dir,
+            paths.docs_dir,
+            expected_index_fingerprint=different,
+        )
+    # A matching explicit fingerprint takes the fast path without raising.
+    records = validate_corpus(
+        manifest,
+        paths.data_dir,
+        paths.docs_dir,
+        expected_index_fingerprint=manifest.index_fingerprint,
+    )
+    assert len(records) == 4
+
+
+def test_index_fingerprint_configuration_mismatch_rejected(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    manifest = load_manifest(paths.manifest_path)
+    tampered = manifest.model_copy(
+        update={
+            "index_fingerprint": manifest.index_fingerprint.model_copy(update={"digest": "0" * 64})
+        }
+    )
+    with pytest.raises(CorpusValidationError, match="does not match configuration"):
+        _validate_index_fingerprint(tampered)
+
+
+def test_write_manifest_skips_legacy_arrays(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    paths.data_dir.joinpath("chunks_legacy.json").write_text(
+        json.dumps([{"id": 0, "text": "legacy row"}])
+    )
+    manifest = load_manifest(paths.manifest_path)
+    output = tmp_path / "manifest-new.json"
+    written = write_corpus_manifest(paths.data_dir, output, manifest.index_fingerprint)
+    assert set(written.products) == {"lipitor", "metformin"}
+    assert all(entry.file != "chunks_legacy.json" for entry in written.products.values())
+
+
+def test_write_manifest_rejects_disagreeing_fingerprint(tmp_path: Path) -> None:
+    paths = _corpus(tmp_path)
+    different = make_index_fingerprint(chunk_target=511, chunk_overlap=64)
+    with pytest.raises(CorpusValidationError, match="disagrees with migration"):
+        write_corpus_manifest(paths.data_dir, tmp_path / "manifest-new.json", different)
+
+
+def test_write_manifest_requires_canonical_files(tmp_path: Path) -> None:
+    empty = tmp_path / "empty-data"
+    empty.mkdir()
+    with pytest.raises(CorpusValidationError, match="no canonical corpus files"):
+        write_corpus_manifest(
+            empty,
+            tmp_path / "manifest-new.json",
+            make_index_fingerprint(chunk_target=512, chunk_overlap=64),
+        )
+
+
+def test_json_bytes_rejects_non_pydantic() -> None:
+    with pytest.raises(TypeError, match="pydantic model"):
+        json_bytes({"not": "a model"})
+
+
+def test_atomic_write_cleans_temp_file_on_failure(tmp_path: Path) -> None:
+    target = tmp_path / "output.json"
+    target.mkdir()
+    with pytest.raises(IsADirectoryError):
+        atomic_write_bytes(target, b"content")
+    assert [path.name for path in tmp_path.iterdir()] == ["output.json"]

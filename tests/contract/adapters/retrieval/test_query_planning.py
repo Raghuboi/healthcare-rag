@@ -10,7 +10,9 @@ from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenera
 from healthcare_rag.adapters.retrieval.local_bm25 import (
     DeterministicQueryPlanner,
     LocalBM25Retriever,
+    LocalCorpusIndex,
     PlannedBM25Retriever,
+    QueryPlanningMode,
     load_local_corpus,
 )
 from healthcare_rag.application.ports import QueryPlanner
@@ -56,8 +58,10 @@ class _CountingRetriever:
         return await self._inner.retrieve(query, products)
 
 
-def _planned(index: object, *, mode: str = "full", limit: int = 4) -> PlannedBM25Retriever:
-    return PlannedBM25Retriever(index, limit=limit, mode=mode)  # type: ignore[arg-type]
+def _planned(
+    index: LocalCorpusIndex, *, mode: QueryPlanningMode = "full", limit: int = 4
+) -> PlannedBM25Retriever:
+    return PlannedBM25Retriever(index, limit=limit, mode=mode)
 
 
 def test_deterministic_planner_satisfies_application_protocol() -> None:

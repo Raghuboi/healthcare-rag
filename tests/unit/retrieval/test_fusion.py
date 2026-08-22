@@ -75,3 +75,50 @@ def test_rrf_rejects_duplicate_or_incorrect_source_ranks() -> None:
             weights={"bm25": 1.0, "dense": 1.0},
             candidate_depth=20,
         )
+
+
+def test_rrf_rejects_non_positive_rank_constant_or_depth() -> None:
+    with pytest.raises(ValueError, match="positive"):
+        reciprocal_rank_fusion(
+            {"bm25": (_candidate("a", 1, "bm25"),)},
+            rrf_k=0,
+            weights={"bm25": 1.0},
+            candidate_depth=20,
+        )
+    with pytest.raises(ValueError, match="positive"):
+        reciprocal_rank_fusion(
+            {"bm25": (_candidate("a", 1, "bm25"),)},
+            rrf_k=60,
+            weights={"bm25": 1.0},
+            candidate_depth=0,
+        )
+
+
+def test_rrf_rejects_empty_ranking() -> None:
+    with pytest.raises(ValueError, match="non-empty"):
+        reciprocal_rank_fusion(
+            {"bm25": (), "dense": (_candidate("b", 1, "dense"),)},
+            rrf_k=60,
+            weights={"bm25": 1.0, "dense": 1.0},
+            candidate_depth=20,
+        )
+
+
+def test_rrf_rejects_non_positive_weight() -> None:
+    with pytest.raises(ValueError, match="positive"):
+        reciprocal_rank_fusion(
+            {"bm25": (_candidate("a", 1, "bm25"),)},
+            rrf_k=60,
+            weights={"bm25": 0.0},
+            candidate_depth=20,
+        )
+
+
+def test_rrf_rejects_backend_label_mismatch() -> None:
+    with pytest.raises(ValueError, match="label mismatch"):
+        reciprocal_rank_fusion(
+            {"bm25": (_candidate("a", 1, "dense"),)},
+            rrf_k=60,
+            weights={"bm25": 1.0},
+            candidate_depth=20,
+        )

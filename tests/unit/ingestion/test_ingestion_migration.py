@@ -255,3 +255,38 @@ def test_convert_legacy_rows_returns_records_and_map(tmp_path: Path) -> None:
     assert records[0].product is Product.METFORMIN
     assert records[0].token_count > 0
     assert len(records[0].content_sha256) == 64
+
+
+def test_migration_accepts_metadata_headings(tmp_path: Path) -> None:
+    rows = [
+        {
+            "id": 0,
+            "text": "Storage information for the synthetic monograph.",
+            "contextualized": "Storage information for the synthetic monograph.",
+            "page_numbers": [3],
+            "metadata": {"headings": ["Storage", "Conditions"]},
+        }
+    ]
+    paths = _run_migration(tmp_path, rows=rows)
+    payload = json.loads(paths["output"].read_text())
+    assert payload["chunks"][0]["heading_path"] == ["Storage", "Conditions"]
+
+
+def test_migration_rejects_non_array_input(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    docs_dir = tmp_path / "docs"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    docs_dir.mkdir(parents=True, exist_ok=True)
+    source = docs_dir / "lipitor.pdf"
+    source.write_bytes(b"source-pdf-bytes")
+    legacy = tmp_path / "legacy.json"
+    legacy.write_text(json.dumps({"not": "an array"}))
+    with pytest.raises(ValueError, match="JSON array"):
+        migrate(
+            legacy,
+            source,
+            data_dir / "chunks_lipitor.json",
+            Product.LIPITOR,
+            map_path=data_dir / "migration-map.json",
+            manifest_path=data_dir / "manifest.json",
+        )

@@ -16,6 +16,7 @@ from healthcare_rag.retrieval.query_planning import (
     MORPH_FAMILIES,
     SECTION_INTENTS,
     PlannedVariant,
+    _rejection_reason,
     build_query_plan,
     is_instruction_like,
     rrf_fuse,
@@ -135,6 +136,27 @@ def test_instruction_like_variants_are_rejected() -> None:
     assert is_instruction_like(("store", "ignore"), ("store",)) is True
     assert is_instruction_like(("store", "ignore"), ("store", "ignore")) is False
     assert is_instruction_like(("store",), ("store",)) is False
+
+
+def test_empty_candidate_rejection_reason() -> None:
+    assert _rejection_reason((), ("store",), ()) == "empty"
+
+
+def test_instruction_like_rejection_reason() -> None:
+    assert _rejection_reason(("store", "ignore"), ("store",), ()) == "instruction-like"
+
+
+def test_query_count_includes_original_plus_variants() -> None:
+    plan = build_query_plan("how should I store my Lipitor doses")
+    assert plan.query_count == 1 + len(plan.variants)
+
+
+def test_empty_query_yields_empty_plan() -> None:
+    for query in ("", "   "):
+        plan = build_query_plan(query)
+        assert plan.original == ()
+        assert plan.variants == ()
+        assert plan.query_count == 1
 
 
 def test_product_changing_variant_rejected_via_route_guard() -> None:
