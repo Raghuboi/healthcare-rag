@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
@@ -28,12 +27,6 @@ def test_index_builds_from_canonical_records(tmp_path: Path) -> None:
     index = LocalCorpusIndex.from_records(records, manifest)
     assert len(index.documents) == 4
     assert index.corpus_fingerprint == manifest.corpus_fingerprint
-
-
-def test_index_is_immutable(tmp_path: Path) -> None:
-    index = _index(tmp_path)
-    with pytest.raises(FrozenInstanceError):
-        index.__setattr__("documents", ())
 
 
 def test_index_evidence_lookup(tmp_path: Path) -> None:

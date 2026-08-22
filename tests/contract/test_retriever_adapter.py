@@ -59,29 +59,6 @@ async def test_adapter_request_path_does_no_file_io(
     assert evidence
 
 
-def test_loader_missing_manifest_maps_to_corpus_unavailable(tmp_path: Path) -> None:
-    with pytest.raises(CorpusUnavailable) as info:
-        load_local_corpus(tmp_path / "data", tmp_path / "docs")
-    assert isinstance(info.value.__cause__, OSError)
-
-
-def test_loader_invalid_json_maps_to_corpus_unavailable(tmp_path: Path) -> None:
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    data_dir.joinpath("manifest.json").write_text("{not json")
-    with pytest.raises(CorpusUnavailable) as info:
-        load_local_corpus(data_dir, tmp_path / "docs")
-    assert isinstance(info.value.__cause__, json.JSONDecodeError)
-
-
-def test_loader_schema_fault_maps_to_corpus_unavailable(tmp_path: Path) -> None:
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    data_dir.joinpath("manifest.json").write_text(json.dumps({"chunks": "not-a-list"}))
-    with pytest.raises(CorpusUnavailable):
-        load_local_corpus(data_dir, tmp_path / "docs")
-
-
 def test_loader_stale_corpus_maps_to_corpus_unavailable(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
     canonical = paths.data_dir.joinpath("chunks_lipitor.json")

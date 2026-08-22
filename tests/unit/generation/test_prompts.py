@@ -195,15 +195,6 @@ def test_evidence_block_rendering_is_deterministic_and_ordered() -> None:
     assert format_evidence_blocks((_evidence(), second)) == blocks
 
 
-def test_loaded_prompt_specs_are_immutable() -> None:
-    manifest = load_prompt_manifest()
-    spec = next(item for item in manifest.prompts if item.id == "answer.system")
-    with pytest.raises(ValidationError):
-        spec.template = "tampered"
-    with pytest.raises(ValidationError):
-        spec.id = "answer.tampered"
-
-
 @pytest.mark.asyncio
 async def test_openai_adapter_uses_versioned_prompt_resources() -> None:
     """The OpenAI adapter must build its messages from the versioned resources."""

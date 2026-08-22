@@ -68,14 +68,17 @@ def make_manifest_payload() -> dict[str, object]:
     }
 
 
-def test_valid_chunk_record_accepts_canonical_fields() -> None:
+def test_unavailable_fields_serialize_explicitly_as_null() -> None:
     chunk = make_chunk()
+    # Canonical-field acceptance (merged from the former acceptance test):
+    # the canonical record parses and the null-default fields stay null.
     assert chunk.chunk_id == "a" * 24
     assert chunk.product is Product.LIPITOR
-    assert chunk.embedding_model is None
-    assert chunk.embedding_fingerprint is None
-    assert chunk.source_span is None
     assert chunk.token_count == 2
+    payload = json.loads(chunk.model_dump_json())
+    assert payload["embedding_model"] is None
+    assert payload["embedding_fingerprint"] is None
+    assert payload["source_span"] is None
 
 
 @pytest.mark.parametrize(
@@ -105,15 +108,14 @@ def test_negative_token_count_rejected() -> None:
 
 
 def test_source_span_range_validated() -> None:
+    # A valid span round-trips through the wire shape (merged from the former
+    # round-trip test); an inverted range is rejected.
+    span = SourceSpan(page=2, start=4, end=10)
+    chunk = make_chunk(source_span=span)
+    assert chunk.source_span == span
+    assert chunk.model_dump(mode="json")["source_span"] == {"page": 2, "start": 4, "end": 10}
     with pytest.raises(ValidationError):
         make_chunk(source_span={"page": 1, "start": 9, "end": 2})
-
-
-def test_unavailable_fields_serialize_explicitly_as_null() -> None:
-    payload = json.loads(make_chunk().model_dump_json())
-    assert payload["embedding_model"] is None
-    assert payload["embedding_fingerprint"] is None
-    assert payload["source_span"] is None
 
 
 def test_chunk_serialization_is_deterministic() -> None:
@@ -122,13 +124,6 @@ def test_chunk_serialization_is_deterministic() -> None:
     second = json.dumps(chunk.model_dump(mode="json"), indent=2, sort_keys=True)
     assert first == second
     assert make_chunk().model_dump(mode="json") == chunk.model_dump(mode="json")
-
-
-def test_source_span_round_trips() -> None:
-    span = SourceSpan(page=2, start=4, end=10)
-    chunk = make_chunk(source_span=span)
-    assert chunk.source_span == span
-    assert chunk.model_dump(mode="json")["source_span"] == {"page": 2, "start": 4, "end": 10}
 
 
 def test_canonical_corpus_file_envelope_validates() -> None:

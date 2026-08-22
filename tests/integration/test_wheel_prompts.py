@@ -1,8 +1,9 @@
-"""Wheel inclusion contract for versioned prompt resources (Plan 007).
+"""Wheel inclusion contract for packaged runtime resources (Plans 007, 011).
 
 The built wheel must ship ``healthcare_rag/resources/prompts`` (manifest plus
-templates) so ``importlib.resources`` resolution works from a non-editable
-install, and the recorded manifest SHA-256 must match the packaged bytes.
+templates), the canonical corpus (data + docs), and the reviewed eval dataset
+so ``importlib.resources`` resolution works from a non-editable install, and
+the recorded manifest SHA-256 must match the packaged bytes.
 """
 
 from __future__ import annotations
@@ -17,9 +18,22 @@ import pytest
 from tests.support.paths import REPO_ROOT
 
 _REQUIRED_RESOURCE_PATHS = {
+    "healthcare_rag/py.typed",
+    "healthcare_rag/corpus/configs/retrieval/minilm-l6-v2-rrf.yaml",
+    "healthcare_rag/corpus/configs/reranking/cross-encoder-minilm-l6.yaml",
+    # Prompt resources (healthcare_rag/resources/prompts).
     "healthcare_rag/resources/prompts/manifest.json",
     "healthcare_rag/resources/prompts/answer/system.txt",
     "healthcare_rag/resources/prompts/answer/user.txt",
+    # Corpus resources (healthcare_rag/corpus/data + corpus/docs).
+    "healthcare_rag/corpus/data/manifest.json",
+    "healthcare_rag/corpus/data/chunks_lipitor.json",
+    "healthcare_rag/corpus/data/chunks_metformin.json",
+    "healthcare_rag/corpus/docs/lipitor.pdf",
+    "healthcare_rag/corpus/docs/metformin.pdf",
+    # Eval dataset (healthcare_rag/corpus/evals): strict YAML cases + schema.
+    "healthcare_rag/corpus/evals/cases.yaml",
+    "healthcare_rag/corpus/evals/schema.json",
 }
 
 
@@ -40,7 +54,7 @@ def wheel_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return wheels[0]
 
 
-def test_wheel_contains_prompt_resources(wheel_path: Path) -> None:
+def test_wheel_packages_prompt_corpus_and_eval_resources(wheel_path: Path) -> None:
     with zipfile.ZipFile(wheel_path) as wheel:
         names = set(wheel.namelist())
     missing = _REQUIRED_RESOURCE_PATHS - names
