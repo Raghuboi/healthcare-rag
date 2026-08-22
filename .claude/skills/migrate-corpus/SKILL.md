@@ -12,7 +12,7 @@ no destructive changes.
 
 ## Prerequisites
 
-- Read `healthcare_rag/ingestion/AGENTS.md`; confirm the source file is a
+- Read `src/healthcare_rag/ingestion/AGENTS.md`; confirm the source file is a
   reviewed legacy chunk file and the target product is supported
   (`lipitor` or `metformin`).
 
@@ -29,8 +29,8 @@ no destructive changes.
 
 ## Output
 
-`artifacts/migrate-corpus/report.json` or a plan entry: input hash, command,
-output hash, eval diff summary.
+`artifacts/migrate-corpus/report.json` with input hash, command, output hash,
+and eval diff summary.
 
 ## STOP conditions
 
@@ -39,5 +39,5 @@ output hash, eval diff summary.
 
 ## Never automatically
 
-- Never run a destructive migration or rewrite bundled corpus files without a
-  reviewed plan and explicit approval.
+- Never run a destructive migration or rewrite bundled corpus files without
+  explicit review and approval.

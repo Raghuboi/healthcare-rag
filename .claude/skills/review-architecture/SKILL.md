@@ -13,14 +13,14 @@ composition rules.
 
 ## Prerequisites
 
-- Read `AGENTS.md`, the package guide `healthcare_rag/AGENTS.md`, relevant
+- Read `AGENTS.md`, the package guide `src/healthcare_rag/AGENTS.md`, relevant
   ADRs, and the diff under review.
 
 ## Review checklist
 
 1. **Import direction:** `domain` imports nothing internal; `application`
    imports ports, not adapters; `adapters` implements ports; only
-   `composition.py` wires concrete adapters; runtime never imports
+   `bootstrap.py` wires concrete adapters; runtime never imports
    `tests`/`evals`.
 2. **Resource ownership:** provider clients/files opened once at composition
    and closed by the owner; no global SDK clients; no import-time
@@ -31,15 +31,15 @@ composition rules.
 4. **Trust boundaries:** strict Pydantic models unchanged; generated vs
    supported content remain separate types.
 5. **Proof:** mypy strict passes for touched modules; branch coverage holds;
-   eval unchanged or regenerated with the dataset.
+   eval unchanged or verified against the accepted baseline.
 
 ## Output
 
 Verdict (approve / request changes) with file:line references and follow-ups.
-Record in plan/PR evidence.
+Record in the PR evidence block.
 
 ## Never automatically
 
-- Never approve a change that reintroduces the speculative orchestrator,
+- Never approve a change that reintroduces the removed orchestrator path,
   default disk history, fuzzy citation validation, or a Docker/Weaviate
   runtime requirement without a measured ADR-backed decision.

@@ -19,16 +19,16 @@ Verify the repository from a cold clone and installed wheel without secrets.
 
 1. Record source SHA and clean status:
    `git rev-parse HEAD && git status --short --branch`.
-2. Clone into a new temp directory; never reuse the operator checkout.
-3. `uv python install 3.12 && uv sync --locked --all-groups && make check`.
+2. Clone into a new temp directory; never reuse the active checkout.
+3. `uv python install 3.12 && uv sync --locked && make check`.
 4. `make audit` (network dependency scan).
 5. `uv build`; install the wheel into a separate venv outside the clone
    (`uv venv /tmp/... && uv pip install --python /tmp/.../bin/python dist/*.whl`).
 6. From the wheel venv run: `healthcare-rag --help`,
    `healthcare-rag "What adverse reactions are listed for Lipitor?"`,
    `healthcare-rag-eval --help`, and the offline eval
-   (`healthcare-rag-eval --dataset evals/cases.json` if supported by the packaged CLI,
-   else `uv run python -m evals.runner --dataset evals/cases.json` inside the clone).
+   (`healthcare-rag-eval run --output /tmp/fresh-clone-eval` — the dataset is
+   packaged into the wheel).
 7. Write `artifacts/fresh-clone/report.json`: commands, exit codes, durations,
    source SHA, wheel hash, report hashes.
 
@@ -45,5 +45,5 @@ Verify the repository from a cold clone and installed wheel without secrets.
 
 ## Never automatically
 
-- Never install into the operator's active environment; never run OpenAI
-  generation; never modify the clone's `evals/cases.json` or reports.
+- Never install into the active environment; never run OpenAI generation;
+  never modify the clone's `evals/cases.yaml` or the tracked baseline.

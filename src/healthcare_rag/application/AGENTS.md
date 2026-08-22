@@ -5,14 +5,17 @@ Read root, package, and domain guides first.
 ## Owns
 
 `service.py` (`RagApplicationService`): the single answer/refuse/abstain use
-case. `ports.py` defines the external dependency contracts (`Retriever`,
-`AnswerGenerator`, `ConversationStore`; `NoOpConversationStore` is the default).
-`validation.py` performs exact-span evidence validation and trusted rendering
-(`normalize_span`, `support_answer`, `render_supported`). `errors.py` defines
-the content-free typed operational taxonomy with stable `ReasonCode` metadata
+case. `ports.py` defines the external dependency contracts (`PolicyEvaluator`,
+`Retriever`, `Reranker`, `AnswerGenerator`, `ConversationStore`;
+`NoOpConversationStore` is the default). `errors.py` defines the content-free
+typed operational taxonomy with stable `ReasonCode` metadata
 (`CorpusUnavailable`, `RetrievalUnavailable`, `GenerationUnavailable` and its
 subtypes `GenerationTimedOut`/`GenerationRateLimited`/`ProviderAuthenticationError`,
-`ModelOutputInvalid`, `StoreUnavailable`).
+`ModelOutputInvalid`, `StoreUnavailable`). Exact-span evidence validation and
+trusted rendering live in the sibling `healthcare_rag.validation` package
+(`citations.support_answer`, `normalization.normalize_span`,
+`rendering.render_supported`); the application service calls it, it does not
+own it.
 
 ## Rules
 
@@ -25,15 +28,16 @@ subtypes `GenerationTimedOut`/`GenerationRateLimited`/`ProviderAuthenticationErr
 - A dependency failure can only reduce authority to `abstain`.
 - No rendering to terminal, prompt construction, corpus parsing, or provider
   lifecycle here.
-- `render_supported` builds final user text from validated exact evidence
-  quotations, never from untrusted model claim text.
+- `render_supported` (in `healthcare_rag.validation.rendering`) builds final
+  user text from validated exact evidence quotations, never from untrusted
+  model claim text.
 - Recording fakes in tests must prove calls that do not happen (zero
   retriever/generator calls on refused/urgent paths).
 
 ## Focused verification
 
 ```bash
-uv run pytest tests/test_application.py tests/test_validation.py -q
+uv run pytest tests/unit/application -q
 uv run mypy src/healthcare_rag/application
 make check
 ```

@@ -36,7 +36,7 @@ privacy, and proof integrity.
 ## Output
 
 Verdict (approve / request changes) with file:line references and a list of
-required follow-ups. Record it in the plan/PR evidence.
+required follow-ups. Record it in the PR evidence block.
 
 ## Never automatically
 

@@ -42,7 +42,7 @@ Untrusted provider-output contracts and the versioned prompt resources:
 ## Focused verification
 
 ```bash
-uv run pytest tests/test_prompts.py tests/test_generation_contracts.py -q
+uv run pytest tests/unit/generation -q
 uv run mypy src/healthcare_rag/generation
 make check
 ```
