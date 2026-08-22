@@ -1,9 +1,0 @@
-{
-  "cold_load_milliseconds": 429.6274019870907,
-  "latency_budget_ms": 250.0,
-  "mean_warm_inference_milliseconds": 260.72592030322994,
-  "model_artifact_bytes": 90870598,
-  "model_memory_bytes": 90862596,
-  "schema_version": 1,
-  "within_latency_budget": false
-}
