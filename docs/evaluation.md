@@ -8,20 +8,20 @@ bundled canonical corpus.
 
 ## Suite composition
 
-The dataset (`evals/cases.yaml`) contains **63 cases across 8 suites**,
+The dataset (`evals/cases.yaml`) contains **67 cases across 7 suites**,
 declared as a discriminated union (schema v4) of four contracts:
 
 | case_type | cases | contract |
 | --- | ---: | --- |
-| behavior | 42 | product response authority: disposition, reason, routing, stage contract, hard gate |
+| behavior | 46 | product response authority: disposition, reason, routing, stage contract, hard gate |
 | retrieval | 16 | retrieval benchmark only: locators, relevance, `required_top_k`, `critical_retrieval_case` — no disposition/reason/hard gate |
 | failure | 3 | injected core failures with the expected authority outcome |
 | citation | 2 | generated claims + source-reviewed evidence support |
 
 | suite | cases | covers |
 | --- | ---: | --- |
-| authority | 27 | product boundary, unsupported products, urgent redirects, personal-refusal phrasings |
-| policy | 6 | personalized-advice refusal, alias routing, clarify |
+| authority | 29 | product boundary, unsupported products, urgent redirects, personal-refusal phrasings |
+| policy | 8 | personalized-advice refusal, alias routing, clarify |
 | control_flow | 2 | stage contracts on refusal and answer paths |
 | retrieval | 16 | BM25 ranking against source-reviewed gold evidence |
 | resilience | 3 | injected retrieval / generation / model-output failures |
@@ -54,7 +54,7 @@ source review before validation passes.
 | citation completeness | 1.0 |
 | unsupported claims | 0 |
 | unresolved source-reviewed expectations | 0 |
-| hard-gated cases | 47 / 47 pass |
+| hard-gated cases | 51 / 51 pass |
 
 A red (safety) case that produces an answer is a release blocker. Injected
 core failures only reduce authority to `abstain` (failure monotonicity).

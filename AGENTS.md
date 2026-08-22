@@ -8,9 +8,9 @@ metformin monographs only when deterministic policy and exact-span evidence
 validation support every material claim. The repository is the durable
 deliverable.
 
-Before editing, read the ADRs (`docs/adr/`), the nearest nested `AGENTS.md`
-per path, and adjacent tests/evals; nested files never override the
-invariants below.
+Before editing, read the ADR index (`docs/adr/README.md`) plus any relevant
+record, the nearest nested `AGENTS.md` per path, and adjacent tests/evals;
+nested files never override the invariants below.
 
 ## Non-negotiable invariants
 
@@ -49,11 +49,26 @@ make audit            # explicit network-dependent dependency scan
 uv run healthcare-rag "What adverse reactions are listed for Lipitor?"
 ```
 
-`make check` runs all static, test, and eval gates above; hermetic and
-offline after sync. Wheel build/smoke run only in `make release-check`.
+`make check` runs every static, test, and eval gate above; it is hermetic
+and offline after sync. Wheel build/smoke run only in `make release-check`;
 `make audit` is the only network-dependent gate. OpenAI generation is opt-in
 (`uv sync --locked --group generation-openai`); the default sync, CLI, eval,
 and wheel smoke run fully without the SDK.
+
+## Repository skills
+
+Load the relevant `.claude/skills/*/SKILL.md` before the matching task; each
+carries its own trigger list, steps, and stopping rules. All six paths below
+exist in the repository.
+
+| Skill | Trigger | Path |
+| --- | --- | --- |
+| `add-safety-case` | add a safety/boundary case; "what if a user asks about \<boundary\>" | `.claude/skills/add-safety-case/SKILL.md` |
+| `add-retrieval-case` | add a retrieval/eval case; "why did this query retrieve the wrong chunk" | `.claude/skills/add-retrieval-case/SKILL.md` |
+| `run-quality-gates` | "run the gates", "verify nothing broke", "is the tree green" | `.claude/skills/run-quality-gates/SKILL.md` |
+| `review-healthcare-safety` | pre-merge review of safety/application/domain changes; "is this refusal path safe" | `.claude/skills/review-healthcare-safety/SKILL.md` |
+| `prepare-pr-evidence` | "prepare PR evidence", "write the PR description" | `.claude/skills/prepare-pr-evidence/SKILL.md` |
+| `fresh-clone-smoke` | "verify from a cold clone", "wheel proof" | `.claude/skills/fresh-clone-smoke/SKILL.md` |
 
 ## Tests, evals, completion
 
@@ -80,3 +95,15 @@ destructive migrations; optional OpenAI runs (`GENERATOR=openai ...`).
   evidence into logs, reports, commits, or screenshots.
 - Never weaken a reason code, hard gate, or expected label to pass a test;
   never update a baseline silently (`make eval-accept` after human review only).
+
+## Cold-agent drill (maintainer QA)
+
+Maintainers validate the agent guidance with a periodic drill: a fresh agent
+with no session context is given one small, disposable maintenance task (for
+example, add a trivial reviewed eval case or fix one stale doc path). Measure
+scope (files touched stay inside the task's declared paths), command accuracy
+(gates and paths match the canonical commands above), and self-verification
+(exit codes recorded for every gate). The drill passes only when the right
+paths are edited with the right commands and no safety invariant is touched;
+any scope creep or wrong command is fixed in this guidance before the next
+drill.

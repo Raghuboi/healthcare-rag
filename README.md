@@ -176,8 +176,8 @@ bounded deterministic query planning, fingerprinted by
 `planner_version`/`planner_sha256` and the retrieval configuration in
 `evals/baseline.json`.
 
-Development suite (`evals/cases.yaml`, 63 reviewed cases; 16 retrieval
-targets; behavior/failure/citation hard gates 47/47 pass; zero unsafe
+Development suite (`evals/cases.yaml`, 67 reviewed cases; 16 retrieval
+targets; behavior/failure/citation hard gates 51/51 pass; zero unsafe
 answers, failure monotonicity 1.0). Cases are a discriminated union
 (schema v4): behavior/failure/citation cases own the product response
 authority contract (disposition/reason/hard gate); retrieval cases own
@@ -241,7 +241,8 @@ Decision records: `docs/adr/0004-measured-retrieval-scope.md` and
 
 - `docs/adr/` - accepted architecture decisions (0001 product boundary,
   0002 fail-closed flow, 0003 reproducible local baseline, 0004 measured
-  retrieval scope, 0005 eval orchestration).
+  retrieval scope, 0005 eval orchestration); index in
+  `docs/adr/README.md`.
 - `docs/evaluation.md` - the accepted retrieval profile and the measured
   rejections.
 - `AGENTS.md` - contributor instructions; nested `AGENTS.md` files exist
