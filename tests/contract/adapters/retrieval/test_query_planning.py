@@ -15,13 +15,16 @@ from healthcare_rag.adapters.retrieval.local_bm25 import (
     QueryPlanningMode,
     load_local_corpus,
 )
-from healthcare_rag.application.ports import QueryPlanner
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.bootstrap import ApplicationRuntime
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.requests import UserRequest
-from healthcare_rag.retrieval.query_planning import QueryPlan, build_query_plan
+from healthcare_rag.retrieval.query_planning import (
+    QueryPlan,
+    QueryPlanner,
+    build_query_plan,
+)
 from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.safety.routing import route_products
 from healthcare_rag.settings import Settings
@@ -64,7 +67,7 @@ def _planned(
     return PlannedBM25Retriever(index, limit=limit, mode=mode)
 
 
-def test_deterministic_planner_satisfies_application_protocol() -> None:
+def test_deterministic_planner_satisfies_retrieval_boundary_protocol() -> None:
     planner = DeterministicQueryPlanner()
     assert isinstance(planner, QueryPlanner)
 

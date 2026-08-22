@@ -25,14 +25,15 @@ Read root `AGENTS.md` and `CONTEXT.md` first.
 | `validation/normalization.py` | Span normalization | `normalize_span` |
 | `validation/rendering.py` | Trusted rendering | `render_supported` |
 | `application/service.py` | One use case | `RagApplicationService` |
-| `application/ports.py` | External ports | `PolicyEvaluator`, `Retriever`, `Reranker`, `AnswerGenerator`, `ConversationStore`, `NoOpConversationStore` |
+| `application/ports.py` | External ports | `PolicyEvaluator`, `Retriever`, `AnswerGenerator`, `ConversationStore`, `NoOpConversationStore` |
 | `application/errors.py` | Typed failures | `HealthcareRagError`, `CorpusUnavailable`, `RetrievalUnavailable`, `GenerationUnavailable` (+ `GenerationTimedOut`, `GenerationRateLimited`, `ProviderAuthenticationError`), `ModelOutputInvalid`, `StoreUnavailable` |
 | `adapters/retrieval/local_bm25.py` | Default retriever | `LocalBM25Retriever`, `load_local_corpus` |
 | `adapters/generation/extractive.py` | Default generator | `ExtractiveAnswerGenerator` |
 | `adapters/generation/openai.py` | Optional generator | `OpenAIAnswerGenerator`, `OwnedOpenAIGenerator`, `create_owned_generator` |
 | `retrieval/index.py` | Immutable lexical index | `LocalCorpusIndex` |
 | `retrieval/lexical.py` | BM25 scoring | `bm25_score`, `rank` |
-| `retrieval/fusion.py` | RRF candidate | `reciprocal_rank_fusion` |
+| `retrieval/fusion.py` | Single RRF primitive | `reciprocal_rank_fusion` |
+| `retrieval/query_planning.py` | Bounded query planning | `build_query_plan`, `QueryPlan`, `QueryPlanner` (protocol), `MORPH_FAMILIES`, `SECTION_INTENTS`, `PLANNER_VERSION`, `planner_sha256` |
 | `retrieval/models.py` | Tokenized docs | `TokenizedDocument`, `ProductStats` |
 | `ingestion/models.py` | Corpus contracts | `ChunkRecord`, `IndexFingerprint`, `CorpusSource`, `CorpusManifest`, `MigrationMap` |
 | `ingestion/identity.py` | Stable algorithms | `make_chunk_id`, `content_sha256`, `source_sha256`, `make_index_fingerprint`, `tokenize`, `count_tokens` |

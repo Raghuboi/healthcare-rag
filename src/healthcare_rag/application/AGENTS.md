@@ -6,8 +6,11 @@ Read root, package, and domain guides first.
 
 `service.py` (`RagApplicationService`): the single answer/refuse/abstain use
 case. `ports.py` defines the external dependency contracts (`PolicyEvaluator`,
-`Retriever`, `Reranker`, `AnswerGenerator`, `ConversationStore`;
-`NoOpConversationStore` is the default). `errors.py` defines the content-free
+`Retriever`, `AnswerGenerator`, `ConversationStore`;
+`NoOpConversationStore` is the default). The bounded query-planning protocol
+is not an application port: it lives at the retrieval boundary in
+`retrieval/query_planning.py` and is injected into the planned retriever.
+`errors.py` defines the content-free
 typed operational taxonomy with stable `ReasonCode` metadata
 (`CorpusUnavailable`, `RetrievalUnavailable`, `GenerationUnavailable` and its
 subtypes `GenerationTimedOut`/`GenerationRateLimited`/`ProviderAuthenticationError`,

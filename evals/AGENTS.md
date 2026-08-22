@@ -12,8 +12,10 @@ Read root `AGENTS.md` first.
 `execution.py` — stage-aware execution, typed failure injection, gold resolver,
 `reports.py` — deterministic canonical JSON/Markdown reports, fingerprints, and
 the compact accepted-baseline projection, `gates.py` — hard gates,
-`baseline.json` — the compact accepted retrieval baseline (fingerprints, hard gates,
-accepted retrieval metrics, known non-blocking misses), and `cli.py` — the
+`baseline.json` — the compact accepted retrieval baseline (profile identity
+`bm25-planned-v1`, retrieval configuration with `planner_version` /
+`planner_sha256`, fingerprints, hard gates, accepted retrieval metrics,
+known non-blocking misses), and `cli.py` — the
 `healthcare-rag-eval` CLI.
 
 ## Rules
@@ -51,10 +53,15 @@ accepted retrieval metrics, known non-blocking misses), and `cli.py` — the
   `artifacts/evals/query-planning/`.
 - The tracked `evals/baseline.json` is the compact accepted retrieval baseline,
   projected from a detailed report without the circular `source_tree`
-  fingerprint. `make verify-baseline` fails on any fingerprint, hard-gate,
-  accepted-metric, count, or known-miss drift. Ordinary `make eval` never
-  updates it; `make eval-accept` is the explicit, review-gated path that
-  writes compact canonical bytes from a current detailed report.
+  fingerprint. It identifies the accepted profile precisely (`bm25-planned-v1`
+  for BM25 with bounded query planning; `bm25-original-v1` for a future
+  original-only acceptance) and records the `retrieval_configuration` block
+  (planner version + table SHA-256, mode, candidate depth, variant weight,
+  RRF k, result limit). `make verify-baseline` fails on any fingerprint,
+  hard-gate, accepted-metric, count, configuration, or known-miss drift.
+  Ordinary `make eval` never updates it; `make eval-accept` is the explicit,
+  review-gated path that writes compact canonical bytes from a current
+  detailed report.
 - Never tune a case's expected outcome after seeing results to make the gate
   green; never raise `required_top_k` to mask a retrieval miss. A non-critical
   miss is recorded as a non-blocking promotion target in the baseline report.

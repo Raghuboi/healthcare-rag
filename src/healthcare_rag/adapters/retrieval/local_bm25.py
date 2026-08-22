@@ -30,6 +30,7 @@ from healthcare_rag.ingestion.manifest import (
     load_manifest,
     validate_corpus,
 )
+from healthcare_rag.retrieval.fusion import reciprocal_rank_fusion
 from healthcare_rag.retrieval.index import LocalCorpusIndex
 from healthcare_rag.retrieval.lexical import rank
 from healthcare_rag.retrieval.query_planning import (
@@ -39,7 +40,6 @@ from healthcare_rag.retrieval.query_planning import (
     QueryPlan,
     QueryPlanner,
     build_query_plan,
-    rrf_fuse,
 )
 
 QueryPlanningMode = Literal["none", "section", "full"]
@@ -137,7 +137,7 @@ class PlannedBM25Retriever:
         if len(rankings) == 1:
             return rankings[0][: self._limit]
         weights = [ORIGINAL_WEIGHT] + [self._variant_weight] * (len(rankings) - 1)
-        fused = rrf_fuse(
+        fused = reciprocal_rank_fusion(
             rankings,
             rrf_k=self._rrf_k,
             weights=weights,

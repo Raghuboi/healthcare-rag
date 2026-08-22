@@ -13,8 +13,8 @@ are configured explicitly as a typed exception; ``BaseException`` is used so
 ``asyncio.CancelledError`` propagation can be exercised.
 
 Reranker / event-sink / dense-retrieval ports are NOT faked here: those
-production ports do not exist before Plans 009/012 (evidence-based deviation,
-recorded in ``artifacts/agent-runs/011/result.json``).
+production ports do not exist (the `Reranker` port was removed with the
+rejected reranking experiment; see `docs/evaluation.md`).
 """
 
 from __future__ import annotations

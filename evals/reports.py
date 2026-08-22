@@ -26,6 +26,8 @@ from evals.execution import CaseResult
 from evals.gates import evaluate_hard_gates
 from evals.metrics import classification as classification_metrics
 from evals.metrics import ranking as ranking_metrics
+from healthcare_rag.retrieval.query_planning import PLANNER_VERSION, planner_sha256
+from healthcare_rag.settings import Settings
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -439,7 +441,40 @@ def compare_reports(base: dict[str, object], candidate: dict[str, object]) -> di
 
 BASELINE_SCHEMA_VERSION = 1
 
+# Backend label -> accepted profile identity. The accepted system is BM25 with
+# bounded deterministic query planning, so the generic ``bm25`` backend label
+# projects to the precise profile name. A future original-only kill-switch
+# acceptance would project to ``bm25-original-v1`` instead.
+_ACCEPTED_PROFILE_NAMES = {"bm25": "bm25-planned-v1"}
+
 _BASELINE_FINGERPRINT_KEYS = ("dataset", "corpus", "index", "prompt", "evaluator")
+
+
+def _accepted_profile(backend: object) -> str:
+    """Project the run backend onto the precise accepted profile name."""
+    name = _baseline_str(backend, "configuration.backend")
+    return _ACCEPTED_PROFILE_NAMES.get(name, name)
+
+
+def _retrieval_configuration() -> dict[str, object]:
+    """Accepted production retrieval configuration (runtime Settings defaults).
+
+    ``planner_sha256`` is the deterministic SHA-256 of the reviewed planner
+    tables and bounds (see ``healthcare_rag.retrieval.query_planning``); the
+    remaining fields are the validated runtime defaults the accepted eval run
+    executes with. Any change to the planner tables or accepted configuration
+    drifts the compact baseline until a review-gated ``eval-accept``.
+    """
+    settings = Settings()
+    return {
+        "planner_version": PLANNER_VERSION,
+        "planner_sha256": planner_sha256(),
+        "mode": settings.query_planning,
+        "candidate_depth": settings.query_planning_candidate_depth,
+        "variant_weight": settings.query_planning_variant_weight,
+        "rrf_k": settings.query_planning_rrf_k,
+        "result_limit": settings.retrieval_limit,
+    }
 
 
 def _baseline_str(value: object, label: str) -> str:
@@ -487,7 +522,8 @@ def project_baseline(report: object) -> dict[str, object]:
     )
     return {
         "schema_version": BASELINE_SCHEMA_VERSION,
-        "accepted_profile": _baseline_str(configuration.get("backend"), "configuration.backend"),
+        "accepted_profile": _accepted_profile(configuration.get("backend")),
+        "retrieval_configuration": _retrieval_configuration(),
         "fingerprints": {
             key: _baseline_str(fingerprints.get(key), f"fingerprints.{key}")
             for key in _BASELINE_FINGERPRINT_KEYS
@@ -564,6 +600,7 @@ def compare_baseline(report: object, baseline: object) -> dict[str, object]:
     for key in (
         "schema_version",
         "accepted_profile",
+        "retrieval_configuration",
         "fingerprints",
         "hard_gates",
         "retrieval",

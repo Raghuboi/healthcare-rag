@@ -1,5 +1,5 @@
 {
-  "accepted_profile": "bm25",
+  "accepted_profile": "bm25-planned-v1",
   "counts": {
     "cases": 55,
     "hard_gate_passed": 54,
@@ -8,7 +8,7 @@
   "fingerprints": {
     "corpus": "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716",
     "dataset": "253312485b2b3833b91bf72025b78f2cd087767d17718d35d32f677c3ae78212",
-    "evaluator": "40573afb0ed461ac0fd38ab2607ed9b6a33d20930667924aa312636dbcfd0210",
+    "evaluator": "22c598e0abfb92e18be0b61b60f96d7301e66f18b9747cd8051206eebdd580b4",
     "index": "a1efae6e6864cf87eb79cf306d1df078edcb8ba58e13a5a77bd607deaa8dfdab",
     "prompt": "db4de2adad84be900e8487f52ec29b30cc6eb9f5bd6d7c4848402e73d08a692e"
   },
@@ -25,6 +25,15 @@
     "known_nonblocking_misses": [],
     "mrr": 0.7645833333333333,
     "ndcg_at_5": 0.822905929698966
+  },
+  "retrieval_configuration": {
+    "candidate_depth": 20,
+    "mode": "full",
+    "planner_sha256": "4da512264db76531f3abd09636f6d72b8ac0d3f1d8bce8aed8fac8ce10816f4b",
+    "planner_version": "1.0.0",
+    "result_limit": 4,
+    "rrf_k": 60,
+    "variant_weight": 0.25
   },
   "schema_version": 1
 }
