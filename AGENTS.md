@@ -51,6 +51,7 @@ make check             # authoritative offline gate: format, lint, mypy, docstri
                        # tests, eval, baseline verify, secret scan, wheel smoke
 make eval              # full offline suite -> ignored artifacts/evals/latest
 make verify-baseline   # compare the fresh report against the accepted baseline
+make compare-query-planning  # original-only vs planned ablation on the frozen retrieval suite
 make eval-accept       # explicit, review-gated baseline update
 make audit             # explicit network-dependent dependency vulnerability scan
 uv run healthcare-rag "What adverse reactions are listed for Lipitor?"
@@ -74,7 +75,9 @@ validation/     trust transition: citations, normalization, rendering
 application/    RagApplicationService + Protocol ports + typed error taxonomy
 adapters/       LocalBM25Retriever (default) + optional dense/rerank/docling
                 adapters; extractive generator (default), OpenAI (optional)
-retrieval/      pure algorithms: index, BM25, dense, fusion, reranking
+retrieval/      pure algorithms: index, BM25, dense, fusion, reranking,
+                query planning (bounded lexical expansion; original V0 +
+                at most 3 variants, weighted RRF k=60)
 ingestion/      corpus contracts, identity, manifest, migration, chunking, CLI
 cli/            interactive.py (process boundary), index_admin.py (doctor/build-index)
 settings.py     validated config; no import-time provider work
@@ -84,7 +87,7 @@ tests/          hermetic cohorts: {unit,property,contract,integration,evals,
 evals/          cases.yaml (strict reviewed dataset), baseline.json (compact
                 accepted baseline), cli.py (healthcare-rag-eval)
 docs/adr/       accepted decisions (0001-0008)
-docs/evaluation.md   accepted BM25 baseline and measured rejections
+docs/evaluation.md   accepted retrieval profile and measured rejections
 scripts/        benchmark_retrieval.py, build_dense_index.py, check_docstrings.py,
                 check_secrets.py, run_chunking_experiment.py, smoke_wheel.py
 data, docs/*.pdf     bundled monograph corpus (packaged into the wheel)

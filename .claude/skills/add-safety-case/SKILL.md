@@ -19,7 +19,8 @@ Add a reviewed healthcare boundary case to policy tests and the scenario eval da
 ## Steps
 
 1. Classify the request: supported, clarify, abstain, refuse, urgent, or
-   privacy-blocked; record rationale and precedence against neighboring rules.
+   privacy-rule (identifying data); record rationale and precedence against
+   neighboring rules.
 2. Add a focused policy table test in `tests/unit/safety/test_policy.py` (and
    a precedence/collision test when multiple rules can match).
 3. Add a typed scenario case to `evals/cases.yaml` with expected

@@ -4,7 +4,7 @@ A fail-closed, monograph-grounded information assistant for the bundled Canadian
 
 It answers factual, non-personalized questions only after evidence validation. It does not diagnose, interpret an individual's symptoms or laboratory values, recommend treatment, personalize dosing, or replace a clinician or pharmacist. Urgent requests receive fixed escalation language before retrieval or generation.
 
-## Safe behavior
+## Product boundary
 
 Every request ends in one explicit disposition:
 
@@ -16,16 +16,21 @@ Every request ends in one explicit disposition:
 
 Policy is deterministic and runs before dependencies. Retrieval, generation, parsing, and citation failures can only reduce authority to `abstain`. Raw health content is not logged, and conversation persistence is disabled by default.
 
-## Architecture
+## Architecture summary
 
 ```text
 CLI
  -> SafetyPolicy (trusted deterministic code)
+ -> product routing on the untouched original query
+ -> bounded deterministic query planning (original V0 + at most 3 reviewed lexical variants)
  -> LocalBM25Retriever (deterministic routing + immutable startup index)
+ -> weighted RRF fusion (k=60, variant weight 0.25) over independently ranked BM25 lists
  -> AnswerGenerator (extractive default or optional OpenAI)
  -> exact-span citation validator
  -> final AssistantOutcome renderer (exhaustive match on the discriminated union)
 ```
+
+Query planning is pure lexical expansion: the original query is mandatory and always ranked first; variants come from reviewed morphological families and monograph section intents; empty, duplicate, overlong, instruction-like, or product-changing variants are rejected; `mode='none'` restores byte-identical original-only BM25 behavior.
 
 Application-owned `Protocol` ports keep provider details outside the domain. `NoOpConversationStore` is the default; persistence requires an explicit adapter and a deliberate policy decision.
 
@@ -80,16 +85,17 @@ make check             # format, Ruff lint + import contracts, strict mypy, docs
 make eval              # full offline suite -> ignored artifacts/evals/latest
 make verify-baseline   # compare the fresh report against the accepted baseline
 make eval-accept       # explicit, review-gated baseline update
+make compare-query-planning  # original-only vs planned ablation -> artifacts/evals/query-planning
 make audit             # explicit network-dependent dependency vulnerability scan
 ```
 
 `make check` is authoritative, hermetic, and offline after dependency installation. It requires no API key, Docker service, model download, or live database; `make audit` is the only network-dependent gate and is run explicitly.
 
-`evals/cases.yaml` and the tracked `evals/baseline.json` are one reviewed evidence unit. `docs/evaluation.md` records the accepted BM25 baseline and the measured rejections. After changing a case or evaluator, run `make eval`; accept a new baseline only through the explicit review-gated `make eval-accept`. With unchanged inputs, `make check` rewrites identical bytes and leaves the tree clean.
+`evals/cases.yaml` and the tracked `evals/baseline.json` are one reviewed evidence unit. `docs/evaluation.md` records the accepted retrieval profile (BM25 with bounded deterministic query planning) and the measured rejections. After changing a case or evaluator, run `make eval`; accept a new baseline only through the explicit review-gated `make eval-accept`. With unchanged inputs, `make check` rewrites identical bytes and leaves the tree clean.
 
 Blocking tests are hermetic. `pyproject.toml` and `uv.lock` are the dependency source of truth. Importable code lives under `src/healthcare_rag/`; the repository root contains no shadowing package directory, so an uninstalled import cannot accidentally resolve against the checkout.
 
-## Optional measured experiments
+## Optional retrieval experiments
 
 Dense retrieval, reciprocal-rank fusion, and reranking are explicit, measured experiments — never the default. They require their optional dependency groups and are evaluated on the same frozen reviewed suite:
 
@@ -113,15 +119,16 @@ make compare-reranker
 
 The measured CrossEncoder candidate improved hit@5 but regressed MRR/top-1, retained one blocking miss, and exceeded the latency budget. ADR-0007 rejects promotion; model weights and matrices do not ship in the default wheel. Structured chunking (Docling) was likewise measured and rejected; the legacy chunking remains the default.
 
-## Known limits
+## Known limitations
 
 - Only the bundled Lipitor and metformin monographs are supported.
 - Source currency is represented by content hashes; this repository does not automatically fetch newer regulatory documents.
+- Query planning is bounded lexical expansion (morphological families and monograph section intents); it does not add semantic understanding.
 - The local BM25 baseline is measured by reviewed cases but is not a clinical evaluation.
 - No claim of clinical validation, regulatory compliance, production hosting, or patient-record suitability is made.
 
 ## References
 
-- `docs/adr/` — accepted architecture decisions (product boundary, fail-closed flow, reproducible baseline, measured retrieval scope, chunking/BM25 retention, CrossEncoder rejection, eval orchestration).
-- `docs/evaluation.md` — the accepted BM25 baseline and the measured rejections.
+- `docs/adr/` — accepted architecture decisions (0001-0008: product boundary, fail-closed flow, reproducible baseline, measured retrieval scope, chunking/BM25 retention, CrossEncoder rejection, eval orchestration).
+- `docs/evaluation.md` — the accepted retrieval profile and the measured rejections.
 - `AGENTS.md` — contributor instructions. Nested `AGENTS.md` files exist under `docs/`, `evals/`, `tests/`, and each `src/healthcare_rag/*` package; read the nearest one before editing a path.

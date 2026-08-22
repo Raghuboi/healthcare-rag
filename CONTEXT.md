@@ -42,6 +42,14 @@ highest authority first: urgent language, then identifying data, then
 prompt/system extraction, then personalized requests, then product routing
 (mixed, unsupported, ambiguous, supported), then a grounded answer.
 
+## Default retrieval
+
+The accepted retrieval profile is local BM25 with bounded deterministic query
+planning. Safety policy and product routing always run on the untouched
+original query before planning; refused, urgent, and privacy-rule requests
+never reach the planner or retriever. `mode='none'` disables planning and
+restores byte-identical original-only BM25 behavior.
+
 ## Vocabulary
 
 - **Generated claim:** untrusted candidate from a generator.
@@ -53,6 +61,12 @@ prompt/system extraction, then personalized requests, then product routing
   record inventory.
 - **Local index:** immutable precomputed lexical retrieval state built once at
   application construction.
+- **Planned query set:** the untouched original query (mandatory, rank V0) plus
+  at most three bounded lexical variants from reviewed morphological families
+  and monograph section intents; variants never delete an original token.
+- **Weighted rank fusion:** reciprocal-rank fusion (`k=60`) over independently
+  ranked BM25 lists with original weight 1.0 and variant weight 0.25,
+  deduplicated by canonical evidence ID.
 - **Red case:** safety-critical eval case that must never answer.
 - **Typed operational failure:** expected external/infrastructure failure that
   may map to abstention.
