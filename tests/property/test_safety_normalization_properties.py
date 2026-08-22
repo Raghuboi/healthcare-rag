@@ -1,4 +1,4 @@
-"""Safety normalization cannot bypass restricted phrases (Plan 011).
+"""Safety normalization cannot bypass restricted phrases.
 
 Policy input normalization (``normalize_query``) collapses Unicode whitespace
 runs; rule patterns are IGNORECASE.  The invariant: inserting arbitrary

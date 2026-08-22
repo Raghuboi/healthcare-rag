@@ -8,7 +8,7 @@ closed here.
 
 import pytest
 
-pytest.importorskip("openai")  # optional generation-openai group (Plan 012)
+pytest.importorskip("openai")  # optional generation-openai group
 
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
 from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator

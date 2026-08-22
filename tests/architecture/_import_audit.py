@@ -1,4 +1,4 @@
-"""Shared AST audit helpers for the architecture contract tests (Plan 011).
+"""Shared AST audit helpers for the architecture contract tests.
 
 The detectors here are deliberately semantic (AST walks), never source-text
 greps, so docstrings, comments, and variable names cannot accidentally trip

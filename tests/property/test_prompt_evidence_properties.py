@@ -1,4 +1,4 @@
-"""Prompt evidence-block invariants (Plan 011).
+"""Prompt evidence-block invariants.
 
 ``format_evidence_blocks`` serializes each evidence item as one compact JSON
 record between fixed sentinels.  The invariants: every record round-trips to
