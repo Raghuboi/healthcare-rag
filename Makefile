@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline verify-baseline eval-accept benchmark-retrieval eval-compare chunking-experiment compare-chunks dense-index-build compare-retrievers compare-reranker secret-scan package-smoke check audit
+.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline verify-baseline eval-accept benchmark-retrieval eval-compare chunking-experiment compare-chunks dense-index-build compare-retrievers compare-reranker compare-query-planning secret-scan package-smoke check audit
 
 sync:
 	uv sync --locked
@@ -55,6 +55,9 @@ compare-retrievers:
 
 compare-reranker:
 	uv run --group retrieval-dense --group retrieval-rerank python -m evals.cli compare-reranker --baseline rrf --candidate cross-encoder-minilm-l6 --output artifacts/evals/reranking/cross-encoder-minilm-l6
+
+compare-query-planning:
+	uv run python -m evals.cli compare-query-planning --output artifacts/evals/query-planning
 
 secret-scan:
 	uv run python scripts/check_secrets.py

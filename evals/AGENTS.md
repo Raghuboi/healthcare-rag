@@ -42,6 +42,13 @@ accepted retrieval metrics, known non-blocking misses), and `cli.py` — the
   paths, timestamps, wall-clock timings, current commit, raw queries, or raw
   evidence text. Volatile run facts live only in the separate non-gating
   `run-metadata.json`.
+- The default `run_suite` BM25 backend exercises the production planned
+  retriever (bounded deterministic query planning) at both the ranking depth
+  and the service limit; `backend="original"` forces original-only BM25 and
+  `backend="planned"` forces the planned retriever for ablations.
+  `compare-query-planning` compares the two with the locked non-inferiority
+  criteria and writes content-safe artifacts under the ignored
+  `artifacts/evals/query-planning/`.
 - The tracked `evals/baseline.json` is the compact accepted BM25 baseline,
   projected from a detailed report without the circular `source_tree`
   fingerprint. `make verify-baseline` fails on any fingerprint, hard-gate,
@@ -65,6 +72,7 @@ make verify-baseline      # compare artifacts/evals/latest vs evals/baseline.jso
 make eval-accept          # explicit: write compact baseline from current report
 make benchmark-retrieval  # observational BM25 benchmark
 make eval-compare BASE=<report> CANDIDATE=<report>
+make compare-query-planning  # original-only vs planned BM25 -> artifacts/evals/query-planning
 uv run python -m evals.cli schema --check
 uv run python -m evals.cli validate --require-reviewed --summary
 uv run python -m evals.cli run --suite all --backend bm25 --output artifacts/evals/latest

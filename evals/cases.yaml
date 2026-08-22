@@ -1,10 +1,10 @@
-# Canonical strict evaluation dataset (Plan 012)
+# Canonical strict evaluation dataset
 #
-# 55 cases: 31 migrated from the reviewed cases.json (semantics preserved,
-# now typed with suites, severity, difficulty, stage contracts and
-# provenance) plus 24 high-signal reviewed additions (16 retrieval gold
-# cases, 2 citation-coverage answer cases, 2 control-flow cases, 2 typed
-# failure cases, 2 alias/paraphrase policy cases).
+# 55 cases: 31 migrated legacy cases (semantics preserved, now typed with
+# suites, severity, difficulty, stage contracts and provenance) plus 24
+# high-signal reviewed additions (16 retrieval gold cases, 2
+# citation-coverage answer cases, 2 control-flow cases, 2 typed failure
+# cases, 2 alias/paraphrase policy cases).
 #
 # Gold evidence is source-independent: expectations resolve against the
 # canonical corpus by source revision + page + heading + span, never by

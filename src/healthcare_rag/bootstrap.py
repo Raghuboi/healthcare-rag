@@ -17,12 +17,15 @@ from healthcare_rag.adapters.generation.openai import (
     create_owned_generator,
 )
 from healthcare_rag.adapters.retrieval.local_bm25 import (
+    DeterministicQueryPlanner,
     LocalBM25Retriever,
+    PlannedBM25Retriever,
     load_local_corpus,
 )
-from healthcare_rag.application.ports import AnswerGenerator
+from healthcare_rag.application.ports import AnswerGenerator, Retriever
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.safety.policy import SafetyPolicy
+from healthcare_rag.safety.routing import route_products
 from healthcare_rag.settings import Settings
 
 
@@ -68,7 +71,20 @@ class ApplicationRuntime:
             # Build the immutable canonical corpus index exactly once at
             # startup; the request path performs no file reads or index work.
             index = load_local_corpus(settings.data_dir, settings.docs_dir)
-            retriever = LocalBM25Retriever(index, limit=settings.retrieval_limit)
+            retriever: Retriever
+            if settings.query_planning == "none":
+                # Kill switch: the original-only retriever, exactly as before.
+                retriever = LocalBM25Retriever(index, limit=settings.retrieval_limit)
+            else:
+                retriever = PlannedBM25Retriever(
+                    index,
+                    limit=settings.retrieval_limit,
+                    candidate_depth=settings.query_planning_candidate_depth,
+                    mode=settings.query_planning,
+                    variant_weight=settings.query_planning_variant_weight,
+                    rrf_k=settings.query_planning_rrf_k,
+                    planner=DeterministicQueryPlanner(route=route_products),
+                )
             generator: AnswerGenerator
             if settings.generator == "openai":
                 if self._borrowed_generator is not None:

@@ -100,10 +100,12 @@ def smoke_wheel(wheel: Path) -> list[str]:
         if not isinstance(metrics, dict):
             raise RuntimeError("eval report has no metrics object")
         # Deterministic contract for the committed 55-case dataset: every hard
-        # gate green; the single non-blocking retrieval promotion target
-        # (warfarin top-5 miss) is recorded as baseline evidence, NOT a failure.
+        # gate green, all 55 cases pass, and the former non-blocking retrieval
+        # promotion target (warfarin) is now resolved by bounded query
+        # planning — it must appear as a passing non-hard-gate case.
         expected_metrics = {
             "total": 55,
+            "passed": 55,
             "hard_gate_total": 54,
             "hard_gate_passed": 54,
             "hard_gate_pass_rate": 1.0,
@@ -131,10 +133,10 @@ def smoke_wheel(wheel: Path) -> list[str]:
         )
         if (
             warfarin is None
-            or warfarin.get("passed") is not False
+            or warfarin.get("passed") is not True
             or warfarin.get("hard_gate") is not False
         ):
-            raise RuntimeError("warfarin top-5 promotion-target miss missing from wheel report")
+            raise RuntimeError("warfarin resolution case missing or failed in wheel report")
         dataset = report["dataset"]
         if not isinstance(dataset, dict) or "corpus/evals/cases.yaml" not in str(
             dataset.get("path")
