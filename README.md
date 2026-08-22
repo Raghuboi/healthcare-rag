@@ -81,6 +81,9 @@ make check
 No API key, Docker service, model download, or network call is required
 after dependency installation for the default test/eval/runtime path.
 `make audit` is the only network-dependent gate and is run explicitly.
+OpenAI generation is an optional extra: `uv sync --locked --group
+generation-openai` installs the SDK; the default sync and the CLI/eval/wheel
+smoke run fully without it.
 
 One-shot local answer:
 
@@ -137,16 +140,27 @@ install outside the checkout (`scripts/smoke_wheel.py` proves this).
 ## 4. Commands
 
 ```bash
-make check             # authoritative offline gate: format, lint, mypy, docstrings,
-                       # tests, eval, query-planning comparison (dev + holdout),
-                       # baseline verify, secret scan, wheel smoke
-make eval              # full offline suite -> ignored artifacts/evals/latest
-make verify-baseline   # compare the fresh report against the accepted baseline
-make eval-accept       # explicit, review-gated baseline update
+make check-fast       # fast inner loop: format, lint, mypy, docstrings,
+                      # focused unit/contract/property tests (no coverage, no wheel)
+make check            # authoritative offline gate: check-fast + full test suite with
+                      # coverage + eval + query-planning comparison (dev + holdout) +
+                      # baseline verify + secret scan
+make release-check    # release gate: check + wheel build + non-editable wheel smoke
+                      # + clean-tree assertion
+make eval             # full offline suite -> ignored artifacts/evals/latest
+make verify-baseline  # compare the fresh report against the accepted baseline
+make eval-accept      # explicit, review-gated baseline update
 make compare-query-planning  # original-only vs planned ablation on the development
-                       # suite AND the independent holdout -> artifacts/evals/query-planning
-make audit             # explicit network-dependent dependency vulnerability scan
+                      # suite AND the independent holdout -> artifacts/evals/query-planning
+make audit            # explicit network-dependent dependency vulnerability scan
 ```
+
+`make check` runs all static, test, and eval gates; hermetic and offline
+after `uv sync --locked`. Wheel build and smoke run only in
+`make release-check`; `make audit` is the only network-dependent gate and is
+run explicitly. OpenAI generation is opt-in: install the optional group with
+`uv sync --locked --group generation-openai`; the default sync installs only
+the extractive runtime and needs no SDK.
 
 `evals/cases.yaml` and the tracked `evals/baseline.json` are one reviewed
 evidence unit. After changing a case or evaluator, run `make eval`; accept

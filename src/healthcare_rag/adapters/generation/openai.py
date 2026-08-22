@@ -89,7 +89,7 @@ class OpenAIAnswerGenerator:
                 ],
                 response_format=GeneratedAnswer,
             )
-            parsed = completion.choices[0].message.parsed
+            parsed: GeneratedAnswer | None = completion.choices[0].message.parsed
         except APITimeoutError as error:
             raise GenerationTimedOut("generation timed out") from error
         except (AuthenticationError, PermissionDeniedError) as error:

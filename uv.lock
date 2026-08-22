@@ -272,7 +272,6 @@ name = "healthcare-rag"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [
-    { name = "openai" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
@@ -280,7 +279,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx2" },
     { name = "hypothesis" },
     { name = "import-linter" },
     { name = "mypy" },
@@ -291,10 +289,12 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
 ]
+generation-openai = [
+    { name = "openai" },
+]
 
 [package.metadata]
 requires-dist = [
-    { name = "openai", specifier = ">=3.3,<4" },
     { name = "pydantic", specifier = ">=2.13,<3" },
     { name = "pydantic-settings", specifier = ">=2.15,<3" },
     { name = "pyyaml", specifier = ">=6.0.3,<7" },
@@ -302,7 +302,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx2", specifier = ">=2.12,<3" },
     { name = "hypothesis", specifier = ">=6.165,<7" },
     { name = "import-linter", specifier = ">=2.13,<3" },
     { name = "mypy", specifier = ">=1.20,<2" },
@@ -313,6 +312,7 @@ dev = [
     { name = "ruff", specifier = ">=0.16,<1" },
     { name = "types-pyyaml", specifier = ">=6,<7" },
 ]
+generation-openai = [{ name = "openai", specifier = ">=3.3,<4" }]
 
 [[package]]
 name = "httpcore2"

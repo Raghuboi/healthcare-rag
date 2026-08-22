@@ -214,8 +214,10 @@ From a fresh clone:
 
 ```bash
 uv sync --locked
-make check              # format, lint, type checks, tests, eval, query-planning comparison,
-                        # baseline verify, secrets, wheel smoke
+make check-fast         # format, lint, mypy, docstrings, focused unit/contract/property tests
+make check              # full offline gate: check-fast + full tests with coverage, eval,
+                        # query-planning comparison, baseline verify, secrets
+make release-check      # release gate: check + wheel build + wheel smoke + clean tree
 make eval               # full offline run -> ignored artifacts/evals/latest
 make verify-baseline    # compare the run against evals/baseline.json
 make compare-query-planning  # original-only vs planned ablation (development + holdout)

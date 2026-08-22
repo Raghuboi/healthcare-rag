@@ -8,6 +8,9 @@ Unexpected defects (RuntimeError, TypeError) must propagate untouched.
 import json
 
 import pytest
+
+pytest.importorskip("openai")  # optional generation-openai group (Plan 012)
+
 from httpx2 import Request, Response
 from openai import (
     APIConnectionError,
