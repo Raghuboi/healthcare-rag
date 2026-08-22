@@ -70,10 +70,12 @@ clinical question.
 
 ## Known limits (fail-closed and fail-open trade-offs)
 
-- Unrecognized phrasing fails closed: anything that is not a requested
-  clinical action, an urgent event, or a routing case is treated as
-  factual; the policy never answers a question it cannot classify as
-  medical advice.
+- Reviewed constructions are bounded, not an open vocabulary. Unrecognized
+  phrasing is a known limitation: the policy is fail-closed where a request
+  matches a reviewed refusal/urgent construction, and anything it cannot
+  classify as a clinical action, an urgent event, or a routing case is
+  treated as factual and answered from the monographs (never as personalized
+  advice).
 - Personal health-state statements that request no action (for example a
   storage question that also mentions a condition outside the
   organ-disease family) answer the factual part; the previous
@@ -92,4 +94,5 @@ clinical question.
 - The urgent and refusal classes are reviewed constructions, not a medical
   lexicon: a condition, symptom, or family word that appears in a context
   the constructions do not cover is not enumerated. The product-safety
-  reviewer adjudicates boundary disputes; the default is fail-closed.
+  reviewer adjudicates boundary disputes, preferring the safer outcome where
+  a reviewed construction matches.

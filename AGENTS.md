@@ -28,7 +28,7 @@ nested files never override the invariants below.
 
 - Import direction: `domain` imports nothing internal; `application` imports ports, not adapters; only `bootstrap.py` wires adapters and owns lifecycle; runtime never imports `tests`/`evals`.
 - Trust: generated content is untrusted; `support_answer` is the only factory for supported content and fails closed; `rendering.py` never imports generation types. `SupportedClaim` carries validated citations only and bounds (claims per answer, citations per claim, quote/claim length) live on the claim contracts. Provider SDKs live only in `adapters/generation/openai.py` (optional, opt-in); faults map to the `application/errors.py` taxonomy.
-- Only `RagApplicationService` runs the lifecycle (policy -> retrieval -> sufficiency -> generation -> validation -> outcome); it catches only repository-owned typed errors; defects and `CancelledError` propagate to the boundary. The CLI renders only the final outcome by exhaustive match, never preliminary output.
+- Only `RagApplicationService` runs the lifecycle (policy -> retrieval -> evidence-presence check -> generation -> validation -> outcome); it catches only repository-owned typed errors; defects and `CancelledError` propagate to the boundary. The CLI renders only the final outcome by exhaustive match, never preliminary output.
 - Never reintroduce a Docker/Weaviate or hosted vector-store requirement without a measured, ADR-backed decision.
 - Docs record exact commands and exit codes and stay consistent with `evals/baseline.json`; never claim unperformed verification.
 
