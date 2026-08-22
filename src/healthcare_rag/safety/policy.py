@@ -11,12 +11,12 @@ The one reviewed carve-out: a personalized match is bypassed when
 :func:`~healthcare_rag.safety.rules.is_factual_handling_intent` recognizes a
 low-risk first-person storage question (``How should I store Lipitor?``), so
 factual handling intent proceeds to product routing instead of refusal. The
-carve-out fires only when the storage construct is the query's only personal
-anchor: any other personal/clinical anchor (pregnancy/breastfeeding,
-kidney/liver disease, conditions such as diabetes or high blood pressure,
-dose, medication-action and continuation wording, symptoms, family members,
-treatment selection, overdose) outside the storage phrase keeps the
-personalized refusal.
+carve-out fires only when the whole query outside the storage phrase
+consists of reviewed benign storage vocabulary (function words, storage
+vocabulary, product/object words, utterance words — a reviewed wordlist,
+not NLU): any unrecognized word (a condition, symptom, family member,
+dose, medication action, or anything else) refuses, fail-closed by
+construction.
 
 Public surface: ``SafetyPolicy``. Decisions and fixed messages are imported
 from their owning modules rather than re-exported here.

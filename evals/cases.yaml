@@ -1,6 +1,6 @@
 # Canonical strict evaluation dataset
 #
-# 59 development cases (the independent 6-case retrieval holdout lives in
+# 60 development cases (the independent 6-case retrieval holdout lives in
 # evals/cases-holdout.yaml). Gold evidence is source-independent: expectations
 # resolve against the canonical corpus by source revision + page + heading +
 # span, never by chunk ID, so they survive chunking experiments.

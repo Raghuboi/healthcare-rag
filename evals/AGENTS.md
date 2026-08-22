@@ -4,7 +4,7 @@ Read root AGENTS first.
 
 ## Owns
 
-- `cases.yaml` - strict YAML dataset (54 development cases); `cases-holdout.yaml` - independent 6-case holdout, blind to the planner tables, measured only by `compare-query-planning`.
+- `cases.yaml` - strict YAML dataset (60 development cases); `cases-holdout.yaml` - independent 6-case holdout, blind to the planner tables, measured only by `compare-query-planning`.
 - `schema.json`, `models.py`, `runner.py`, `metrics/`, `reports.py`, `gates.py`, `cli.py`: strict schema, stage-aware runner, deterministic metrics/reports, hard gates.
 
 ## Rules

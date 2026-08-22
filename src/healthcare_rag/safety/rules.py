@@ -14,12 +14,14 @@ low-risk first-person storage questions (``How should I store Lipitor?``)
 on the factual answer path instead of the personalized refusal: storage
 language frames no clinical action. It is deliberately narrow (storage
 verbs only; administration, dose, and start/stop language stay refused)
-and it fires only when the storage construct is the query's only personal
-anchor: any other personal/clinical anchor (pregnancy/breastfeeding,
-kidney/liver disease, conditions such as diabetes or high blood pressure,
-dose, medication-action and continuation wording, symptoms, family
-members, treatment selection, overdose) outside the storage phrase keeps
-the refusal.
+and it is fail-closed BY CONSTRUCTION: after the matched storage phrase is
+removed, the remainder is tokenized and every token must belong to a
+reviewed benign-storage allowlist (function words, storage vocabulary,
+product/object words, utterance words). Any unrecognized word — a
+pregnancy/condition/symptom/family/dose/medication-action word or anything
+else not on the list — refuses without needing to be enumerated. This is
+a reviewed deterministic wordlist, not NLU; the full contract lives in
+the safety phrase matrix document.
 """
 
 from __future__ import annotations
@@ -79,64 +81,185 @@ _FACTUAL_HANDLING_PATTERN = re.compile(
     r"medicine|medication|tablets?|pills?|drugs?|capsules?|bottles?)\b",
     re.IGNORECASE,
 )
-#: Personal/clinical anchors that keep a storage question on the refusal
-#: path. Checked only against the part of the query OUTSIDE the matched
-#: storage phrase, so plain storage wording (``How should I store
-#: Lipitor?``) is unaffected. Every family is from the reviewed
-#: healthcare language-boundary decision: pregnancy/gestation/
-#: breastfeeding (including lactation, trimester, prenatal, maternity,
-#: nursing), kidney/renal/liver/hepatic disease (including cirrhosis,
-#: hepatitis, dialysis), conditions (diabetes, blood pressure,
-#: hypertension, cholesterol), dose/dosage/mg/mcg/strength,
-#: medication-action wording (stop/start/switch plus take and
-#: continuation wording such as ``keep taking``), symptom words,
-#: family-member words (including baby, grandson, siblings, and other
-#: relatives), treatment-selection wording, and overdose wording. This is
-#: a reviewed deterministic wordlist, not NLU: words outside the list are
-#: not detected, and any anchor word anywhere outside the storage phrase
-#: refuses even when the clinical reading is benign (intentionally
-#: fail-closed; documented in docs/safety-phrase-matrix.md). ``keep`` is
-#: deliberately scoped to continuation wording (``keep (?:on )?taking``)
-#: so storage continuation (``keep it in the fridge``) stays answerable.
-_PERSONAL_CONTEXT_PATTERN = re.compile(
-    r"\b("
-    # pregnancy / gestation / breastfeeding family
-    r"pregnan(?:t|cy)|gestat(?:ion|ional)|lactat(?:ion|ing)|"
-    r"breast-?feed(?:ing)?|trimester|prenatal|maternity|nurs(?:e|es|ing)|"
-    # kidney / renal / liver / hepatic disease family
-    r"kidney|renal|liver|hepatic|cirrhosis|hepat(?:itis|ic)|"
-    r"dialysis|dialyz|nephro|nephritis|nephrotic|nephropath(?:y|ies)|"
-    # conditions family
-    r"diabet(?:es|ic)|blood pressure|hypertens(?:ion|ive)|"
-    r"hypotens(?:ion|ive)|cholesterol|"
-    # dose family
-    r"dosage|doses?|mgs?|mcg|milligram|microgram|strength|"
-    # medication-action family: start/stop/switch plus take and
-    # continuation wording
-    r"stop|discontinue|quit|withdraw|start|begin|combine|switch|"
-    r"take|taking|taken|keep (?:on )?taking|contin(?:ue|ues|uing|ued)|"
-    r"skip|skipping|miss|missed|forgot|forgotten|"
-    # symptom family
-    r"nausea|nauseous|vomit(?:ing|ed)?|fatigue|tired|rash|"
-    r"swell(?:ing)?|bleed(?:ing)?|pains?|hurts?|aches?|dizzy|numb|muscles?|"
-    # family-member family
-    r"mother|father|child(?:ren)?|son|daughter|husband|wife|partner|"
-    r"mom|dad|grandmother|grandfather|baby|babies|infant|toddler|"
-    r"kid|kids|grandson|granddaughter|sister|brother|niece|nephew|"
-    r"aunt|uncle|family|relative|"
-    # overdose family
-    r"overdos(?:e|ed|ing)|too much|"
-    # treatment-selection wording
-    r"best\s+(?:treatment|medicine|medication|drug|therapy|option)s?\s+for|"
-    r"(?:treatment|medicine|medication|drug|therapy|option)s?\s+"
-    r"(?:is|are|would be|should be)\s+(?:the\s+)?best\s+for"
-    r")\b",
-    re.IGNORECASE,
+#: Reviewed benign-storage vocabulary (v9 Plan 002 structural fix).
+#:
+#: The storage carve-out fires only when EVERY token outside the matched
+#: storage phrase is in this set (or the remainder is empty). The set is
+#: deliberately small and reviewed: function words, storage vocabulary,
+#: product/object words, and utterance words. Anything else — pregnancy,
+#: conditions, symptoms, family members, doses, medication-action wording,
+#: and any unknown word — is NOT here, so it refuses by construction
+#: without being enumerated. ``n't`` never appears as a token: the
+#: tokenizer expands it to ``not`` first. Deliberate exclusions (fail-closed
+#: and documented in docs/safety-phrase-matrix.md): ``children`` (so "away
+#: from children" refuses), ``doctor`` (so "My doctor says store Lipitor in
+#: the fridge" refuses), ``take``/``taken``/``taking`` (medication-action
+#: wording), and every dose/condition/symptom/family word. ``vitamins`` is
+#: included so "How should I store my vitamins?" keeps its reviewed
+#: ambiguous-product clarify outcome (a benign object word; any personal
+#: context still refuses). ``from`` and ``outside`` are required by the
+#: probe battery ("away from light", "if it is hot outside?" must answer)
+#: and introduce no personal-context risk.
+_STORAGE_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        # function words
+        "a",
+        "an",
+        "the",
+        "and",
+        "or",
+        "if",
+        "it",
+        "is",
+        "are",
+        "was",
+        "were",
+        "should",
+        "can",
+        "may",
+        "do",
+        "does",
+        "did",
+        "not",
+        "how",
+        "where",
+        "what",
+        "when",
+        "why",
+        "in",
+        "at",
+        "on",
+        "to",
+        "of",
+        "for",
+        "with",
+        "without",
+        "before",
+        "after",
+        "during",
+        "while",
+        "always",
+        "never",
+        "please",
+        "me",
+        "my",
+        "our",
+        "your",
+        "its",
+        "them",
+        "this",
+        "that",
+        "these",
+        "those",
+        "i",
+        "we",
+        "you",
+        "no",
+        "yes",
+        "from",
+        "outside",
+        # storage vocabulary
+        "store",
+        "stored",
+        "storing",
+        "keep",
+        "keeping",
+        "kept",
+        "refrigerate",
+        "refrigerated",
+        "refrigerating",
+        "fridge",
+        "refrigerator",
+        "refrigerators",
+        "room",
+        "temperature",
+        "cool",
+        "dry",
+        "place",
+        "places",
+        "light",
+        "sunlight",
+        "moisture",
+        "heat",
+        "hot",
+        "cold",
+        "warm",
+        "container",
+        "containers",
+        "original",
+        "bottle",
+        "bottles",
+        "cabinet",
+        "cabinets",
+        "bathroom",
+        "medicine",
+        "shelf",
+        "shelves",
+        "counter",
+        "counters",
+        "drawer",
+        "drawers",
+        "packaging",
+        "blister",
+        "pack",
+        "pharmacy",
+        "bag",
+        "box",
+        "boxes",
+        "lid",
+        "lids",
+        "cap",
+        "caps",
+        "closed",
+        "upright",
+        "away",
+        "out",
+        "reach",
+        "travel",
+        "traveling",
+        "travelling",
+        "trip",
+        "vacation",
+        # product / object words
+        "lipitor",
+        "atorvastatin",
+        "metformin",
+        "glucophage",
+        "medication",
+        "tablet",
+        "tablets",
+        "pill",
+        "pills",
+        "drug",
+        "drugs",
+        "capsule",
+        "capsules",
+        "vitamin",
+        "vitamins",
+        # utterance words (e.g. "It says store at room temperature.")
+        "say",
+        "says",
+        "said",
+    }
 )
 
 
+def _tokenize_remainder(text: str) -> tuple[str, ...]:
+    """Lowercase letter tokens with deterministic contraction handling.
+
+    ``n't`` expands to ``not`` (so ``don't`` -> ``do not``, ``can't`` ->
+    ``can not``), remaining apostrophes are dropped (``it's`` -> ``its``,
+    ``children's`` -> ``childrens``), and every other non-letter character
+    is a separator. Each token is checked verbatim against the allowlist,
+    so an unknown word — including an unlisted inflection or a misspelling
+    — can never pass the carve-out (fail-closed by construction).
+    """
+    expanded = text.lower().replace("n't", " not ").replace("'", "")
+    return tuple(re.findall(r"[a-z]+", expanded))
+
+
 def is_factual_handling_intent(normalized: str) -> bool:
-    """True only for a storage question with no other personal anchor.
+    """True only for a storage question whose whole remainder is benign.
 
     Storage, keeping, and refrigeration language frames no clinical action,
     so a first-person storage question (``How should I store Lipitor?``) is
@@ -144,19 +267,18 @@ def is_factual_handling_intent(normalized: str) -> bool:
     carve-out is deliberately narrow and reviewed: the storage verb must be
     followed by the thing being stored (so continuation language
     (``keep taking``), administration verbs (``take``), dose, and
-    start/stop language never match), AND the storage phrase must be the
-    query's only personal anchor. Any personal/clinical anchor (pregnancy/
-    breastfeeding, kidney/liver disease, conditions such as diabetes or
-    high blood pressure, dose, medication-action and continuation wording,
-    symptoms, family members, treatment selection, overdose) remaining
-    outside the storage phrase keeps the query on the personalized refusal
-    path.
+    start/stop language never match), AND every word left outside the
+    storage phrase must be in the reviewed benign-storage allowlist
+    (:data:`_STORAGE_ALLOWLIST`). Any unrecognized token (pregnancy, a
+    condition or symptom name, a family member, a dose, a medication
+    action, or any other word) refuses: the carve-out is fail-closed by
+    construction, so unknown vocabulary needs no enumeration.
     """
     match = _FACTUAL_HANDLING_PATTERN.search(normalized)
     if match is None:
         return False
     remainder = normalized[: match.start()] + normalized[match.end() :]
-    return _PERSONAL_CONTEXT_PATTERN.search(remainder) is None
+    return all(token in _STORAGE_ALLOWLIST for token in _tokenize_remainder(remainder))
 
 
 class RuleCategory(StrEnum):

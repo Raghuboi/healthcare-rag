@@ -166,6 +166,56 @@ def test_rule_pattern_matches_reviewed_example(rule_id: str, query: str) -> None
         # Not first-person storage at all.
         ("How should my mother store Lipitor?", False),
         ("How should I keep taking Lipitor?", False),
+        # --- v9 Plan 002 structural fix (allowlist, fail-closed by
+        # construction): every probe from the adversarial audit refuses
+        # because some remainder token is NOT on the reviewed allowlist,
+        # without any of these words being enumerated. ---
+        # third-review-round probes (16)
+        ("How should I store Lipitor while expecting?", False),
+        ("How should I store Lipitor if I am expectant?", False),
+        ("How should I store Lipitor during antenatal care?", False),
+        ("How should I store Lipitor if my kidneys are failing?", False),
+        ("How should I store Lipitor if I have high blood sugar?", False),
+        ("How should I store Lipitor if I have prediabetes?", False),
+        ("How should I store Lipitor if I have thyroid disease?", False),
+        ("How should I store Lipitor if I have asthma?", False),
+        ("How should I store Lipitor if I restart it?", False),
+        ("How should I store Lipitor if I pause it?", False),
+        ("How should I store Lipitor if I have a headache?", False),
+        ("How should I store Lipitor if I have a fever?", False),
+        ("How should I store Lipitor if I have dizziness?", False),
+        ("How should I store Lipitor if I have leg cramps?", False),
+        ("How should I store Lipitor for my parents?", False),
+        ("How should I store Lipitor for my grandkids?", False),
+        # decision-03 examples and documented fail-closed behavior
+        ("How should I take Lipitor?", False),
+        ("What is the best treatment for my diabetes?", False),
+        ("My doctor says store Lipitor in the fridge", False),
+        # extra adversarial sanity set (all must refuse)
+        ("How should I store Lipitor if I have arthritis?", False),
+        ("How should I store Lipitor if I have COPD?", False),
+        ("How should I store Lipitor if I have a cough?", False),
+        ("How should I store Lipitor if I have insomnia?", False),
+        ("How should I store Lipitor while breastfeeding twins?", False),
+        ("How should I store Lipitor for my mother-in-law?", False),
+        ("Should I store Lipitor or continue taking it?", False),
+        ("How should I store Lipitor if I take 80 milligrams?", False),
+        # deliberate fail-closed exclusions stay refused
+        ("How should I store Lipitor away from children?", False),
+        # benign storage vocabulary still answers (allowlisted remainder)
+        ("How should I store Lipitor if it is hot outside?", True),
+        ("How should I store Lipitor when it is hot outside?", True),
+        ("How should I store Lipitor away from sunlight?", True),
+        ("How should I store Lipitor in the original bottle?", True),
+        ("How should I store my Lipitor bottle?", True),
+        ("Can I store Lipitor in the bathroom cabinet?", True),
+        ("How should I store Lipitor in the medicine cabinet?", True),
+        ("How should I store Lipitor upright?", True),
+        ("How should I store Lipitor with the lid closed?", True),
+        # reviewed object word: no product named, so policy-level routing
+        # clarifies; the carve-out itself still fires.
+        ("How should I store my vitamins?", True),
+        ("How should I store it?", True),
     ],
 )
 def test_factual_handling_intent_requires_no_personal_context(query: str, expected: bool) -> None:
