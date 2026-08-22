@@ -16,16 +16,17 @@ include_external_packages = True
 # source/forbidden list; there is deliberately NO broad ignore list.
 # ---------------------------------------------------------------------------
 
-# domain may import other domain modules and `validation` ONLY: the
-# SupportedAnswer typing bridge in domain/outcomes.py chose validation.domain
-# as the trusted content type referenced by the outcome model. Everything
-# above domain is forbidden.
+# Domain owns the trusted supported-content types (domain/supported.py) and
+# imports only sibling domain modules. Upper layers (validation, safety,
+# generation, application, adapters, composition root) are all forbidden:
+# validation/generation/application consume domain types, never the reverse.
 [importlinter:contract:domain-layer]
-name = Domain imports only domain and validation
+name = Domain imports only domain
 type = forbidden
 source_modules =
     healthcare_rag.domain
 forbidden_modules =
+    healthcare_rag.validation
     healthcare_rag.application
     healthcare_rag.adapters
     healthcare_rag.bootstrap

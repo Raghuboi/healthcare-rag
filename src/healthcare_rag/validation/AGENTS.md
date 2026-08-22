@@ -7,8 +7,10 @@ Read root, package, and domain guides first.
 The deterministic trust transition from untrusted generated content to
 trusted supported content:
 
-- `domain.py`: `SupportedClaim`, `SupportedAnswer` — the only content types
-  the renderer accepts; constructed solely by the citation validator.
+- `domain/supported.py` (in `healthcare_rag.domain`): `SupportedClaim`,
+  `SupportedAnswer` — the only content types the renderer accepts; this
+  package consumes them and `citations.py` is their only production
+  constructor.
 - `normalization.py`: `normalize_span` — deterministic whitespace/case
   normalization for exact-span matching.
 - `citations.py`: `support_answer` (creates `SupportedAnswer` only when every

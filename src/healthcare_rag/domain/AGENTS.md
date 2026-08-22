@@ -14,13 +14,14 @@ Small modules, one responsibility each:
 | `reasons.py` | `Disposition`, `ReasonCode` |
 | `evidence.py` | `Evidence`, `Citation` |
 | `outcomes.py` | `Answered`, `ClarificationRequired`, `Abstained`, `Refused`, `UrgentRedirect`, `AssistantOutcome` (discriminated union), `OUTCOME_ADAPTER` |
+| `supported.py` | `SupportedClaim`, `SupportedAnswer` (trusted supported content) |
 
-Trust types live outside `domain`: untrusted generated content
-(`GeneratedClaim`/`GeneratedAnswer`) in `generation/contracts.py`, trusted
-supported content (`SupportedClaim`/`SupportedAnswer`) in
-`validation/domain.py`. `domain/outcomes.py` references the trusted types for
-the `Answered` payload; the only production construction path for supported
-content is `validation.citations.support_answer`.
+Untrusted generated content (`GeneratedClaim`/`GeneratedAnswer`) lives in
+`generation/contracts.py`; trusted supported content
+(`SupportedClaim`/`SupportedAnswer`) lives here in `supported.py`.
+`outcomes.py` references the trusted types for the `Answered` payload; the
+only production construction path for supported content is
+`validation.citations.support_answer`.
 
 ## Rules
 

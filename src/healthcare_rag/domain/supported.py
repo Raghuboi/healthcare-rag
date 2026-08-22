@@ -1,11 +1,11 @@
-"""Trusted supported claim contracts.
+"""Trusted supported claim contracts owned by the domain layer.
 
 :class:`SupportedClaim`/:class:`SupportedAnswer` are the only content types
 the renderer accepts. Construction is confined to the deterministic
 validator in :mod:`healthcare_rag.validation.citations`; strict mode rejects
-foreign model instances, so a ``GeneratedClaim`` instance can never be
-passed where a ``SupportedClaim`` is required, and no compatibility
-re-export exists from the generation or domain layers.
+foreign model instances, so an untrusted generated claim instance can never
+be passed where a ``SupportedClaim`` is required, and no compatibility
+re-export exists from the generation or validation layers.
 """
 
 from __future__ import annotations

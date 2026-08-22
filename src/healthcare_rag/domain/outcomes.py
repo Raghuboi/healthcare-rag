@@ -23,7 +23,7 @@ from pydantic import Field, TypeAdapter
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.domain.strict import StrictModel
-from healthcare_rag.validation.domain import SupportedAnswer
+from healthcare_rag.domain.supported import SupportedAnswer
 
 ClarifyReason = Literal[
     ReasonCode.AMBIGUOUS_PRODUCT,

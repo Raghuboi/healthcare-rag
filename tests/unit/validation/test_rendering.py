@@ -9,9 +9,9 @@ import pytest
 
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.supported import SupportedAnswer, SupportedClaim
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.validation.citations import support_answer
-from healthcare_rag.validation.domain import SupportedAnswer, SupportedClaim
 from healthcare_rag.validation.rendering import render_supported
 
 

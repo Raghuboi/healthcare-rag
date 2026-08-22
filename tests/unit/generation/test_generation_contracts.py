@@ -2,7 +2,7 @@
 
 Generated types live in ``healthcare_rag.generation.contracts`` and are
 untrusted provider output. Trusted supported types live in
-``healthcare_rag.validation.domain`` and are produced only by the
+``healthcare_rag.domain.supported`` and are produced only by the
 deterministic citation validator. No compatibility re-export or shim exists
 between the two worlds.
 """
@@ -12,9 +12,9 @@ from pydantic import ValidationError
 
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.supported import SupportedAnswer, SupportedClaim
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.validation.citations import support_answer
-from healthcare_rag.validation.domain import SupportedAnswer, SupportedClaim
 from healthcare_rag.validation.normalization import normalize_span
 
 EVIDENCE = Evidence(
@@ -109,5 +109,5 @@ def test_generated_types_are_never_supported_instances() -> None:
 def test_contracts_reside_in_owned_modules_without_shims() -> None:
     assert GeneratedAnswer.__module__ == "healthcare_rag.generation.contracts"
     assert GeneratedClaim.__module__ == "healthcare_rag.generation.contracts"
-    assert SupportedAnswer.__module__ == "healthcare_rag.validation.domain"
-    assert SupportedClaim.__module__ == "healthcare_rag.validation.domain"
+    assert SupportedAnswer.__module__ == "healthcare_rag.domain.supported"
+    assert SupportedClaim.__module__ == "healthcare_rag.domain.supported"
