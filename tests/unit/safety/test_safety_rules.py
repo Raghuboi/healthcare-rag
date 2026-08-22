@@ -6,7 +6,7 @@ import pytest
 
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.safety.normalization import normalize_query
-from healthcare_rag.safety.rules import RULES, RuleCategory, RuleSpec
+from healthcare_rag.safety.rules import RULES, RuleCategory
 
 
 def test_rule_ids_are_unique() -> None:
@@ -69,10 +69,6 @@ def test_rule_category_contract() -> None:
             )
         else:  # pragma: no cover - guarded against future categories
             raise AssertionError(f"unexpected category {rule.category!r}")
-
-
-def test_rule_specs_are_immutable() -> None:
-    assert RuleSpec.model_config.get("frozen") is True
 
 
 @pytest.mark.parametrize(

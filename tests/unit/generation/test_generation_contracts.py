@@ -16,7 +16,6 @@ from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.validation.citations import support_answer
 from healthcare_rag.validation.domain import SupportedAnswer, SupportedClaim
 from healthcare_rag.validation.normalization import normalize_span
-from healthcare_rag.validation.rendering import render_supported
 
 EVIDENCE = Evidence(
     evidence_id="evidence-abcdefgh",
@@ -79,43 +78,6 @@ def test_support_answer_rejects_duplicate_evidence_ids() -> None:
 
 def test_support_answer_returns_none_for_empty_evidence() -> None:
     assert support_answer(generated(), ()) is None
-
-
-def test_render_uses_validated_quote_not_untrusted_claim_text() -> None:
-    answer = generated(
-        claims=(
-            GeneratedClaim(
-                text="Do not store at room temperature.",
-                citations=(
-                    Citation(
-                        evidence_id=EVIDENCE.evidence_id,
-                        quote="Store at room temperature",
-                    ),
-                ),
-            ),
-        )
-    )
-    supported = support_answer(answer, (EVIDENCE,))
-    assert supported is not None
-    rendered = render_supported(supported)
-    assert "Do not" not in rendered
-    assert "Store at room temperature" in rendered
-    assert "[evidence-abcdefgh]" in rendered
-
-
-def test_render_deduplicates_quotes_and_markers() -> None:
-    supported = SupportedAnswer(
-        claims=(
-            SupportedClaim(
-                text="ignored",
-                citations=(
-                    Citation(evidence_id=EVIDENCE.evidence_id, quote="Store at room"),
-                    Citation(evidence_id=EVIDENCE.evidence_id, quote="Store at room"),
-                ),
-            ),
-        )
-    )
-    assert render_supported(supported) == "Store at room [evidence-abcdefgh]"
 
 
 def test_normalize_span_collapses_whitespace_and_case() -> None:

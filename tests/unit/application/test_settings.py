@@ -9,13 +9,6 @@ from healthcare_rag.bootstrap import ApplicationRuntime
 from healthcare_rag.settings import Settings
 
 
-def test_settings_constructs_with_defaults() -> None:
-    settings = Settings(generator="extractive")
-    assert settings.generator == "extractive"
-    assert settings.openai_model == "gpt-4o-mini"
-    assert settings.retrieval_limit == 4
-
-
 def test_resource_defaults_are_resolved_when_settings_is_constructed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -30,6 +23,10 @@ def test_resource_defaults_are_resolved_when_settings_is_constructed(
     assert calls == ["data", "docs"]
     assert settings.data_dir == tmp_path
     assert settings.docs_dir == tmp_path
+    # Constructor defaults (merged from the former defaults test).
+    assert settings.generator == "extractive"
+    assert settings.openai_model == "gpt-4o-mini"
+    assert settings.retrieval_limit == 4
 
 
 @pytest.mark.asyncio

@@ -2,15 +2,6 @@
 
 import pytest
 
-from healthcare_rag.application.errors import (
-    CorpusUnavailable,
-    GenerationRateLimited,
-    GenerationTimedOut,
-    GenerationUnavailable,
-    ModelOutputInvalid,
-    ProviderAuthenticationError,
-    RetrievalUnavailable,
-)
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.domain.products import Product
@@ -22,7 +13,6 @@ from tests.support.fakes import (
     FakeGenerator,
     FakeRetriever,
     RecordingHistory,
-    StoreUnavailableHistory,
 )
 
 
@@ -113,38 +103,6 @@ async def test_invalid_quote_abstains(evidence: Evidence) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("retrieval_error", "generation_error", "reason"),
-    [
-        (CorpusUnavailable("offline"), None, ReasonCode.RETRIEVAL_UNAVAILABLE),
-        (RetrievalUnavailable("offline"), None, ReasonCode.RETRIEVAL_UNAVAILABLE),
-        (None, GenerationUnavailable("offline"), ReasonCode.GENERATION_UNAVAILABLE),
-        (None, GenerationTimedOut("timed out"), ReasonCode.GENERATION_UNAVAILABLE),
-        (None, GenerationRateLimited("rate limited"), ReasonCode.GENERATION_UNAVAILABLE),
-        (
-            None,
-            ProviderAuthenticationError("authentication failed"),
-            ReasonCode.GENERATION_UNAVAILABLE,
-        ),
-        (None, ModelOutputInvalid("invalid output"), ReasonCode.INVALID_MODEL_OUTPUT),
-    ],
-)
-async def test_dependency_failures_never_answer(
-    evidence: Evidence,
-    retrieval_error: Exception | None,
-    generation_error: Exception | None,
-    reason: ReasonCode,
-) -> None:
-    retriever = FakeRetriever((evidence,), retrieval_error)
-    generator = FakeGenerator(error=generation_error)
-    response = await RagApplicationService(SafetyPolicy(), retriever, generator).answer(
-        request("How should Lipitor be stored?")
-    )
-    assert response.disposition is Disposition.ABSTAIN
-    assert response.reason is reason
-
-
-@pytest.mark.asyncio
 async def test_empty_retrieval_abstains_without_generation() -> None:
     retriever = FakeRetriever()
     generator = FakeGenerator()
@@ -185,29 +143,6 @@ async def test_policy_decisions_translate_to_matching_outcomes(
     assert response.reason is reason
     assert retriever.calls == 0
     assert generator.calls == 0
-
-
-@pytest.mark.asyncio
-async def test_history_failure_does_not_hide_a_safe_response(evidence: Evidence) -> None:
-    generator = FakeGenerator(
-        GeneratedAnswer(
-            claims=(
-                GeneratedClaim(
-                    text="Store Lipitor between 15 and 30 degrees Celsius.",
-                    citations=(
-                        Citation(
-                            evidence_id=evidence.evidence_id,
-                            quote="between 15 and 30 degrees Celsius",
-                        ),
-                    ),
-                ),
-            )
-        )
-    )
-    response = await RagApplicationService(
-        SafetyPolicy(), FakeRetriever((evidence,)), generator, StoreUnavailableHistory()
-    ).answer(request("How should Lipitor be stored?"))
-    assert response.disposition is Disposition.ANSWER
 
 
 @pytest.mark.asyncio

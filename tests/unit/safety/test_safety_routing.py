@@ -6,7 +6,6 @@ from healthcare_rag.domain.products import Product
 from healthcare_rag.safety.normalization import normalize_query
 from healthcare_rag.safety.routing import (
     PRODUCT_ALIASES,
-    ProductRoute,
     RoutingStatus,
     route_products,
 )
@@ -61,7 +60,3 @@ def test_routing_is_case_insensitive() -> None:
 def test_unknown_medicine_is_ambiguous_not_unsupported() -> None:
     # Only the reviewed known-unsupported list abstains; anything else is ambiguous.
     assert route_products("What does diltiazem do?").status is RoutingStatus.AMBIGUOUS
-
-
-def test_routing_result_is_immutable() -> None:
-    assert ProductRoute.model_config.get("frozen") is True

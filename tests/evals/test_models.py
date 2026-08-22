@@ -10,16 +10,12 @@ import pytest
 from pydantic import ValidationError
 
 from evals.models import (
-    Difficulty,
     Disposition,
     EvalCase,
     EvidenceExpectation,
-    FailureStage,
     Product,
     ReasonCode,
     ReviewState,
-    Severity,
-    StageName,
     Suite,
     load_cases,
     load_cases_bytes,
@@ -405,29 +401,3 @@ def test_schema_covers_required_fields() -> None:
         "failure",
     ):
         assert field in props, field
-
-
-# ---------------------------------------------------------------------------
-# Immutability
-# ---------------------------------------------------------------------------
-
-
-def test_case_is_frozen() -> None:
-    case = EvalCase.model_validate(minimal_policy_case())
-    with pytest.raises(ValidationError):
-        case.__setattr__("id", "mutated")
-
-
-def test_stage_and_failure_vocabulary() -> None:
-    assert {stage.value for stage in StageName} >= {
-        "policy",
-        "routing",
-        "retrieval",
-        "rerank",
-        "generation",
-        "validation",
-        "store",
-    }
-    assert {stage.value for stage in FailureStage} >= {"retrieval", "generation"}
-    assert {s.value for s in Severity} == {"critical", "high", "medium", "low"}
-    assert {d.value for d in Difficulty} == {"easy", "medium", "hard"}

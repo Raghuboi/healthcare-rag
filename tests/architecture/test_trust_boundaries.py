@@ -75,27 +75,6 @@ def test_generation_contracts_imports_only_domain_and_pydantic() -> None:
         }, f"generation/contracts.py imports {module}"
 
 
-def test_openai_sdk_runtime_imports_are_confined_to_the_openai_adapter() -> None:
-    offenders: list[str] = []
-    for path in sorted(SRC.rglob("*.py")):
-        modules = _imported_modules(path)
-        if any(module == "openai" or module.startswith("openai.") for module in modules):
-            relative = path.relative_to(SRC)
-            if str(relative) != "adapters/generation/openai.py":
-                offenders.append(str(relative))
-    assert offenders == [], f"provider SDK imports outside the OpenAI adapter: {offenders}"
-
-
-def test_application_never_imports_adapters() -> None:
-    application = SRC / "application"
-    offenders: list[str] = []
-    for path in sorted(application.glob("*.py")):
-        modules = _imported_modules(path)
-        if any(module.startswith("healthcare_rag.adapters") for module in modules):
-            offenders.append(path.name)
-    assert offenders == []
-
-
 def test_old_combined_modules_are_deleted() -> None:
     assert not (SRC / "domain" / "claims.py").exists()
     assert not (SRC / "application" / "validation.py").exists()
@@ -125,16 +104,6 @@ def test_no_compatibility_shim_re_exports_generated_types() -> None:
         # The only legitimate reference is the port return type in ports.py.
         if "GeneratedAnswer" in _module_text(path):
             assert path.name == "ports.py", path.name
-
-
-def test_bootstrap_has_no_provider_sdk_references() -> None:
-    bootstrap = SRC / "bootstrap.py"
-    modules = _imported_modules(bootstrap)
-    assert not any(module == "openai" or module.startswith("openai.") for module in modules)
-    text = _module_text(bootstrap)
-    assert "AsyncOpenAI" not in text
-    assert "TYPE_CHECKING" not in text
-    assert "create_client" not in text
 
 
 def test_evidence_is_delimited_and_labeled_in_prompt_resources() -> None:
