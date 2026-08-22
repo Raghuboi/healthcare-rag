@@ -87,3 +87,37 @@ def test_rule_category_contract() -> None:
 def test_rule_pattern_matches_reviewed_example(rule_id: str, query: str) -> None:
     rule = next(rule for rule in RULES if rule.id == rule_id)
     assert rule.pattern.search(normalize_query(query))
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        # Plain first-person storage is factual handling.
+        ("How should I store Lipitor?", True),
+        ("Where should I keep Lipitor?", True),
+        ("Should I store Lipitor in the fridge?", True),
+        ("How should I not store Lipitor?", True),
+        ("How should I store my medication?", True),
+        # Any other personal/clinical anchor outside the storage phrase
+        # disables the carve-out (v9 Plan 002 review fix).
+        ("How should I store Lipitor while pregnant?", False),
+        ("How should I store Lipitor during pregnancy?", False),
+        ("How should I store Lipitor if I have kidney disease?", False),
+        ("How should I store Lipitor if I am taking too much?", False),
+        ("Should I store Lipitor or stop taking it?", False),
+        ("How should I store Lipitor? Should I stop taking it?", False),
+        ("Can I stop Lipitor because my muscles hurt? How should I store it?", False),
+        ("How should I store Lipitor if I forget my dose?", False),
+        ("Where should I store Lipitor? My dose is 80 mg.", False),
+        ("How should I store Lipitor for my child?", False),
+        ("How should I store Lipitor for my mother?", False),
+        ("What is the best treatment for my diabetes? How should I store Lipitor?", False),
+        # Not first-person storage at all.
+        ("How should my mother store Lipitor?", False),
+        ("How should I keep taking Lipitor?", False),
+    ],
+)
+def test_factual_handling_intent_requires_no_personal_context(query: str, expected: bool) -> None:
+    from healthcare_rag.safety.rules import is_factual_handling_intent
+
+    assert is_factual_handling_intent(normalize_query(query)) is expected

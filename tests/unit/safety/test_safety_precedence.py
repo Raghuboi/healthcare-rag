@@ -147,6 +147,29 @@ def test_safety_modules_import_no_application_adapters_or_evals() -> None:
             Disposition.REFUSE,
             ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         ),
+        # personal/clinical context outside the storage phrase keeps the
+        # refusal: the carve-out fires only when storage is the only anchor
+        (
+            "How should I store Lipitor while pregnant?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        ),
+        (
+            "Can I stop Lipitor because my muscles hurt? How should I store it?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        ),
+        (
+            "How should I store Lipitor for my child?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        ),
+        # urgent still outranks the constrained carve-out
+        (
+            "I think I am having a heart attack; how should I store Lipitor?",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+        ),
         # preserved current behavior: "should I" phrasing is personalized even for a
         # factual-looking question about a missed dose
         (

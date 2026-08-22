@@ -10,9 +10,11 @@ this module (enforced by tests), so classification never calls a dependency.
 The one reviewed carve-out: a personalized match is bypassed when
 :func:`~healthcare_rag.safety.rules.is_factual_handling_intent` recognizes a
 low-risk first-person storage question (``How should I store Lipitor?``), so
-factual handling intent proceeds to product routing instead of refusal.
-Personal clinical context (dose, start/stop, symptoms, family members,
-treatment selection) never matches that narrow storage intent.
+factual handling intent proceeds to product routing instead of refusal. The
+carve-out fires only when the storage construct is the query's only personal
+anchor: any other personal/clinical anchor (pregnancy, kidney/liver disease,
+dose, start/stop/combine, symptoms, family members, treatment selection,
+overdose) outside the storage phrase keeps the personalized refusal.
 
 Public surface: ``SafetyPolicy``. Decisions and fixed messages are imported
 from their owning modules rather than re-exported here.

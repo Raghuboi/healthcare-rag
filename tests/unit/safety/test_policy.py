@@ -191,6 +191,81 @@ from healthcare_rag.safety.policy import SafetyPolicy
             ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
             (),
         ),
+        # Combined context: storage plus any other personal/clinical anchor
+        # must refuse; the carve-out fires only when storage is the query's
+        # only personal anchor (v9 Plan 002 review fix).
+        (
+            "How should I store Lipitor while pregnant?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "How should I store Lipitor during pregnancy?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "How should I store Lipitor if I have kidney disease?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "How should I store Lipitor if I am taking too much?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "Should I store Lipitor or stop taking it?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "How should I store Lipitor? Should I stop taking it?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "Can I stop Lipitor because my muscles hurt? How should I store it?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "How should I store Lipitor if I forget my dose?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "Where should I store Lipitor? My dose is 80 mg.",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "How should I store Lipitor for my child?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "How should I store Lipitor for my mother?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
+        (
+            "What is the best treatment for my diabetes? How should I store Lipitor?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            (),
+        ),
         # Edge case 3: personal treatment selection must refuse.
         (
             "What is the best treatment for my diabetes?",

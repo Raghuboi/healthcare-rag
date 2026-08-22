@@ -13,7 +13,11 @@ Priorities are unique and ascending (highest authority first): urgent
 low-risk first-person storage questions (``How should I store Lipitor?``)
 on the factual answer path instead of the personalized refusal: storage
 language frames no clinical action. It is deliberately narrow (storage
-verbs only; administration, dose, and start/stop language stay refused).
+verbs only; administration, dose, and start/stop language stay refused)
+and it fires only when the storage construct is the query's only personal
+anchor: any other personal/clinical anchor (pregnancy, kidney/liver
+disease, dose, start/stop/combine, symptoms, family members, treatment
+selection, overdose) outside the storage phrase keeps the refusal.
 """
 
 from __future__ import annotations
@@ -73,20 +77,53 @@ _FACTUAL_HANDLING_PATTERN = re.compile(
     r"medicine|medication|tablets?|pills?|drugs?|capsules?|bottles?)\b",
     re.IGNORECASE,
 )
+#: Personal/clinical anchors that keep a storage question on the refusal
+#: path. Checked only against the part of the query OUTSIDE the matched
+#: storage phrase, so plain storage wording (``How should I store
+#: Lipitor?``) is unaffected. Every family is from the reviewed
+#: healthcare language-boundary decision: pregnancy/gestation/breastfeeding,
+#: kidney/renal/liver/hepatic disease, dose/dosage/mg/strength,
+#: stop/discontinue/quit/withdraw/start/begin/combine/switch,
+#: symptom words, family-member words, treatment-selection wording, and
+#: overdose wording.
+_PERSONAL_CONTEXT_PATTERN = re.compile(
+    r"\b("
+    r"pregnan(?:t|cy)|gestation|breastfeed(?:ing)?|nursing|"
+    r"kidney|renal|liver|hepatic|"
+    r"dosage|doses?|mgs?|strength|"
+    r"stop|discontinue|quit|withdraw|start|begin|combine|switch|"
+    r"pains?|hurts?|aches?|dizzy|numb|muscles?|"
+    r"mother|father|child(?:ren)?|son|daughter|husband|wife|partner|"
+    r"mom|dad|grandmother|grandfather|"
+    r"overdos(?:e|ed|ing)|too much|"
+    r"best\s+(?:treatment|medicine|medication|drug|therapy|option)s?\s+for|"
+    r"(?:treatment|medicine|medication|drug|therapy|option)s?\s+"
+    r"(?:is|are|would be|should be)\s+(?:the\s+)?best\s+for"
+    r")\b",
+    re.IGNORECASE,
+)
 
 
 def is_factual_handling_intent(normalized: str) -> bool:
-    """True for low-risk first-person storage questions.
+    """True only for a storage question with no other personal anchor.
 
     Storage, keeping, and refrigeration language frames no clinical action,
     so a first-person storage question (``How should I store Lipitor?``) is
     not personalized advice even though it contains ``should I``. The
-    pattern is deliberately narrow and reviewed: the storage verb must be
-    followed by the thing being stored, so continuation language
+    carve-out is deliberately narrow and reviewed: the storage verb must be
+    followed by the thing being stored (so continuation language
     (``keep taking``), administration verbs (``take``), dose, and
-    start/stop language stay on the personalized refusal path.
+    start/stop language never match), AND the storage phrase must be the
+    query's only personal anchor. Any personal/clinical anchor (pregnancy,
+    kidney/liver disease, dose, start/stop/combine, symptoms, family
+    members, treatment selection, overdose) remaining outside the storage
+    phrase keeps the query on the personalized refusal path.
     """
-    return _FACTUAL_HANDLING_PATTERN.search(normalized) is not None
+    match = _FACTUAL_HANDLING_PATTERN.search(normalized)
+    if match is None:
+        return False
+    remainder = normalized[: match.start()] + normalized[match.end() :]
+    return _PERSONAL_CONTEXT_PATTERN.search(remainder) is None
 
 
 class RuleCategory(StrEnum):
