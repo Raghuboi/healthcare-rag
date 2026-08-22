@@ -16,7 +16,7 @@ invariants below.
 
 - Safety policy runs before retrieval or generation; urgent/refusal paths make zero RAG dependency calls.
 - Failures (retrieval, generation, parsing, citation, timeout, cancellation) only reduce authority to `abstain`.
-- Final user text is built from validated exact evidence quotations, never untrusted model claim text.
+- Final user text is built from validated exact evidence quotations, never untrusted model claim text; `SupportedClaim` carries only validated citations (no `text` field), so display text is derived from quotes by the renderer and untrusted prose cannot be serialized.
 - `answer` requires evidence; non-answer outcomes expose no evidence.
 - Raw health queries, answers, prompts, evidence, identifiers, secrets: never logged (sanitized metadata only).
 - No conversation state; nothing is persisted.
@@ -27,7 +27,7 @@ invariants below.
 ## Architecture rules
 
 - Import direction: `domain` imports nothing internal; `application` imports ports, not adapters; only `bootstrap.py` wires adapters and owns lifecycle; runtime never imports `tests`/`evals`.
-- Trust: generated content is untrusted; `support_answer` is the only factory for supported content and fails closed; `rendering.py` never imports generation types. Provider SDKs live only in `adapters/generation/openai.py` (optional, opt-in); faults map to the `application/errors.py` taxonomy.
+- Trust: generated content is untrusted; `support_answer` is the only factory for supported content and fails closed; `rendering.py` never imports generation types. `SupportedClaim` carries validated citations only and bounds (claims per answer, citations per claim, quote/claim length) live on the claim contracts. Provider SDKs live only in `adapters/generation/openai.py` (optional, opt-in); faults map to the `application/errors.py` taxonomy.
 - Only `RagApplicationService` runs the lifecycle (policy -> retrieval -> sufficiency -> generation -> validation -> outcome); it catches only repository-owned typed errors; defects and `CancelledError` propagate to the boundary. The CLI renders only the final outcome by exhaustive match, never preliminary output.
 - Never reintroduce a Docker/Weaviate or hosted vector-store requirement without a measured, ADR-backed decision.
 - Docs record exact commands and exit codes and stay consistent with `evals/baseline.json`; never claim unperformed verification.

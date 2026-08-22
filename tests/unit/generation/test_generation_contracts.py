@@ -98,6 +98,10 @@ def test_generated_claim_cannot_be_a_supported_claim() -> None:
     # A GeneratedAnswer instance must not be accepted as supported content.
     with pytest.raises(ValidationError):
         SupportedAnswer.model_validate(generated())
+    # The structural reason is that supported claims carry only validated
+    # citations; generated prose has no trusted field to land in.
+    assert "text" not in SupportedClaim.model_fields
+    assert "text" not in SupportedAnswer.model_fields
 
 
 def test_generated_types_are_never_supported_instances() -> None:
