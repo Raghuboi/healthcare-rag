@@ -12,6 +12,7 @@ Read root `AGENTS.md` and `CONTEXT.md` first.
 | `domain/reasons.py` | Outcome vocabulary | `Disposition`, `ReasonCode` |
 | `domain/evidence.py` | Evidence contracts | `Evidence`, `Citation` |
 | `domain/outcomes.py` | Final outcomes | `Answered`, `ClarificationRequired`, `Abstained`, `Refused`, `UrgentRedirect`, `AssistantOutcome`, `OUTCOME_ADAPTER` |
+| `domain/supported.py` | Trusted content types | `SupportedClaim`, `SupportedAnswer` |
 | `safety/decisions.py` | Typed policy verdict | `PolicyDecision` |
 | `safety/normalization.py` | Single normalization | `normalize_query` |
 | `safety/rules.py` | Typed rule table | `RULES`, `RuleSpec`, `RuleCategory` |
@@ -20,7 +21,6 @@ Read root `AGENTS.md` and `CONTEXT.md` first.
 | `safety/policy.py` | Policy orchestrator | `SafetyPolicy` |
 | `generation/contracts.py` | Untrusted output contracts | `GeneratedClaim`, `GeneratedAnswer`, `OUTPUT_SCHEMA_VERSION` |
 | `generation/prompts.py` | Prompt manifest + rendering | `load_prompt_manifest`, `get_prompt`, `render_prompt`, `format_evidence_blocks`, `SYSTEM_PROMPT_ID`, `USER_PROMPT_ID` |
-| `validation/domain.py` | Trusted content types | `SupportedClaim`, `SupportedAnswer` |
 | `validation/citations.py` | Trust transition | `support_answer`, `contains_prompt_instruction` |
 | `validation/normalization.py` | Span normalization | `normalize_span` |
 | `validation/rendering.py` | Trusted rendering | `render_supported` |
@@ -59,8 +59,9 @@ Read root `AGENTS.md` and `CONTEXT.md` first.
 - `safety/` imports only domain types and sibling `safety` modules.
 - `generation/` imports domain only; its contracts are consumed by
   `validation.citations` for the trust transition.
-- `validation/` imports domain + generation contracts (to reject untrusted
-  content); it never imports adapters or application.
+- `validation/` imports domain (including the trusted supported-content
+  types) + generation contracts (to reject untrusted content); it never
+  imports adapters or application.
 - `retrieval/` and `ingestion/` implement pure, deterministic algorithms and
   never import adapters, application, or the CLI.
 - `application/` imports domain and defines ports; it never imports adapters,

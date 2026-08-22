@@ -3,7 +3,7 @@
 Generators produce :class:`GeneratedClaim`/:class:`GeneratedAnswer`, which are
 untrusted provider output and must never be rendered directly. The only
 production path to trusted :class:`SupportedClaim`/:class:`SupportedAnswer`
-content (defined in :mod:`healthcare_rag.validation.domain`) is the
+content (defined in :mod:`healthcare_rag.domain.supported`) is the
 deterministic validator in :mod:`healthcare_rag.validation.citations`;
 rendering accepts only supported content. These types carry no behavior so
 the trust boundary stays explicit.

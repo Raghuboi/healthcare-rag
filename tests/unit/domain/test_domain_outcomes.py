@@ -17,8 +17,8 @@ from healthcare_rag.domain.outcomes import (
 )
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
+from healthcare_rag.domain.supported import SupportedAnswer, SupportedClaim
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
-from healthcare_rag.validation.domain import SupportedAnswer, SupportedClaim
 
 EVIDENCE = Evidence(
     evidence_id="evidence-12345678",

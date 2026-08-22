@@ -16,8 +16,8 @@ import re
 
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.supported import SupportedAnswer, SupportedClaim
 from healthcare_rag.generation.contracts import GeneratedAnswer
-from healthcare_rag.validation.domain import SupportedAnswer, SupportedClaim
 from healthcare_rag.validation.normalization import normalize_span
 
 # Deterministic, fail-closed detectors for prompt/system-instruction content

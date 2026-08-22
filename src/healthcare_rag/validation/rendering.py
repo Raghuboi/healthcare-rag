@@ -9,7 +9,7 @@ draft or unvalidated claim cannot even type-check here.
 
 from __future__ import annotations
 
-from healthcare_rag.validation.domain import SupportedAnswer
+from healthcare_rag.domain.supported import SupportedAnswer
 
 
 def render_supported(supported: SupportedAnswer) -> str:
