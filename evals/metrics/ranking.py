@@ -165,3 +165,49 @@ def macro_mean(values: Sequence[float | None]) -> float | None:
     if count == 0:
         return None
     return total / count
+
+
+METRIC_KEYS = (
+    "hit_at_1",
+    "hit_at_3",
+    "hit_at_5",
+    "recall_at_5",
+    "recall_at_10",
+    "reciprocal_rank",
+    "ndcg_at_5",
+    "ndcg_at_10",
+    "duplicate_evidence_rate",
+    "missing_critical_evidence",
+)
+
+
+def retrieval_metrics(report: dict[str, object]) -> dict[str, float]:
+    """Extract the canonical retrieval metric set from a backend report."""
+    metrics = report.get("metrics")
+    if not isinstance(metrics, dict) or not isinstance(metrics.get("retrieval"), dict):
+        raise ValueError("backend report missing retrieval metrics")
+    retrieval = metrics["retrieval"]
+    result: dict[str, float] = {}
+    for key in METRIC_KEYS:
+        value = retrieval.get(key)
+        if not isinstance(value, (int, float)):
+            raise ValueError(f"backend report missing metric {key}")
+        result[key] = float(value)
+    return result
+
+
+def case_outcomes(report: dict[str, object]) -> dict[str, bool]:
+    """Map every case id in a backend report to its boolean outcome."""
+    cases = report.get("cases")
+    if not isinstance(cases, list):
+        raise ValueError("backend report missing cases")
+    outcomes: dict[str, bool] = {}
+    for item in cases:
+        if not isinstance(item, dict):
+            raise ValueError("backend report contains malformed case")
+        case_id = item.get("id")
+        passed = item.get("passed")
+        if not isinstance(case_id, str) or not isinstance(passed, bool):
+            raise ValueError("backend report case outcome malformed")
+        outcomes[case_id] = passed
+    return outcomes

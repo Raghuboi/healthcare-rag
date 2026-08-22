@@ -19,14 +19,8 @@ knowledge of application ports:
   RRF fusion) with the reviewed `MORPH_FAMILIES` / `SECTION_INTENTS` tables.
 - `models.py`: `TokenizedDocument`, `ProductStats` — tokenization/statistics
   contracts shared with the index.
-- `dense.py`: `RetrievalConfig` (fingerprint-stable), `DenseIndex`,
-  `rank_dense`, `load_retrieval_config` — the optional dense candidate
-  machinery (experiment only).
 - `fusion.py`: `reciprocal_rank_fusion` — the optional BM25+dense RRF
   candidate (experiment only).
-- `reranking.py`: `RerankerConfig` (validated depths/outage policy,
-  fingerprint-stable), `apply_rerank_scores`, `load_reranker_config` — the
-  optional reranking candidate (experiment only).
 
 ## Rules
 

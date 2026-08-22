@@ -3,7 +3,7 @@
 Runs the same frozen retrieval suite twice through the real eval harness:
 ``original`` (original-only BM25) and ``planned`` (production planned BM25
 with bounded lexical variants and weighted RRF). Aggregation and the locked
-non-inferiority criteria are identical to ``evals.retriever_compare``: hard
+non-inferiority criteria are identical to ``evals.metrics.ranking``: hard
 gates pass, hit@5/MRR/nDCG@5 not below the original-only baseline, critical
 misses and duplicate evidence not above, and no previously passing case
 regresses. Promotion is decided only by this real final measurement.
@@ -16,23 +16,10 @@ import time
 from pathlib import Path
 
 from evals.execution import RANK_LIMIT, run_suite
+from evals.metrics.ranking import METRIC_KEYS, case_outcomes, retrieval_metrics
 from evals.models import Suite, load_cases_bytes
 from evals.reports import build_report, write_report
-from evals.retriever_compare import _case_outcomes, _retrieval_metrics
 from healthcare_rag.settings import Settings
-
-_METRIC_KEYS = (
-    "hit_at_1",
-    "hit_at_3",
-    "hit_at_5",
-    "recall_at_5",
-    "recall_at_10",
-    "reciprocal_rank",
-    "ndcg_at_5",
-    "ndcg_at_10",
-    "duplicate_evidence_rate",
-    "missing_critical_evidence",
-)
 
 
 async def run_query_planning_comparison(
@@ -72,15 +59,15 @@ async def run_query_planning_comparison(
         write_report(report, output / backend)
         reports[backend] = report
 
-    baseline_metrics = _retrieval_metrics(reports["original"])
-    baseline_cases = _case_outcomes(reports["original"])
+    baseline_metrics = retrieval_metrics(reports["original"])
+    baseline_cases = case_outcomes(reports["original"])
     rows: list[dict[str, object]] = []
     for backend in ("original", "planned"):
-        metrics = _retrieval_metrics(reports[backend])
+        metrics = retrieval_metrics(reports[backend])
         hard = reports[backend].get("hard_gates")
         if not isinstance(hard, dict):
             raise ValueError("backend report missing hard gates")
-        outcomes = _case_outcomes(reports[backend])
+        outcomes = case_outcomes(reports[backend])
         regressions = sorted(
             case_id
             for case_id, baseline_passed in baseline_cases.items()
@@ -103,7 +90,7 @@ async def run_query_planning_comparison(
                 "non_inferior": non_inferior,
                 "metrics": metrics,
                 "deltas_vs_original": {
-                    key: metrics[key] - baseline_metrics[key] for key in _METRIC_KEYS
+                    key: metrics[key] - baseline_metrics[key] for key in METRIC_KEYS
                 },
                 "regressed_case_ids": regressions,
             }

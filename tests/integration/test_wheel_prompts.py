@@ -19,8 +19,6 @@ from tests.support.paths import REPO_ROOT
 
 _REQUIRED_RESOURCE_PATHS = {
     "healthcare_rag/py.typed",
-    "healthcare_rag/corpus/configs/retrieval/minilm-l6-v2-rrf.yaml",
-    "healthcare_rag/corpus/configs/reranking/cross-encoder-minilm-l6.yaml",
     # Prompt resources (healthcare_rag/resources/prompts).
     "healthcare_rag/resources/prompts/manifest.json",
     "healthcare_rag/resources/prompts/answer/system.txt",

@@ -2,8 +2,7 @@
 
 import pytest
 
-from healthcare_rag.retrieval.dense import RankedCandidate
-from healthcare_rag.retrieval.fusion import reciprocal_rank_fusion
+from healthcare_rag.retrieval.fusion import RankedCandidate, reciprocal_rank_fusion
 
 
 def _candidate(evidence_id: str, rank: int, backend: str) -> RankedCandidate:

@@ -87,7 +87,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     """Dispatch index commands or run the one-shot/interactive assistant."""
-    if len(sys.argv) > 1 and sys.argv[1] in {"doctor", "build-index"}:
+    if len(sys.argv) > 1 and sys.argv[1] == "doctor":
         from healthcare_rag.cli.index_admin import main as index_admin_main
 
         raise SystemExit(index_admin_main(sys.argv[1:]))

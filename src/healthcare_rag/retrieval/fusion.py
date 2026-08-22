@@ -2,12 +2,31 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Literal
 
-from healthcare_rag.retrieval.dense import RankedCandidate
+FusionBackend = Literal["bm25", "dense", "rrf"]
 
-FusionBackend = Literal["bm25", "dense"]
+
+@dataclass(frozen=True)
+class RankedCandidate:
+    """One backend-ranked evidence ID with raw and bounded diagnostic scores."""
+
+    evidence_id: str
+    source_rank: int
+    raw_score: float
+    normalized_score: float
+    backend: FusionBackend
+
+    def __post_init__(self) -> None:
+        if self.source_rank < 1:
+            raise ValueError("source_rank must be positive")
+        if not math.isfinite(self.raw_score):
+            raise ValueError("raw_score must be finite")
+        if not 0 <= self.normalized_score <= 1:
+            raise ValueError("normalized_score must be between 0 and 1")
 
 
 def reciprocal_rank_fusion(

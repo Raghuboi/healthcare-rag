@@ -37,10 +37,6 @@ class RetrievalUnavailable(OperationalError):
     )
 
 
-class RerankerUnavailable(RetrievalUnavailable):
-    """The optional reranker could not load or score its bounded candidates."""
-
-
 class GenerationUnavailable(OperationalError):
     """The generation dependency is unavailable."""
 
