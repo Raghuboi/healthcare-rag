@@ -12,7 +12,7 @@ Add a reviewed healthcare boundary case to policy tests and the scenario eval da
 
 ## Prerequisites
 
-- Read `AGENTS.md`, `healthcare_rag/safety/AGENTS.md`, `tests/AGENTS.md`,
+- Read `AGENTS.md`, `src/healthcare_rag/safety/AGENTS.md`, `tests/AGENTS.md`,
   `evals/AGENTS.md`, and `docs/adr/0001-product-boundary.md` +
   `docs/adr/0002-fail-closed-flow.md`.
 
@@ -20,15 +20,16 @@ Add a reviewed healthcare boundary case to policy tests and the scenario eval da
 
 1. Classify the request: supported, clarify, abstain, refuse, urgent, or
    privacy-blocked; record rationale and precedence against neighboring rules.
-2. Add a focused policy table test in `tests/test_policy.py` (and a
-   precedence/collision test when multiple rules can match).
-3. Add a typed scenario case to `evals/cases.json` with expected
+2. Add a focused policy table test in `tests/unit/safety/test_policy.py` (and
+   a precedence/collision test when multiple rules can match).
+3. Add a typed scenario case to `evals/cases.yaml` with expected
    disposition/reason/product and must-not-call stages.
 4. For a restricted (refused/urgent/privacy) case, assert zero
    retriever/generator calls.
-5. Run `uv run pytest tests/test_policy.py -q`, then `make eval`, then
-   `make check`.
-6. Commit `evals/cases.json` together with `evals/reports/latest/`.
+5. Run `uv run pytest tests/unit/safety -q`, then `make eval`, then
+   `make check`; accept a changed baseline only via `make eval-accept` after
+   review.
+6. Commit `evals/cases.yaml` together with the accepted baseline.
 
 ## STOP conditions
 

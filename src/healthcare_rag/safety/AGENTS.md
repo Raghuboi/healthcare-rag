@@ -18,9 +18,9 @@ The `safety` package is a small deterministic capability with single-responsibil
 - `messages.py` — immutable fixed user copy (`URGENT_MESSAGE`,
   `REFUSAL_MESSAGE`, `PRIVACY_MESSAGE`, ...) in the frozen `PolicyMessages`
   spec; no interpolation, no generated advice.
-- `policy.py` — orchestrator only: exact precedence and the stable public
-  re-exports (`SafetyPolicy`, `PolicyDecision`, `URGENT_MESSAGE`,
-  `REFUSAL_MESSAGE`, `PRIVACY_MESSAGE`).
+- `policy.py` — orchestrator only: exact precedence. Exports `SafetyPolicy`
+  only; `PolicyDecision` lives in `decisions.py` and
+  `URGENT_MESSAGE`/`REFUSAL_MESSAGE`/`PRIVACY_MESSAGE` live in `messages.py`.
 
 ## Invariants
 
@@ -34,7 +34,7 @@ The `safety` package is a small deterministic capability with single-responsibil
 - Prompt/system extraction attempts are refused.
 - Mixed/ambiguous products clarify; unsupported products abstain.
 - A rule change must add: a table test, a precedence/collision test where
-  multiple rules can match, and a reviewed `evals/cases.json` scenario case.
+  multiple rules can match, and a reviewed `evals/cases.yaml` scenario case.
 - Restricted (refused/urgent/privacy) cases assert zero downstream calls.
 - Dispositions and reason codes are stable; never weaken one to reduce
   false positives without a reviewed case matrix.
@@ -46,7 +46,7 @@ The `safety` package is a small deterministic capability with single-responsibil
 ## Commands
 
 ```bash
-uv run pytest tests/test_policy.py tests/test_safety_*.py -q
+uv run pytest tests/unit/safety -q
 make eval
 make check
 ```

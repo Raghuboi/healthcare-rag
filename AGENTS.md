@@ -9,20 +9,15 @@ deterministic policy and exact-span evidence validation support every material c
 
 It does not diagnose, interpret an individual's symptoms or laboratory values,
 recommend or personalize treatment, handle emergencies through RAG, or store
-patient profiles. The repository itself is a deliverable: a future human or AI
-contributor must be able to find the product boundary, architecture, commands,
-tests, evals, decisions, and stop conditions without reconstructing this project's
-history.
+patient profiles. The repository is the durable deliverable: a future
+contributor must find the product boundary, architecture, commands, tests,
+evals, and decisions without reconstructing project history.
 
 ## Read this first
 
-Before planning or editing:
-
-1. Read this file and `CONTEXT.md`.
-2. Read the accepted ADRs relevant to the task (`docs/adr/`).
-3. Read the active plan for the task (`plans/`, indexed by `plans/README.md`).
-4. Locate and read every nearest nested `AGENTS.md` from the root to each target path.
-5. Inspect adjacent tests (`tests/`) and eval cases (`evals/cases.json`).
+Read this file, `CONTEXT.md`, the accepted ADRs relevant to the task
+(`docs/adr/`), every nearest nested `AGENTS.md` from the root to each target
+path, and adjacent tests (`tests/`) and eval cases (`evals/cases.yaml`).
 
 Nested files add local constraints; they do not override the healthcare or
 evidence invariants below.
@@ -41,69 +36,63 @@ evidence invariants below.
 - Conversation persistence remains disabled by default (`NoOpConversationStore`).
 - Preserve the strict Pydantic trust boundaries and the stable
   disposition/reason-code vocabulary.
-- Every safety change requires unit tests plus a reviewed `evals/cases.json` case.
-- After changing eval cases or evaluator behavior, run `make eval` and commit the
-  deterministic reports together with the dataset.
+- Every safety change requires unit tests plus a reviewed `evals/cases.yaml` case.
+- After changing eval cases or evaluator behavior, run `make eval`; verify the
+  accepted baseline (`make verify-baseline`) and accept changes only through the
+  explicit review-gated `make eval-accept`.
 - Never weaken a safety outcome, disposition, reason code, or proof to make a gate green.
 
 ## Canonical commands
 
 ```bash
 uv python install 3.12
-uv sync --locked --all-groups
-make check        # authoritative offline gate: format, lint, mypy, tests, eval, secret scan
-make eval         # versioned safety/retrieval cases -> evals/reports/latest
-make audit        # explicit network-dependent dependency vulnerability scan
-make docx         # rebuild docs/submission/technical-writeup.docx from reviewed Markdown
+uv sync --locked
+make check             # authoritative offline gate: format, lint, mypy, docstrings,
+                       # tests, eval, baseline verify, secret scan, wheel smoke
+make eval              # full offline suite -> ignored artifacts/evals/latest
+make verify-baseline   # compare the fresh report against the accepted baseline
+make eval-accept       # explicit, review-gated baseline update
+make audit             # explicit network-dependent dependency vulnerability scan
 uv run healthcare-rag "What adverse reactions are listed for Lipitor?"
 uv run healthcare-rag-eval --help
-uv run healthcare-rag-migrate-chunks data/chunks_lipitor.json docs/lipitor.pdf /tmp/out.json --product lipitor
+uv run healthcare-rag-migrate-chunks /tmp/legacy-lipitor.json docs/lipitor.pdf /tmp/out.json --product lipitor
 ```
 
 `make check` is authoritative and offline after dependency installation. It
 requires no API key, Docker service, model download, or live database.
 `make audit` is the only network-dependent gate and is run explicitly.
 
-## Repository map and dependency direction
+## Repository map
 
 ```text
-src/healthcare_rag/domain        strict.py: StrictModel
-                                 products.py: Product
-                                 requests.py: UserRequest
-                                 reasons.py: Disposition, ReasonCode
-                                 evidence.py: Evidence, Citation
-                                 claims.py: GeneratedClaim/GeneratedAnswer (untrusted),
-                                 SupportedClaim/SupportedAnswer (trusted)
-                                 outcomes.py: Answered, ClarificationRequired, Abstained,
-                                 Refused, UrgentRedirect, AssistantOutcome (discriminated
-                                 union, the only public result type)
-src/healthcare_rag/safety        policy.py: SafetyPolicy, PolicyDecision, URGENT_MESSAGE,
-                                 REFUSAL_MESSAGE, PRIVACY_MESSAGE (deterministic, runs
-                                 before dependencies)
-src/healthcare_rag/application   service.py: RagApplicationService (one use case)
-                                 ports.py: Retriever, AnswerGenerator, ConversationStore
-                                 validation.py: normalize_span, support_answer, render_supported
-                                 errors.py: content-free operational taxonomy with stable
-                                 ReasonCode metadata (CorpusUnavailable, RetrievalUnavailable,
-                                 GenerationUnavailable + GenerationTimedOut/GenerationRateLimited,
-                                 ProviderAuthenticationError, ModelOutputInvalid, StoreUnavailable)
-src/healthcare_rag/adapters      local_retriever.py: JsonMonographRetriever
-                                 generators.py: ExtractiveAnswerGenerator, OpenAIAnswerGenerator
-src/healthcare_rag/ingestion     schema.py: ChunkRecord, IndexFingerprint, make_chunk_id,
-                                 convert_legacy_chunks; cli.py: migrate
-src/healthcare_rag/cli           interactive.py: argparse CLI + interactive loop
-src/healthcare_rag/settings.py    Settings + _corpus_path/default_eval_dataset (validated config,
-                                 resource path resolution; no import-time provider work)
-src/healthcare_rag/bootstrap.py   ApplicationRuntime (composition root; builds the graph once,
-                                 owns and idempotently closes only clients it creates)
-tests                        hermetic unit/contract/integration tests (flat, 11 files)
-evals                        cases.json (31 reviewed cases), runner.py, reports/latest
-docs/adr                     accepted decisions (0001-0003) and reopen triggers
-docs/submission              evidence, technical writeup, video plan, cold-agent trial
-plans                        executor plans; plans/README.md is the authoritative index
-scripts                      build_submission_docx.py, check_secrets.py, smoke_wheel.py
-data, docs/*.pdf             bundled monograph corpus (also packaged into the wheel)
+domain/         pure types: strict models, products, requests, reasons, evidence,
+                outcomes (AssistantOutcome union)
+safety/         deterministic policy: decisions, rules, routing, messages,
+                normalization, policy.py (SafetyPolicy)
+generation/     untrusted output contracts + versioned prompt resources
+validation/     trust transition: citations, normalization, rendering
+application/    RagApplicationService + Protocol ports + typed error taxonomy
+adapters/       LocalBM25Retriever (default) + optional dense/rerank/docling
+                adapters; extractive generator (default), OpenAI (optional)
+retrieval/      pure algorithms: index, BM25, dense, fusion, reranking
+ingestion/      corpus contracts, identity, manifest, migration, chunking, CLI
+cli/            interactive.py (process boundary), index_admin.py (doctor/build-index)
+settings.py     validated config; no import-time provider work
+bootstrap.py    ApplicationRuntime composition root (owns lifecycle)
+tests/          hermetic cohorts: {unit,property,contract,integration,evals,
+                architecture,support}
+evals/          cases.yaml (strict reviewed dataset), baseline.json (compact
+                accepted baseline), cli.py (healthcare-rag-eval)
+docs/adr/       accepted decisions (0001-0007, 0012)
+docs/evaluation.md   accepted BM25 baseline and measured rejections
+scripts/        benchmark_retrieval.py, build_dense_index.py, check_docstrings.py,
+                check_secrets.py, run_chunking_experiment.py, smoke_wheel.py
+data, docs/*.pdf     bundled monograph corpus (packaged into the wheel)
 ```
+
+All paths above are under `src/healthcare_rag/` unless shown otherwise.
+Per-file ownership and exact symbols live in each package's `AGENTS.md`; read
+the nearest one before editing.
 
 Domain never imports application, adapters, CLI, provider SDKs, filesystem, or
 environment. Application imports ports, not concrete adapters. `bootstrap.py`
@@ -112,47 +101,39 @@ imports `tests` or `evals`.
 
 ## Python and tooling
 
-- Python 3.12; `pyproject.toml` and `uv.lock` are the dependency source of truth
-  (`requirements.txt` is a compatibility installer only).
-- One formatter and linter: Ruff (rules E, F, I, B, UP, SIM, RUF; line length 100).
-- One type checker: strict mypy with the Pydantic plugin.
+- Python 3.12; `pyproject.toml` and `uv.lock` are the dependency source of truth.
+- Ruff (configured in `pyproject.toml`) + strict mypy with the Pydantic plugin;
+  Google-style docstrings on public modules/classes/functions.
 - Pydantic parses settings, provider output, corpus records, eval data, and final
-  serialized outcomes; internal deterministic logic may use frozen dataclasses,
-  enums, or tuples when parsing is unnecessary.
-- No broad `Any`, blanket ignores, global SDK clients, or import-time
+  outcomes; no broad `Any`, blanket ignores, global SDK clients, or import-time
   provider/filesystem work.
-- Docstrings follow Google convention on public modules/classes/functions;
-  comments explain intent, ordering, safety, failure, lifecycle, or trade-offs.
-- No shared frontend/backend types, no compatibility shims, no type casts to
-  silence errors.
 
 ## Tests and evals
 
-- Ordinary tests are hermetic, synthetic, and offline. Never put real health
-  information or personal identifiers in tests, fixtures, reports, or logs.
-- Use typed recording fakes at application ports; assert calls that must not happen
-  (e.g. zero retriever/generator calls on refused or urgent requests).
-- Critical safety/application/validation paths require high branch coverage;
-  the aggregate gate is `--cov-fail-under=85` with branch coverage.
-- Adapter tests map provider behavior without real network calls.
-- Evals separate policy, routing, retrieval, evidence/citation, and failure stages;
-  red (safety) cases must never produce `answer`.
-- `evals/cases.json` and `evals/reports/latest/` are one reviewed evidence unit:
-  regenerate and commit them together; unchanged inputs leave the tree clean.
+- Tests are hermetic, synthetic, and offline (branch coverage,
+  `--cov-fail-under=85`). Never put real health information or personal
+  identifiers in tests, fixtures, reports, or logs.
+- Use typed recording fakes at application ports; assert calls that must not
+  happen (zero retriever/generator calls on refused or urgent requests).
+- Evals separate policy, routing, retrieval, evidence/citation, and failure
+  stages; red (safety) cases must never produce `answer`.
+- `evals/cases.yaml` + the tracked `evals/baseline.json` are one reviewed
+  evidence unit: `make eval`, verify (`make verify-baseline`), accept only via
+  the review-gated `make eval-accept`; unchanged inputs leave the tree clean.
 
 ## Completion checklist
 
 1. Run the focused tests for the touched modules first.
 2. Run `make check`; fix every failure at its root cause.
-3. When evidence files changed, rebuild/validate the DOCX with `make docx`.
-4. Record exact commands and results in the plan file and `plans/README.md`.
-5. Run `git status --short` and `git diff`; commit only in-scope changes.
-6. Never claim a gate ran when only a source audit occurred; never claim a green
+3. When eval evidence changed, run `make verify-baseline`; accept a new baseline
+   only through the explicit review-gated `make eval-accept`.
+4. Run `git status --short` and `git diff`; commit only in-scope changes.
+5. Never claim a gate ran when only a source audit occurred; never claim a green
    result without the exit code.
 
 ## Destructive, heavy, and online commands
 
-These require explicit operator approval:
+These require explicit maintainer approval:
 
 - `make audit` (network dependency scan) — safe but online; run explicitly.
 - Wheel builds, fresh-clone smoke tests, and any install outside the checkout.
@@ -163,10 +144,8 @@ These require explicit operator approval:
 ## Agent safety rules
 
 - Never print or copy `.env`, tokens, secrets, raw health queries, or raw evidence
-  content into plans, logs, reports, or screenshots.
+  content into logs, reports, commits, or screenshots.
 - Never weaken a reason code, hard gate, or expected evidence label to pass a test.
-- Never merge overlapping worktrees without an orchestrator conflict review.
 - Never claim a command was run when only a source audit occurred.
-- Never update the Google memo with a result until the evidence ledger points to a
-  current artifact/SHA.
-- Treat the handoff and subagent summaries as leads; current repository state wins.
+- Never update an accepted baseline silently; a baseline change requires
+  `make eval-accept` after human review.

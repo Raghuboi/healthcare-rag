@@ -12,14 +12,14 @@ root_packages =
 include_external_packages = True
 
 # ---------------------------------------------------------------------------
-# Layer direction (Plan 011). Every contract is a `forbidden` contract with an
-# explicit source/forbidden list; there is deliberately NO broad ignore list.
+# Layer direction. Every contract is a `forbidden` contract with an explicit
+# source/forbidden list; there is deliberately NO broad ignore list.
 # ---------------------------------------------------------------------------
 
 # domain may import other domain modules and `validation` ONLY: the
-# SupportedAnswer typing bridge in domain/outcomes.py (Plan 007 chose
-# validation.domain as the trusted content type referenced by the outcome
-# model). Everything above domain is forbidden.
+# SupportedAnswer typing bridge in domain/outcomes.py chose validation.domain
+# as the trusted content type referenced by the outcome model. Everything
+# above domain is forbidden.
 [importlinter:contract:domain-layer]
 name = Domain imports only domain and validation
 type = forbidden

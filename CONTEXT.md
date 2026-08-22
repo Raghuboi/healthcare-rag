@@ -48,7 +48,7 @@ prompt/system extraction, then personalized requests, then product routing
 - **Supported claim/excerpt:** candidate resolved by deterministic validation
   against current evidence.
 - **Canonical corpus record:** strict versioned chunk record with a stable
-  evidence ID and provenance (`src/healthcare_rag/ingestion/schema.py`).
+  evidence ID and provenance (`src/healthcare_rag/ingestion/models.py`).
 - **Corpus manifest/fingerprint:** source/schema/config fingerprint and expected
   record inventory.
 - **Local index:** immutable precomputed lexical retrieval state built once at

@@ -11,14 +11,21 @@ Concrete implementations of the application ports:
   (canonical-only; missing/stale/legacy corpus raises typed `CorpusUnavailable`
   with the original cause preserved). The request path performs zero file
   reads, hashing, tokenization of the corpus, or index rebuilds.
+- `retrieval/local_dense.py`: `LocalDenseRetriever`, `LocalHybridRetriever`,
+  `SentenceTransformerEmbedder`, `build_dense_index`, `load_dense_index` —
+  optional dense/hybrid candidates (experiment only; never the default).
 - `generation/extractive.py`: `ExtractiveAnswerGenerator` (default; quotes
   bounded local evidence).
 - `generation/openai.py`: `OpenAIAnswerGenerator` (optional; only active when
-  the operator configures it, and still behind the same policy and
-  validator), `OwnedOpenAIGenerator` (adapter-owned wrapper holding the
-  provider client privately with a public `.generator` and an async
-  `close`), `create_owned_generator(api_key, model)` (factory the
-  composition root uses; the wrapper owns the returned client's lifecycle).
+  explicitly configured, and still behind the same policy and validator),
+  `OwnedOpenAIGenerator` (adapter-owned wrapper holding the provider client
+  privately with a public `.generator` and an async `close`),
+  `create_owned_generator(api_key, model)` (factory the composition root uses;
+  the wrapper owns the returned client's lifecycle).
+- `reranking/cross_encoder.py`: `CrossEncoderReranker`, `RerankingRetriever`,
+  `NoReranker` — optional reranking candidate (experiment only).
+- `ingestion/docling.py`: Docling converter/chunker adapters for the optional
+  structured-chunking experiment (never the default chunker).
 
 ## Rules
 
@@ -52,9 +59,13 @@ Concrete implementations of the application ports:
 ## Focused verification
 
 ```bash
-uv run pytest tests/test_adapters_generation.py tests/test_adapter_error_mapping.py \
-  tests/test_local_pipeline.py tests/test_retrieval_adapter.py \
-  tests/test_retrieval_index.py tests/test_retrieval_bm25.py -q
+uv run pytest tests/contract/test_retriever_adapter.py \
+  tests/contract/test_generator_adapters.py tests/contract/test_adapter_error_mapping.py \
+  tests/contract/adapters/retrieval/test_local_dense.py \
+  tests/contract/adapters/reranking/test_cross_encoder.py \
+  tests/contract/adapters/ingestion/test_docling.py \
+  tests/integration/test_local_pipeline.py tests/unit/retrieval/test_retrieval_index.py \
+  tests/unit/retrieval/test_retrieval_bm25.py -q
 uv run mypy src/healthcare_rag/adapters
 make check
 ```

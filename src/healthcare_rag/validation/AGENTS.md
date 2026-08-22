@@ -38,7 +38,7 @@ trusted supported content:
 ## Focused verification
 
 ```bash
-uv run pytest tests/test_citations.py tests/test_rendering.py tests/test_generation_contracts.py -q
+uv run pytest tests/unit/validation -q
 uv run mypy src/healthcare_rag/validation
 make check
 ```

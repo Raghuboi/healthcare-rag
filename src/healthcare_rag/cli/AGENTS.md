@@ -11,13 +11,18 @@ discriminated union of `Answered`, `ClarificationRequired`, `Abstained`,
 `assert_never` on the catch-all, so a new outcome variant fails type
 checking until it is rendered.
 
+`index_admin.py`: the `doctor` (read-only index status) and `build-index`
+(explicit dense-index build) subcommands used by the optional retrieval
+experiments.
+
 ## Rules
 
 - The CLI is the interface/process boundary: unexpected programming defects are
   reported here and must not be swallowed into a plausible answer.
 - Never render preliminary, raw, streaming, or unvalidated model output.
-- Final user text comes from the application's validated rendering path
-  (`application/validation.render_answer`), not from re-formatting model text.
+- Final user text comes from the validated rendering path
+  (`healthcare_rag.validation.rendering.render_supported`), not from
+  re-formatting model text.
 - No raw health queries or answers are logged; keep the process boundary quiet
   about sensitive content.
 - `bootstrap.ApplicationRuntime` (an async context manager) owns wiring and
@@ -30,7 +35,8 @@ checking until it is rendered.
 ## Focused verification
 
 ```bash
-uv run pytest tests/test_cli.py -q
+uv run pytest tests/contract/test_cli.py tests/contract/test_cli_failures.py \
+  tests/contract/test_index_admin.py -q
 uv run healthcare-rag "What adverse reactions are listed for Lipitor?"
 uv run healthcare-rag --help
 make check

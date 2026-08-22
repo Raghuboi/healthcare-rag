@@ -16,12 +16,27 @@ Every request ends in one explicit disposition:
 
 Policy is deterministic and runs before dependencies. Retrieval, generation, parsing, and citation failures can only reduce authority to `abstain`. Raw health content is not logged, and conversation persistence is disabled by default.
 
-## Fresh clone
+## Architecture
+
+```text
+CLI
+ -> SafetyPolicy (trusted deterministic code)
+ -> LocalBM25Retriever (deterministic routing + immutable startup index)
+ -> AnswerGenerator (extractive default or optional OpenAI)
+ -> exact-span citation validator
+ -> final AssistantOutcome renderer (exhaustive match on the discriminated union)
+```
+
+Application-owned `Protocol` ports keep provider details outside the domain. `NoOpConversationStore` is the default; persistence requires an explicit adapter and a deliberate policy decision.
+
+The composition root (`bootstrap.py`) builds the dependency graph once and closes only the clients it creates. The wheel includes the reviewed corpus and eval dataset, so the CLI and offline eval also run from a non-editable install outside the checkout (`scripts/smoke_wheel.py` proves this).
+
+## Install and run
 
 Prerequisites: Git, uv 0.12+, and Python 3.12 (uv can install it).
 
 ```bash
-git clone git@github.com:Raghuboi/healthcare-rag.git
+git clone https://github.com/Raghuboi/healthcare-rag.git
 cd healthcare-rag
 uv python install 3.12
 uv sync --locked
@@ -29,8 +44,6 @@ make check
 ```
 
 No API key, Docker service, model download, or network call is required after dependency installation for the default test/eval/runtime path.
-
-## Run
 
 One-shot local answer:
 
@@ -53,24 +66,32 @@ GENERATOR=openai uv run healthcare-rag "How should metformin be stored?"
 
 Model output cannot bypass hard policy or exact-span citation validation.
 
-## Development
-
-```bash
-make check   # format/Ruff/imports/mypy/docstrings/tests/eval/secrets/wheel smoke
-make eval    # versioned safety/retrieval cases -> evals/reports/latest
-make audit   # dependency vulnerability scan
-make docx    # rebuild the submission DOCX from reviewed Markdown
-```
-
 Migrate a reviewed legacy chunk file to the canonical provenance envelope:
 
 ```bash
-uv run healthcare-rag-migrate-chunks data/chunks_lipitor.json docs/lipitor.pdf /tmp/out.json --product lipitor
+uv run healthcare-rag-migrate-chunks /tmp/legacy-lipitor.json docs/lipitor.pdf /tmp/out.json --product lipitor
 ```
 
-Blocking tests are hermetic. `pyproject.toml` and `uv.lock` are the dependency source of truth. The unsafe speculative implementation and its unused framework/OCR/vector-store dependencies were removed after baseline evidence was captured; Git history preserves them for comparison.
+## Local quality and evaluation
 
-Optional local dense retrieval is an explicit experiment, not the default:
+```bash
+make check             # format, Ruff lint + import contracts, strict mypy, docstrings, tests,
+                       # offline eval, baseline verification, secret scan, wheel smoke
+make eval              # full offline suite -> ignored artifacts/evals/latest
+make verify-baseline   # compare the fresh report against the accepted baseline
+make eval-accept       # explicit, review-gated baseline update
+make audit             # explicit network-dependent dependency vulnerability scan
+```
+
+`make check` is authoritative, hermetic, and offline after dependency installation. It requires no API key, Docker service, model download, or live database; `make audit` is the only network-dependent gate and is run explicitly.
+
+`evals/cases.yaml` and the tracked `evals/baseline.json` are one reviewed evidence unit. `docs/evaluation.md` records the accepted BM25 baseline and the measured rejections. After changing a case or evaluator, run `make eval`; accept a new baseline only through the explicit review-gated `make eval-accept`. With unchanged inputs, `make check` rewrites identical bytes and leaves the tree clean.
+
+Blocking tests are hermetic. `pyproject.toml` and `uv.lock` are the dependency source of truth. Importable code lives under `src/healthcare_rag/`; the repository root contains no shadowing package directory, so an uninstalled import cannot accidentally resolve against the checkout.
+
+## Optional measured experiments
+
+Dense retrieval, reciprocal-rank fusion, and reranking are explicit, measured experiments — never the default. They require their optional dependency groups and are evaluated on the same frozen reviewed suite:
 
 ```bash
 uv run healthcare-rag doctor --format json
@@ -80,10 +101,9 @@ make dense-index-build
 make compare-retrievers
 ```
 
-The pinned dense and equal-weight RRF candidates are independently reported under `artifacts/evals/retriever-comparison/`. Both failed blocking retrieval gates, so BM25 remains the runtime default. No dense model or matrix ships in the default wheel.
+Pinned candidates are compared on the reviewed suite with full provenance; results are written to the git-ignored local directory `artifacts/evals/retriever-comparison/`. The dense and equal-weight RRF candidates failed the blocking retrieval gates, so BM25 remains the runtime default. No dense model or matrix ships in the default wheel.
 
-A bounded pinned CrossEncoder can also be evaluated explicitly after building
-the dense index:
+A bounded pinned CrossEncoder can be evaluated explicitly after building the dense index:
 
 ```bash
 uv sync --group retrieval-rerank
@@ -91,28 +111,7 @@ make dense-index-build
 make compare-reranker
 ```
 
-The measured CrossEncoder candidate improved hit@5 but regressed MRR/top-1,
-retained one blocking miss, and exceeded the latency budget. ADR-0007 rejects
-promotion; model weights and matrices do not ship in the default wheel.
-
-Importable code lives under `src/healthcare_rag/`; the repository root contains no shadowing package directory, so an uninstalled import cannot accidentally resolve against the checkout. The wheel includes the reviewed corpus and eval dataset, so the CLI and offline eval also run from a non-editable install outside the checkout (`scripts/smoke_wheel.py` proves this).
-
-`evals/cases.yaml` and `evals/reports/latest/` are one reviewed evidence unit. After changing a case or evaluator, run `make eval` and commit the deterministic JSON/Markdown reports with the dataset. With unchanged inputs, `make check` rewrites identical bytes and leaves the tree clean.
-
-## Architecture
-
-```text
-CLI
- -> SafetyPolicy (trusted deterministic code)
- -> LocalBM25Retriever (deterministic routing + immutable startup index)
- -> AnswerGenerator (extractive default or optional OpenAI)
- -> exact-span citation validator
- -> final AssistantOutcome renderer (exhaustive match on the discriminated union)
-```
-
-Application-owned `Protocol` ports keep provider details outside the domain. `NoOpConversationStore` is the default; persistence requires an explicit future operator adapter and policy decision.
-
-See `docs/adr/` for product-boundary, fail-closed-flow, reproducibility, and measured-retrieval-scope decisions. `plans/README.md` maps the executor sequence and remaining operator-owned handoff; `docs/submission/cold-agent-trial.md` records the independent onboarding proof.
+The measured CrossEncoder candidate improved hit@5 but regressed MRR/top-1, retained one blocking miss, and exceeded the latency budget. ADR-0007 rejects promotion; model weights and matrices do not ship in the default wheel. Structured chunking (Docling) was likewise measured and rejected; the legacy chunking remains the default.
 
 ## Known limits
 
@@ -120,3 +119,9 @@ See `docs/adr/` for product-boundary, fail-closed-flow, reproducibility, and mea
 - Source currency is represented by content hashes; this repository does not automatically fetch newer regulatory documents.
 - The local BM25 baseline is measured by reviewed cases but is not a clinical evaluation.
 - No claim of clinical validation, regulatory compliance, production hosting, or patient-record suitability is made.
+
+## References
+
+- `docs/adr/` — accepted architecture decisions (product boundary, fail-closed flow, reproducible baseline, measured retrieval scope, chunking/BM25 retention, CrossEncoder rejection, eval orchestration).
+- `docs/evaluation.md` — the accepted BM25 baseline and the measured rejections.
+- `AGENTS.md` — contributor instructions. Nested `AGENTS.md` files exist under `docs/`, `evals/`, `tests/`, and each `src/healthcare_rag/*` package; read the nearest one before editing a path.
