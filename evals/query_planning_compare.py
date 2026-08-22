@@ -22,7 +22,7 @@ failed": the holdout's 6 critical retrieval targets are reported as
 language is "zero critical retrieval regressions" + aggregate
 non-inferiority.
 
-Warm-latency promotion evidence (v9 reviewer finding 4): each dataset's
+Warm-latency promotion evidence: each dataset's
 retrieval queries are re-run warm ``WARM_REPETITIONS`` times per backend and
 the per-query medians/p95s, planned variant counts, and ranking-call counts
 are reported with the declared budget (absolute ms and relative-to-original

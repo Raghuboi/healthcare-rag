@@ -1,4 +1,4 @@
-"""Split generator adapter tests (Plan 007).
+"""Split generator adapter tests.
 
 ``adapters/generation/extractive.py`` and ``adapters/generation/openai.py``
 both satisfy the :class:`AnswerGenerator` port contract, return typed

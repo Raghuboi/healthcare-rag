@@ -9,7 +9,8 @@ The deterministic eval core owns healthcare-specific case semantics,
 stage observations, metrics, hard gates, canonical report bytes, and process
 exit rules. A bounded experiment tested Pydantic Evals 2.33.0 as a generic
 orchestration layer over the then-current 55-case dataset (the reviewed
-suite now has 54 cases) and repository task/report functions.
+suite now has 67 cases plus a separate 6-case retrieval holdout) and
+repository task/report functions.
 
 The experiment proved several positive properties:
 

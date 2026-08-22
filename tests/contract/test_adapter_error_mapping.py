@@ -1,4 +1,4 @@
-"""Adapter failure translation contract tests (Plan 004).
+"""Adapter failure translation contract tests.
 
 Every documented SDK / filesystem / schema fault must translate narrowly to a
 typed operational error with the original cause preserved via ``raise ... from``.

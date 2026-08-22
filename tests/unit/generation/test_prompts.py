@@ -1,4 +1,4 @@
-"""Versioned prompt resource contracts (Plan 007, repaired).
+"""Versioned prompt resource contracts.
 
 Prompt templates are package resources under
 ``healthcare_rag/resources/prompts`` with a strict manifest recording prompt

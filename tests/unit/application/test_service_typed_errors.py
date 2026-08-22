@@ -1,4 +1,4 @@
-"""Service catch-narrowing contract tests (Plan 004).
+"""Service catch-narrowing contract tests.
 
 Typed operational failures map to existing abstain reasons; unexpected defects
 and asyncio.CancelledError propagate.

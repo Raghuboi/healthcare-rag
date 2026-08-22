@@ -1,4 +1,4 @@
-"""Trusted rendering tests (Plan 007).
+"""Trusted rendering tests.
 
 ``render_supported`` accepts only :class:`SupportedAnswer` content and emits
 validated quotes plus evidence markers, never generated claim text. A

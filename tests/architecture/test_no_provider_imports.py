@@ -8,7 +8,7 @@ single-exception external-module rule, so this AST contract is the executable
 statement of that boundary.
 
 The reranking/dense-retrieval/docling adapters were removed with their
-rejected experiments (P004/P005): Docling, Transformers, PyTorch, NumPy,
+rejected experiments: Docling, Transformers, PyTorch, NumPy,
 sentence-transformers, and huggingface-hub are now banned repo-wide, so the
 allow-list below names only the OpenAI adapter.
 """

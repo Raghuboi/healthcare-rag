@@ -43,7 +43,7 @@ def test_index_evidence_lookup(tmp_path: Path) -> None:
 def test_index_evidence_text_is_raw_authority_not_contextualized(tmp_path: Path) -> None:
     # Ranking tokens come from `contextualized`, but Evidence.text must quote
     # the raw authority text so exact-span validation/rendering can never
-    # quote contextual additions (Plan 006 authority boundary).
+    # quote contextual additions (authority boundary).
     rows = [
         {
             "text": "Storage information",
