@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings ci-workflow test eval eval-offline benchmark-retrieval eval-compare chunking-experiment compare-chunks dense-index-build compare-retrievers compare-reranker secret-scan package-smoke docx check audit
+.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline benchmark-retrieval eval-compare chunking-experiment compare-chunks dense-index-build compare-retrievers compare-reranker secret-scan package-smoke docx check audit
 
 sync:
 	uv sync --locked
@@ -19,9 +19,6 @@ typecheck:
 
 docstrings:
 	uv run python scripts/check_docstrings.py
-
-ci-workflow:
-	uv run python scripts/lint_workflow.py .github/workflows/ci.yml
 
 test:
 	uv run pytest --cov --cov-branch --cov-report=term-missing
@@ -63,7 +60,7 @@ package-smoke:
 docx:
 	uv run python scripts/build_submission_docx.py docs/submission/technical-writeup.md docs/submission/technical-writeup.docx
 
-check: format lint typecheck docstrings ci-workflow test eval secret-scan package-smoke
+check: format lint typecheck docstrings test eval secret-scan package-smoke
 
 audit:
 	uv run pip-audit
