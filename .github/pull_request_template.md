@@ -31,5 +31,5 @@
 ## Durable artifacts
 
 - [ ] ADRs added or updated in `docs/adr/`:
-- [ ] `docs/evaluation.md`, `README.md`, or `CONTEXT.md` updated if behavior or commands changed:
+- [ ] `docs/evaluation.md` or `README.md` updated if behavior or commands changed:
 - [ ] Nested `AGENTS.md` files updated for new or changed paths:
