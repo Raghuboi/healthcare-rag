@@ -6,11 +6,12 @@
 ## Context
 
 The default runtime retrieves over bundled chunks with deterministic product
-routing plus lexical (BM25-style) ranking. Dense retrieval and cross-encoder
-reranking were proposed as selling points in the planning bundle, but each
+routing plus lexical (BM25-style) ranking, and accepted bounded deterministic
+query planning (see `docs/evaluation.md`). Dense retrieval and cross-encoder
+reranking were proposed as selling points in the initial proposal, but each
 adds model download, memory, latency, and dependency-surface costs to the
 credential-free clone story. Raw BM25 and cosine scores are not calibrated,
-and the current reviewed gold set (31 offline cases) is intentionally small.
+and the current reviewed offline suite (55 cases) is intentionally small.
 
 ## Decision
 

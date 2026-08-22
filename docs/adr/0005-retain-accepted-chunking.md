@@ -6,10 +6,11 @@
 ## Context
 
 The accepted corpus uses deterministic legacy chunks and lexical BM25 retrieval.
-Plan 008 evaluated whether Docling 2.121.0 plus its HybridChunker could improve
-retrieval while preserving page and heading provenance, tokenizer limits, and
-table structure. The experiment was isolated from `data/`, used OCR-disabled
-local parsing, and pinned `sentence-transformers/all-MiniLM-L6-v2` at revision
+A bounded chunking experiment evaluated whether Docling 2.121.0 plus its
+HybridChunker could improve retrieval while preserving page and heading
+provenance, tokenizer limits, and table structure. The experiment was isolated
+from `data/`, used OCR-disabled local parsing, and pinned
+`sentence-transformers/all-MiniLM-L6-v2` at revision
 `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` only as the chunk-boundary
 tokenizer.
 

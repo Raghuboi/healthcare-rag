@@ -83,7 +83,7 @@ tests/          hermetic cohorts: {unit,property,contract,integration,evals,
                 architecture,support}
 evals/          cases.yaml (strict reviewed dataset), baseline.json (compact
                 accepted baseline), cli.py (healthcare-rag-eval)
-docs/adr/       accepted decisions (0001-0007, 0012)
+docs/adr/       accepted decisions (0001-0008)
 docs/evaluation.md   accepted BM25 baseline and measured rejections
 scripts/        benchmark_retrieval.py, build_dense_index.py, check_docstrings.py,
                 check_secrets.py, run_chunking_experiment.py, smoke_wheel.py
