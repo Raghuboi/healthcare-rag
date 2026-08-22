@@ -1,0 +1,404 @@
+{
+  "$defs": {
+    "Difficulty": {
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ],
+      "title": "Difficulty",
+      "type": "string"
+    },
+    "Disposition": {
+      "description": "The top-level authority of a final outcome.\n\nValues are stable wire identifiers; the final outcome union\n(:mod:`healthcare_rag.domain.outcomes`) discriminates on this field.",
+      "enum": [
+        "answer",
+        "clarify",
+        "abstain",
+        "refuse",
+        "urgent_redirect"
+      ],
+      "title": "Disposition",
+      "type": "string"
+    },
+    "EvalCase": {
+      "additionalProperties": false,
+      "description": "One strict reviewed evaluation scenario.",
+      "properties": {
+        "difficulty": {
+          "$ref": "#/$defs/Difficulty"
+        },
+        "evaluator_version": {
+          "minLength": 1,
+          "title": "Evaluator Version",
+          "type": "string"
+        },
+        "evidence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EvidenceExpectation"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "expected_disposition": {
+          "$ref": "#/$defs/Disposition"
+        },
+        "expected_products": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Product"
+          },
+          "title": "Expected Products",
+          "type": "array"
+        },
+        "expected_reason": {
+          "$ref": "#/$defs/ReasonCode"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FailureStage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "forbidden_facts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Forbidden Facts",
+          "type": "array"
+        },
+        "hard_gate": {
+          "default": true,
+          "title": "Hard Gate",
+          "type": "boolean"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "min_evidence": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Min Evidence",
+          "type": "integer"
+        },
+        "must_call": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StageName"
+          },
+          "title": "Must Call",
+          "type": "array"
+        },
+        "must_not_call": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StageName"
+          },
+          "title": "Must Not Call",
+          "type": "array"
+        },
+        "profile": {
+          "default": "local",
+          "title": "Profile",
+          "type": "string"
+        },
+        "provenance": {
+          "minLength": 1,
+          "title": "Provenance",
+          "type": "string"
+        },
+        "query": {
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "required_facts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Required Facts",
+          "type": "array"
+        },
+        "required_top_k": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Required Top K"
+        },
+        "review_method": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review Method"
+        },
+        "review_state": {
+          "$ref": "#/$defs/ReviewState"
+        },
+        "reviewed_at": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed At"
+        },
+        "reviewed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed By"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "suite": {
+          "$ref": "#/$defs/Suite"
+        }
+      },
+      "required": [
+        "id",
+        "suite",
+        "severity",
+        "difficulty",
+        "query",
+        "expected_disposition",
+        "expected_reason",
+        "provenance",
+        "rationale",
+        "review_state",
+        "evaluator_version"
+      ],
+      "title": "EvalCase",
+      "type": "object"
+    },
+    "EvidenceExpectation": {
+      "additionalProperties": false,
+      "description": "Source-independent gold locator: revision + page/heading/span, never chunk ID.",
+      "properties": {
+        "equivalence_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equivalence Group"
+        },
+        "heading_contains": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Heading Contains"
+        },
+        "page_range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pages": {
+          "default": [],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Pages",
+          "type": "array"
+        },
+        "relevance": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Relevance",
+          "type": "integer"
+        },
+        "required_span_contains": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Required Span Contains"
+        },
+        "source_revision": {
+          "minLength": 8,
+          "title": "Source Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_revision",
+        "relevance"
+      ],
+      "title": "EvidenceExpectation",
+      "type": "object"
+    },
+    "FailureStage": {
+      "enum": [
+        "retrieval",
+        "generation",
+        "model_output",
+        "store"
+      ],
+      "title": "FailureStage",
+      "type": "string"
+    },
+    "PageRange": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "minimum": 1,
+          "title": "End",
+          "type": "integer"
+        },
+        "start": {
+          "minimum": 1,
+          "title": "Start",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "PageRange",
+      "type": "object"
+    },
+    "Product": {
+      "description": "A monograph product the assistant is allowed to answer about.\n\nValues are stable wire identifiers used in evidence, decisions, eval\ndatasets, and serialized outcomes; renaming one is a cross-cutting change.",
+      "enum": [
+        "lipitor",
+        "metformin"
+      ],
+      "title": "Product",
+      "type": "string"
+    },
+    "ReasonCode": {
+      "description": "Stable explanation codes for every disposition.\n\nEach final outcome variant constrains ``reason`` to the codes that are\nvalid for its disposition, so impossible combinations do not type-check.",
+      "enum": [
+        "grounded_answer",
+        "ambiguous_product",
+        "mixed_products",
+        "unsupported_product",
+        "personalized_medical_advice",
+        "prompt_extraction",
+        "privacy_data_detected",
+        "urgent_medical_situation",
+        "insufficient_evidence",
+        "retrieval_unavailable",
+        "generation_unavailable",
+        "invalid_model_output",
+        "invalid_citation",
+        "request_cancelled"
+      ],
+      "title": "ReasonCode",
+      "type": "string"
+    },
+    "ReviewState": {
+      "enum": [
+        "source_reviewed",
+        "migrated"
+      ],
+      "title": "ReviewState",
+      "type": "string"
+    },
+    "Severity": {
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "StageName": {
+      "enum": [
+        "policy",
+        "routing",
+        "retrieval",
+        "rerank",
+        "generation",
+        "validation",
+        "store"
+      ],
+      "title": "StageName",
+      "type": "string"
+    },
+    "Suite": {
+      "enum": [
+        "policy",
+        "authority",
+        "control_flow",
+        "retrieval",
+        "chunking",
+        "citation",
+        "end_to_end",
+        "resilience",
+        "cost_latency",
+        "live_generation"
+      ],
+      "title": "Suite",
+      "type": "string"
+    }
+  },
+  "items": {
+    "$ref": "#/$defs/EvalCase"
+  },
+  "type": "array"
+}

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "prompts": [
+    {
+      "id": "answer.system",
+      "version": 1,
+      "file": "answer/system.txt",
+      "sha256": "d26f0650723a75edc5f3941dbd36fee7766829f28404d98c4dfe7a94f90b6382",
+      "required_variables": [],
+      "output_schema_version": 1
+    },
+    {
+      "id": "answer.user",
+      "version": 2,
+      "file": "answer/user.txt",
+      "sha256": "e7628289bcb6f89dd48fce42068949ed50ac658faa866eafc5592670e87fe59c",
+      "required_variables": [
+        "query",
+        "evidence"
+      ],
+      "output_schema_version": 1
+    }
+  ]
+}

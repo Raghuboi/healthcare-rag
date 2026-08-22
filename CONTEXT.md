@@ -22,13 +22,25 @@ supports every material factual claim.
 
 ## Final outcomes
 
-- `answer`: supported claims/excerpts with evidence/source/page references.
-- `clarify`: ambiguous/mixed product or identifying content that must be removed.
-- `abstain`: unsupported product, insufficient/conflicting evidence, typed
-  dependency failure, invalid output, or invalid citation.
-- `refuse`: personalized clinical request or prompt/system extraction attempt.
-- `urgent_redirect`: possible overdose, self-harm, or emergency language;
-  no RAG dependency call.
+Final outcomes are a discriminated union (`AssistantOutcome`) of five frozen
+variants keyed by disposition; each variant's field types make invalid
+disposition/reason/evidence combinations unrepresentable.
+
+- `answer` (`Answered`): supported claims/excerpts with evidence/source/page
+  references; requires non-empty validated evidence and supported content.
+- `clarify` (`ClarificationRequired`): ambiguous/mixed product or identifying
+  content that must be removed.
+- `abstain` (`Abstained`): unsupported product, insufficient/conflicting
+  evidence, typed dependency failure, invalid output, or invalid citation.
+- `refuse` (`Refused`): personalized clinical request or prompt/system
+  extraction attempt.
+- `urgent_redirect` (`UrgentRedirect`): possible overdose, self-harm, or
+  emergency language; no RAG dependency call.
+
+Deterministic policy runs before any RAG dependency with explicit precedence,
+highest authority first: urgent language, then identifying data, then
+prompt/system extraction, then personalized requests, then product routing
+(mixed, unsupported, ambiguous, supported), then a grounded answer.
 
 ## Vocabulary
 
@@ -36,7 +48,7 @@ supports every material factual claim.
 - **Supported claim/excerpt:** candidate resolved by deterministic validation
   against current evidence.
 - **Canonical corpus record:** strict versioned chunk record with a stable
-  evidence ID and provenance (`healthcare_rag/ingestion/schema.py`).
+  evidence ID and provenance (`src/healthcare_rag/ingestion/schema.py`).
 - **Corpus manifest/fingerprint:** source/schema/config fingerprint and expected
   record inventory.
 - **Local index:** immutable precomputed lexical retrieval state built once at

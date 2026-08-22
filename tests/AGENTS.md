@@ -1,35 +1,44 @@
-# Tests guide
+# Tests guide (Plan 011 taxonomy)
 
 Read root `AGENTS.md` first.
 
-## Owns
+## Taxonomy
 
-The hermetic test suite under `tests/` (flat layout, e.g. `test_policy.py`,
-`test_application.py`, `test_validation.py`, `test_cli.py`,
-`test_ingestion.py`, `test_ingestion_cli.py`, `test_generators.py`,
-`test_local_pipeline.py`, `test_composition.py`, `test_evals.py`,
-`test_submission_docx.py`).
+Every test lives in exactly one cohort directory; no test files sit directly
+under `tests/`. Cohorts:
+
+| Directory | Purpose | Typical content |
+| --- | --- | --- |
+| `tests/unit/<module>/` | Fast, isolated unit tests for one module layer (`domain`, `application`, `safety`, `generation`, `validation`, `retrieval`, `ingestion`) | outcome contracts, policy decisions, rule tables, identity algorithms, typed-error taxonomy |
+| `tests/property/` | Hypothesis invariants with bounded examples and no timing (`max_examples` bounded, `deadline=None`) | chunk identity determinism/material-change, `normalize_span` idempotence, restricted-phrase non-bypass, prompt evidence JSON roundtrip |
+| `tests/contract/` | Interface/lifecycle contracts for ports, adapters, CLI process boundary | retriever adapter, generator adapters, SDK fault translation, bootstrap lifecycle, CLI rendering/failure |
+| `tests/integration/` | Real adapters + corpus + packaging, no network/model/Docker | local pipeline, corpus manifest/runtime, benchmark script, wheel build/packaging, submission docx |
+| `tests/evals/` | Offline eval-runner contracts | eval metrics/routing, dataset fail-closed, CLI exit codes |
+| `tests/architecture/` | Executable architecture boundaries (AST + Import Linter) | provider-SDK confinement, no tests/evals imports, no `logging.basicConfig` outside CLI, no import-time I/O, no top-level data paths, wheel resource packaging, lint-imports gate |
+| `tests/support/` | Shared non-test helpers (`corpus.py`, `fakes.py`, `paths.py`) | never collected; no `test_` prefix |
 
 ## Rules
 
-- Tests are hermetic, synthetic, and offline: no real network, no API keys, no
-  model downloads. Use recording fakes at application ports.
-- Assert calls that must not happen (zero retriever/generator calls on refused
-  or urgent paths).
-- Critical safety/application/validation paths require full branch coverage;
-  the aggregate gate is branch coverage with `fail_under = 85`.
-- Typed failure injection (retrieval/generation) must demonstrate the failure
-  can only reduce authority to abstention.
-- Property-style checks (Hypothesis) are welcome where they strengthen
-  normalization/span validation.
-- Never put real health information or personal identifiers in test fixtures
-  or assertions.
-- `tests` is never imported by runtime code.
-
-## Commands
-
-```bash
-uv run pytest tests -q
-uv run pytest tests/test_policy.py -q
-make check
-```
+- **No test disappears.** Moving or splitting a file must preserve every test
+  function identity; only explicit renames/additions are allowed. Proof lives
+  in `artifacts/agent-runs/011/`.
+- **No weakening.** Assertions on dispositions, reason codes, evidence labels,
+  or hard gates are never relaxed to make a suite pass.
+- **Support helpers** import from `tests.support.*`; repository-root paths use
+  `REPO_ROOT` from `tests/support/paths.py` (never `Path(__file__).parents[1]`).
+- **Typed fakes** for the live application ports (`Retriever`,
+  `AnswerGenerator`, `ConversationStore`) live in `tests/support/fakes.py`;
+  they record immutable call tuples and expose configurable typed defects.
+  Reranker/event-sink/dense fakes do NOT exist yet — those production ports
+  arrive in Plans 009/012; do not invent them early.
+- **No live provider calls** in the blocking suite; provider adapters are
+  tested with recorded/duck-typed clients.
+- **Property tests** must target real invariants, keep `max_examples` bounded,
+  and never assert on timing.
+- **Architecture detectors** are AST-based, never source-text greps; each
+  detector includes a deliberate temp-fixture violation test proving it fails
+  when the boundary breaks.
+- **Import contracts** are enforced by `uv run lint-imports` (`.importlinter`,
+  part of `make lint`/`make check`); the contract set has no broad ignore list.
+- **Coverage** measures the full `src/healthcare_rag` tree with branch
+  coverage and no source omissions; `fail_under = 85`.

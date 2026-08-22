@@ -1,9 +1,14 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -21,8 +26,8 @@ jobs:
       - name: Install Python
         run: uv python install 3.12
       - name: Sync locked environment
-        run: uv sync --locked --all-groups
+        run: uv sync --locked
       - name: Canonical check
         run: make check
       - name: Dependency audit
-        run: uv run pip-audit
+        run: make audit

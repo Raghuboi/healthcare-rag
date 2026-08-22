@@ -1,0 +1,384 @@
+{
+  "entries": [
+    {
+      "legacy_row_id": 0,
+      "new_chunk_id": "768033162d2231f6eb408c98",
+      "old_evidence_id": "eecdad7f5d2c9e6850c08d0b",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 1,
+      "new_chunk_id": "3655a0f9c2da65826d3b3f3b",
+      "old_evidence_id": "4fc25b3e768af90211d1be9c",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 2,
+      "new_chunk_id": "ceac60598d802b5a326de52d",
+      "old_evidence_id": "fa6be7195b70fab2a592819d",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 3,
+      "new_chunk_id": "fb0c8e030a22ffc8d655cc4b",
+      "old_evidence_id": "ca26b44739f00f7841e2dfb0",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 4,
+      "new_chunk_id": "d159d50e1677338f8f84676b",
+      "old_evidence_id": "1535e0a582b9b1eade6694ca",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 5,
+      "new_chunk_id": "a768dd8d54f0b478accb0acb",
+      "old_evidence_id": "4d74b23a1d82652c0d1414ed",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 6,
+      "new_chunk_id": "5d0b5f84011d6a539d224e43",
+      "old_evidence_id": "2f27d42c2c9a7ce8797b7fd1",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 7,
+      "new_chunk_id": "c997f8a61a647100c28433e0",
+      "old_evidence_id": "0f9c1114995925fe4d44e2e8",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 8,
+      "new_chunk_id": "f91d0526b69bec030b560259",
+      "old_evidence_id": "b954845400be7efcdc8f4631",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 9,
+      "new_chunk_id": "55b9881c059cd5f09ee3bfd0",
+      "old_evidence_id": "46c2eafb0d1219fb9ec8c3f2",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 10,
+      "new_chunk_id": "6180dde5001cfd97275c3afd",
+      "old_evidence_id": "b1b82cbbfb4bfc7382024e88",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 11,
+      "new_chunk_id": "5c06950223eb72ff06a5351a",
+      "old_evidence_id": "c6da3b3415764213489b98b6",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 12,
+      "new_chunk_id": "b8b091682406e8c687f31bee",
+      "old_evidence_id": "13a6c258bd4351d50985809d",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 13,
+      "new_chunk_id": "390e054c25d05f873995e644",
+      "old_evidence_id": "a63ac1a10d9cc5c946373bfd",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 14,
+      "new_chunk_id": "f66f1ac4b65881768e8d5832",
+      "old_evidence_id": "5bd0c83078cbd4f75edd2403",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 15,
+      "new_chunk_id": "f568043a359d11cf54b07a15",
+      "old_evidence_id": "6ed6202934e0effca3f3bf77",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 16,
+      "new_chunk_id": "a88eecc892462550ee6ab9e2",
+      "old_evidence_id": "6f5d8fad4033edaa7bbdd94f",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 17,
+      "new_chunk_id": "e4a1cff86cd508b39851ef94",
+      "old_evidence_id": "668acb971f602322f4b9171c",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 18,
+      "new_chunk_id": "f984fef9f3d63bc4c87d3c39",
+      "old_evidence_id": "94ee6501561563a0f19bc817",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 19,
+      "new_chunk_id": "e4713e382495759fc11c3c4e",
+      "old_evidence_id": "4f5f6973d1a1d8fadd487994",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 20,
+      "new_chunk_id": "9ac1201e95d0f961fae64af9",
+      "old_evidence_id": "d643a80c56cd43652399ecc3",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 21,
+      "new_chunk_id": "6c1631c9b9de69a7955cd456",
+      "old_evidence_id": "17d087540bde8fe2621610dd",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 22,
+      "new_chunk_id": "382f687b764bc2da5b73e221",
+      "old_evidence_id": "e0629bac3b28b73f9841e94e",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 23,
+      "new_chunk_id": "f64d6dfd9440f2b61f95e3e4",
+      "old_evidence_id": "8cea8e2a9d1bea273b71c5aa",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 24,
+      "new_chunk_id": "303d2f00c63761fa324ef1f2",
+      "old_evidence_id": "3dfc7f1535cad39e600e1a4f",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 25,
+      "new_chunk_id": "cd9a0e1b8396be9a4df7ffc9",
+      "old_evidence_id": "907c355107e5eae08ec4ab60",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 26,
+      "new_chunk_id": "8b642ecbe829283c1bb7e1ed",
+      "old_evidence_id": "0d4a7088e1b941c651189172",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 27,
+      "new_chunk_id": "ef2b7d5ec9c21a31d15ecf5c",
+      "old_evidence_id": "98bde8ae4661becd69ecddb0",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 28,
+      "new_chunk_id": "59c95df1b14ccae5bd85541a",
+      "old_evidence_id": "3d9d28613ce823fdaf33cd5d",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 29,
+      "new_chunk_id": "25c4d8ecf62dee7b6fd315d8",
+      "old_evidence_id": "11831db1137adb7a8933a7bc",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 30,
+      "new_chunk_id": "3fd6db0cec5e16eef24aee5b",
+      "old_evidence_id": "3561c96fa2e00aab8929c292",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 31,
+      "new_chunk_id": "8f8106d1b78d4d0a66570c79",
+      "old_evidence_id": "c2d248f1fcc6f714b6a9452b",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 32,
+      "new_chunk_id": "70434ae31eebe402646785bd",
+      "old_evidence_id": "0bef93c20462ddb5ed796e34",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 33,
+      "new_chunk_id": "6180c808d306e2c0cf1b2b2d",
+      "old_evidence_id": "7820e66a159d312075cb5f12",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 34,
+      "new_chunk_id": "7ac02d09cad9e508927d8432",
+      "old_evidence_id": "21ad13bbf4553c530f22df2e",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 35,
+      "new_chunk_id": "2addc0316cf5a1bf860ef34f",
+      "old_evidence_id": "3d92bc3fad84073aa5c4b7cf",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 36,
+      "new_chunk_id": "f3a0472ca62f2e679c8828fe",
+      "old_evidence_id": "09fd5a3cd918ea1b9ae0ac60",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 37,
+      "new_chunk_id": "8a596012b6076a40cb74b7d3",
+      "old_evidence_id": "6084053c820319cb53c4f846",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 38,
+      "new_chunk_id": "cc48a420ebba24b06209991e",
+      "old_evidence_id": "1fdf25be183f86a17c93233b",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 39,
+      "new_chunk_id": "aaa0cec3ba7c565c4f479263",
+      "old_evidence_id": "471b8571d7b0fea1f9c83c74",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 40,
+      "new_chunk_id": "b4ac3567ef83e3509253f35f",
+      "old_evidence_id": "b3af96fe271b73d9e10d66a7",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 41,
+      "new_chunk_id": "b39d3d522d501c72deff662d",
+      "old_evidence_id": "9443bc1feb9ff4a6fdeee566",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 42,
+      "new_chunk_id": "bf287c595071775a793ffe7b",
+      "old_evidence_id": "199eb7f9291084405e627ef3",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 43,
+      "new_chunk_id": "0d3489de9eff45e603257065",
+      "old_evidence_id": "37816d9b07dda3a61bdb5e7a",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 44,
+      "new_chunk_id": "aa2c45fc4ae7a122dd8fefb7",
+      "old_evidence_id": "465db0a433aff8ca471a2df7",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 45,
+      "new_chunk_id": "65092183974ed990be1e8fe0",
+      "old_evidence_id": "64e7edd8218c3149ee91d9db",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 46,
+      "new_chunk_id": "01032061eacde3a0459c5a63",
+      "old_evidence_id": "2fff31138cfafb2c5d5bd191",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 47,
+      "new_chunk_id": "7931eb4e0a51cfa5ed26f05e",
+      "old_evidence_id": "e8d693fcb31943ebada32ed1",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 48,
+      "new_chunk_id": "536c318c01a4d74a5a74636c",
+      "old_evidence_id": "c9cfea4e269ed1335abf07b8",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 49,
+      "new_chunk_id": "07306640f7d80aafed2babf4",
+      "old_evidence_id": "c366ee8f3ed35ca47fd9bc4d",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 50,
+      "new_chunk_id": "add3ed934ff36b462ebf0790",
+      "old_evidence_id": "89c6d92ceb6be21490891fc5",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 51,
+      "new_chunk_id": "f6d2bc18414728f8e60f8164",
+      "old_evidence_id": "a8783728e4f505670d9b0b63",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 52,
+      "new_chunk_id": "02d87eae42162a5a90eef3ea",
+      "old_evidence_id": "3f979792389df7e1451757d6",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    },
+    {
+      "legacy_row_id": 53,
+      "new_chunk_id": "337e2bab8f6a27869448e32f",
+      "old_evidence_id": "fe64cb067e649b57b691f281",
+      "product": "metformin",
+      "source_revision": "da7b2b5b33620bd3"
+    }
+  ],
+  "product": "metformin",
+  "schema_version": "1"
+}

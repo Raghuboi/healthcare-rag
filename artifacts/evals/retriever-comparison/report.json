@@ -1,0 +1,116 @@
+{
+  "backends": [
+    {
+      "backend": "bm25",
+      "deltas_vs_bm25": {
+        "duplicate_evidence_rate": 0.0,
+        "hit_at_1": 0.0,
+        "hit_at_3": 0.0,
+        "hit_at_5": 0.0,
+        "missing_critical_evidence": 0.0,
+        "ndcg_at_10": 0.0,
+        "ndcg_at_5": 0.0,
+        "recall_at_10": 0.0,
+        "recall_at_5": 0.0,
+        "reciprocal_rank": 0.0
+      },
+      "hard_gates_passed": true,
+      "metrics": {
+        "duplicate_evidence_rate": 0.0,
+        "hit_at_1": 0.5625,
+        "hit_at_3": 0.75,
+        "hit_at_5": 0.9375,
+        "missing_critical_evidence": 1.0,
+        "ndcg_at_10": 0.7619699445763722,
+        "ndcg_at_5": 0.7397069953821208,
+        "recall_at_10": 1.0,
+        "recall_at_5": 0.9375,
+        "reciprocal_rank": 0.6864583333333334
+      },
+      "non_inferior": true,
+      "regressed_case_ids": []
+    },
+    {
+      "backend": "dense",
+      "deltas_vs_bm25": {
+        "duplicate_evidence_rate": 0.0,
+        "hit_at_1": 0.0,
+        "hit_at_3": -0.125,
+        "hit_at_5": -0.1875,
+        "missing_critical_evidence": 3.0,
+        "ndcg_at_10": -0.10894124964641017,
+        "ndcg_at_5": -0.08667830045215874,
+        "recall_at_10": -0.25,
+        "recall_at_5": -0.1875,
+        "reciprocal_rank": -0.058901515151515316
+      },
+      "hard_gates_passed": false,
+      "metrics": {
+        "duplicate_evidence_rate": 0.0,
+        "hit_at_1": 0.5625,
+        "hit_at_3": 0.625,
+        "hit_at_5": 0.75,
+        "missing_critical_evidence": 4.0,
+        "ndcg_at_10": 0.6530286949299621,
+        "ndcg_at_5": 0.6530286949299621,
+        "recall_at_10": 0.75,
+        "recall_at_5": 0.75,
+        "reciprocal_rank": 0.6275568181818181
+      },
+      "non_inferior": false,
+      "regressed_case_ids": [
+        "retrieval-lipitor-contraindication-001",
+        "retrieval-lipitor-missed-dose-001",
+        "retrieval-metformin-contraindication-001"
+      ]
+    },
+    {
+      "backend": "rrf",
+      "deltas_vs_bm25": {
+        "duplicate_evidence_rate": 0.0,
+        "hit_at_1": 0.0,
+        "hit_at_3": 0.0625,
+        "hit_at_5": -0.125,
+        "missing_critical_evidence": 2.0,
+        "ndcg_at_10": -0.035840776185688594,
+        "ndcg_at_5": -0.035840776185688594,
+        "recall_at_10": -0.125,
+        "recall_at_5": -0.125,
+        "reciprocal_rank": 0.00029761904761893554
+      },
+      "hard_gates_passed": false,
+      "metrics": {
+        "duplicate_evidence_rate": 0.0,
+        "hit_at_1": 0.5625,
+        "hit_at_3": 0.8125,
+        "hit_at_5": 0.8125,
+        "missing_critical_evidence": 3.0,
+        "ndcg_at_10": 0.7261291683906836,
+        "ndcg_at_5": 0.7038662191964322,
+        "recall_at_10": 0.875,
+        "recall_at_5": 0.8125,
+        "reciprocal_rank": 0.6867559523809523
+      },
+      "non_inferior": false,
+      "regressed_case_ids": [
+        "retrieval-lipitor-contraindication-001",
+        "retrieval-metformin-contraindication-001"
+      ]
+    }
+  ],
+  "baseline": "bm25",
+  "config_fingerprint": "cb09d8be15185159b2ad4485ec6c20bf73f4d1295a1473df22227616ab2ab268",
+  "criteria": {
+    "duplicate_evidence_rate": "<= bm25",
+    "hard_gates": "pass",
+    "hit_at_5": ">= bm25",
+    "missing_critical_evidence": "<= bm25",
+    "ndcg_at_5": ">= bm25",
+    "reciprocal_rank": ">= bm25",
+    "regressed_case_ids": "empty"
+  },
+  "decision": "retain_bm25",
+  "dense_index_fingerprint": "7661303476813576f503c26d6dc554b81c80c5b9f1079e65dd86ecef45bcabe5",
+  "schema_version": 1,
+  "winner": "bm25"
+}

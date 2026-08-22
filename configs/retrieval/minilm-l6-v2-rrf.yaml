@@ -1,0 +1,16 @@
+schema_version: 1
+id: minilm-l6-v2-rrf
+model_id: sentence-transformers/all-MiniLM-L6-v2
+model_revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+tokenizer_id: sentence-transformers/all-MiniLM-L6-v2
+normalize_embeddings: true
+dimension: 384
+library: sentence-transformers
+library_version: 6.0.0
+batch_size: 32
+candidate_depth: 20
+rrf_k: 60
+weights:
+  bm25: 1.0
+  dense: 1.0
+latency_budget_ms: 250.0
