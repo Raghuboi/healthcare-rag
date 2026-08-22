@@ -1,8 +1,11 @@
-"""Committed bounded reranker comparison evidence contracts."""
+"""Reranker comparison writer privacy contracts (fresh output, no committed artifacts)."""
+
+from __future__ import annotations
 
 import json
+from pathlib import Path
 
-from tests.support.paths import REPO_ROOT
+from evals.reranker_compare import write_reranker_comparison
 
 
 def _walk_keys(value: object) -> set[str]:
@@ -13,40 +16,53 @@ def _walk_keys(value: object) -> set[str]:
     return set()
 
 
-def test_cross_encoder_is_rejected_from_measured_evidence() -> None:
-    root = REPO_ROOT / "artifacts" / "evals" / "reranking" / "cross-encoder-minilm-l6"
-    report = json.loads((root / "report.json").read_text())
-    assert report["decision"] == "reject"
-    assert report["promotable"] is False
-    assert report["candidate_metrics"]["hit_at_5"] == 0.9375
-    assert report["candidate_metrics"]["missing_critical_evidence"] == 1.0
-    assert report["deltas"]["reciprocal_rank"] == -0.03125
-    assert report["top1_preservation"] == 8 / 9
-    assert report["hard_baseline_pass_regressions"] == []
-
-
-def test_reranker_artifacts_are_metadata_only() -> None:
-    root = REPO_ROOT / "artifacts" / "evals" / "reranking" / "cross-encoder-minilm-l6"
-    for path in root.rglob("*.json"):
-        payload = json.loads(path.read_text())
-        keys = _walk_keys(payload)
-        assert "query" not in keys
-        assert "text" not in keys
-        assert "evidence" not in keys
-        assert "/home/" not in path.read_text()
-    assert not (REPO_ROOT / "artifacts" / "experiments" / "retrieval" / "index").exists()
-
-
-def test_reranker_runtime_cost_and_footprint_are_separate() -> None:
-    path = (
-        REPO_ROOT
-        / "artifacts"
-        / "evals"
-        / "reranking"
-        / "cross-encoder-minilm-l6"
-        / "runtime-metadata.json"
-    )
-    runtime = json.loads(path.read_text())
-    assert runtime["within_latency_budget"] is False
-    assert runtime["model_artifact_bytes"] == 90870598
-    assert runtime["model_memory_bytes"] == 90862596
+def test_reranker_comparison_output_is_content_safe(tmp_path: Path) -> None:
+    # Privacy invariant: reranker comparison artifacts carry only backend IDs,
+    # metric values, fingerprints, and case IDs — never raw query text,
+    # passages, or evidence payloads. The writer is exercised on fresh
+    # synthetic input instead of a committed artifact.
+    comparison: dict[str, object] = {
+        "schema_version": 1,
+        "baseline": "rrf",
+        "candidate": "cross-encoder-minilm-l6",
+        "decision": "reject",
+        "promotable": False,
+        "baseline_metrics": {
+            "hit_at_1": 0.5,
+            "hit_at_5": 0.9,
+            "reciprocal_rank": 0.8,
+            "ndcg_at_5": 0.8,
+            "missing_critical_evidence": 0.0,
+        },
+        "candidate_metrics": {
+            "hit_at_1": 0.5,
+            "hit_at_5": 0.9,
+            "reciprocal_rank": 0.75,
+            "ndcg_at_5": 0.78,
+            "missing_critical_evidence": 1.0,
+        },
+        "deltas": {},
+        "improved_case_ids": [],
+        "harmed_case_ids": ["retrieval-lipitor-contraindication-001"],
+        "hard_baseline_pass_regressions": [],
+        "top1_preservation": 8 / 9,
+        "hard_query_mrr_lift": 0.0,
+    }
+    runtime: dict[str, object] = {
+        "schema_version": 1,
+        "cold_load_milliseconds": 1000,
+        "mean_warm_inference_milliseconds": 200,
+        "latency_budget_ms": 100,
+        "within_latency_budget": False,
+        "model_memory_bytes": 1234,
+        "model_artifact_bytes": 5678,
+    }
+    write_reranker_comparison(comparison, runtime, tmp_path)
+    for path in tmp_path.iterdir():
+        text = path.read_text()
+        assert "/home/" not in text
+        if path.suffix == ".json":
+            keys = _walk_keys(json.loads(text))
+            assert "query" not in keys
+            assert "text" not in keys
+            assert "evidence" not in keys

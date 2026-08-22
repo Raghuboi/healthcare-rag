@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline benchmark-retrieval eval-compare chunking-experiment compare-chunks dense-index-build compare-retrievers compare-reranker secret-scan package-smoke docx check audit
+.PHONY: sync format lint import-lint typecheck docstrings test eval eval-offline benchmark-retrieval eval-compare chunking-experiment compare-chunks dense-index-build compare-retrievers compare-reranker secret-scan package-smoke check audit
 
 sync:
 	uv sync --locked
@@ -56,9 +56,6 @@ secret-scan:
 package-smoke:
 	uv build --wheel --out-dir dist
 	uv run python scripts/smoke_wheel.py dist/healthcare_rag-0.2.0-py3-none-any.whl
-
-docx:
-	uv run python scripts/build_submission_docx.py docs/submission/technical-writeup.md docs/submission/technical-writeup.docx
 
 check: format lint typecheck docstrings test eval secret-scan package-smoke
 

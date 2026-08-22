@@ -51,13 +51,3 @@ def test_doctor_json_command_is_content_safe(tmp_path: Path, capsys) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["prepared"] is False
     assert "query" not in payload
-
-
-def test_committed_dense_decision_is_metadata_only() -> None:
-    experiments = REPO_ROOT / "artifacts" / "experiments" / "retrieval"
-    report = REPO_ROOT / "artifacts" / "evals" / "retriever-comparison" / "report.json"
-    assert not (experiments / "index").exists()
-    assert report.is_file()
-    text = report.read_text()
-    assert "/home/" not in text
-    assert "query" not in text.casefold()

@@ -101,18 +101,3 @@ def test_benchmark_output_contains_no_raw_query_text(tmp_path: Path) -> None:
         assert query not in serialized
     assert "evidence" not in serialized
     assert "contextualized" not in serialized
-
-
-def test_committed_benchmark_artifact_validates() -> None:
-    artifact = REPO_ROOT / "artifacts" / "benchmarks" / "bm25-index.json"
-    assert artifact.is_file(), "committed benchmark artifact is missing"
-    report = json.loads(artifact.read_text())
-    assert set(report) >= {"config", "environment", "startup", "warm", "summary"}
-    assert report["config"]["backend"] == "bm25"
-    assert report["startup"]["index_build_seconds"] >= 0
-    queries = report["config"]["queries"]
-    assert len(report["warm"]) == len(queries)
-    for query_entry in queries:
-        assert set(query_entry) == {"id", "sha256"}
-        assert len(query_entry["sha256"]) == 64
-    assert set(report["warm"]) == {entry["id"] for entry in queries}

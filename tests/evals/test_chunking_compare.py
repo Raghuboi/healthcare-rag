@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 from evals.chunking_compare import compare_chunking, write_comparison
-from tests.support.paths import REPO_ROOT
 
 
 def _candidate(
@@ -68,19 +67,3 @@ def test_comparison_requires_legacy(tmp_path: Path) -> None:
         assert "legacy" in str(error)
     else:
         raise AssertionError("comparison accepted experiments without legacy")
-
-
-def test_committed_chunking_decision_is_metadata_only() -> None:
-    path = REPO_ROOT / "artifacts" / "evals" / "chunking-comparison" / "report.json"
-    report = json.loads(path.read_text())
-    assert report["decision"] == "retain_legacy"
-    assert report["winner"] is None
-    assert [candidate["id"] for candidate in report["candidates"]] == [
-        "legacy",
-        "structured-384",
-        "structured-512",
-        "structured-768",
-    ]
-    text = path.read_text()
-    assert "/home/" not in text
-    assert "query" not in text.casefold()

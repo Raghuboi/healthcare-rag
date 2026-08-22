@@ -16,19 +16,17 @@ htmlcov/
 
 zzscratches/
 
-# Local execution evidence (regenerable, machine-specific, or agent-internal)
-artifacts/agent-runs/
-artifacts/baseline/
-artifacts/dependencies/
-artifacts/experiments/
-artifacts/final-verification/
-artifacts/fresh-clone/
-artifacts/weaviate-live/
-
-# Local planning and agent scratch surfaces
+# V7 repository file policy: execution/submission surfaces are generated or
+# agent-internal and are never tracked. Operator commands regenerate them.
+artifacts/
+experiments/
+plans/
+handoffs/
+agent-runs/
 __reports__/
 __audit__/
 runlogs/
 notes/
 tmp/
 .prompts/
+docs/submission/

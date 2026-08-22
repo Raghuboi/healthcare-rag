@@ -1,8 +1,11 @@
-"""Committed retriever comparison evidence contracts."""
+"""Retriever comparison writer privacy contracts (fresh output, no committed artifacts)."""
+
+from __future__ import annotations
 
 import json
+from pathlib import Path
 
-from tests.support.paths import REPO_ROOT
+from evals.retriever_compare import write_retriever_comparison
 
 
 def _walk_keys(value: object) -> set[str]:
@@ -13,34 +16,60 @@ def _walk_keys(value: object) -> set[str]:
     return set()
 
 
-def test_retriever_comparison_retains_bm25_on_blocking_regressions() -> None:
-    root = REPO_ROOT / "artifacts" / "evals" / "retriever-comparison"
-    report = json.loads((root / "report.json").read_text())
-    assert report["decision"] == "retain_bm25"
-    assert report["winner"] == "bm25"
-    assert [row["backend"] for row in report["backends"]] == ["bm25", "dense", "rrf"]
-    rrf = report["backends"][2]
-    assert rrf["hard_gates_passed"] is False
-    assert rrf["regressed_case_ids"] == [
-        "retrieval-lipitor-contraindication-001",
-        "retrieval-metformin-contraindication-001",
-    ]
-
-
-def test_retriever_artifacts_are_content_safe() -> None:
-    root = REPO_ROOT / "artifacts" / "evals" / "retriever-comparison"
-    for path in root.rglob("*.json"):
-        payload = json.loads(path.read_text())
-        keys = _walk_keys(payload)
-        assert "query" not in keys
-        assert "text" not in keys
-        assert "evidence" not in keys
-        assert "/home/" not in path.read_text()
-
-
-def test_runtime_cost_is_recorded_separately() -> None:
-    path = REPO_ROOT / "artifacts" / "evals" / "retriever-comparison" / "runtime-metadata.json"
-    runtime = json.loads(path.read_text())
-    assert runtime["dense_artifact_bytes"] == 271860
-    assert runtime["rrf_within_budget"] is True
-    assert set(runtime["mean_milliseconds_per_retrieval_case"]) == {"bm25", "dense", "rrf"}
+def test_retriever_comparison_output_is_content_safe(tmp_path: Path) -> None:
+    # Privacy invariant: comparison artifacts store only backend IDs, metric
+    # values, fingerprints, and case IDs — never raw query text, passages, or
+    # evidence payloads. The writer is exercised on fresh synthetic input
+    # instead of a committed artifact.
+    comparison: dict[str, object] = {
+        "schema_version": 1,
+        "baseline": "bm25",
+        "decision": "retain_bm25",
+        "winner": "bm25",
+        "backends": [
+            {
+                "backend": "bm25",
+                "hard_gates_passed": True,
+                "non_inferior": True,
+                "metrics": {
+                    "hit_at_5": 0.9,
+                    "reciprocal_rank": 0.8,
+                    "ndcg_at_5": 0.8,
+                    "missing_critical_evidence": 0.0,
+                    "duplicate_evidence_rate": 0.0,
+                },
+                "deltas_vs_bm25": {},
+                "regressed_case_ids": [],
+            },
+            {
+                "backend": "dense",
+                "hard_gates_passed": True,
+                "non_inferior": False,
+                "metrics": {
+                    "hit_at_5": 0.85,
+                    "reciprocal_rank": 0.75,
+                    "ndcg_at_5": 0.75,
+                    "missing_critical_evidence": 0.0,
+                    "duplicate_evidence_rate": 0.0,
+                },
+                "deltas_vs_bm25": {},
+                "regressed_case_ids": ["retrieval-lipitor-contraindication-001"],
+            },
+        ],
+    }
+    runtime: dict[str, object] = {
+        "schema_version": 1,
+        "mean_milliseconds_per_retrieval_case": {"bm25": 1.0, "dense": 2.0},
+        "latency_budget_ms": 100,
+        "rrf_within_budget": True,
+        "dense_artifact_bytes": 1234,
+    }
+    write_retriever_comparison(comparison, runtime, tmp_path)
+    for path in tmp_path.iterdir():
+        text = path.read_text()
+        assert "/home/" not in text
+        if path.suffix == ".json":
+            keys = _walk_keys(json.loads(text))
+            assert "query" not in keys
+            assert "text" not in keys
+            assert "evidence" not in keys
