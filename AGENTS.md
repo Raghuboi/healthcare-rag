@@ -15,7 +15,7 @@ invariants below.
 ## Non-negotiable invariants
 
 - Safety policy runs before retrieval or generation; urgent/refusal paths make zero RAG dependency calls.
-- Failures (retrieval, generation, parsing, citation, timeout, cancellation) only reduce authority to `abstain`.
+- Failures (retrieval, generation, parsing, citation, timeout) only reduce authority to `abstain`; runtime task cancellation (`asyncio.CancelledError`) is a process-control signal and propagates to the boundary, never an abstention.
 - Final user text is built from validated exact evidence quotations, never untrusted model claim text; `SupportedClaim` carries only validated citations (no `text` field), so display text is derived from quotes by the renderer and untrusted prose cannot be serialized.
 - `answer` requires evidence; non-answer outcomes expose no evidence.
 - Raw health queries, answers, prompts, evidence, identifiers, secrets: never logged (sanitized metadata only).

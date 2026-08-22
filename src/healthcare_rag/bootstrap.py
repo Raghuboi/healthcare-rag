@@ -40,11 +40,25 @@ def create_owned_generator(api_key: str, model: str) -> OwnedOpenAIGenerator:
     only when this factory is actually called (``GENERATOR=openai`` with the
     ``generation-openai`` group installed). Keeping the name module-level lets
     tests patch the composition-root factory without importing the SDK.
-    """
-    from healthcare_rag.adapters.generation.openai import (
-        create_owned_generator as _create_owned_generator,
-    )
 
+    Selecting OpenAI without the optional SDK installed is a configuration
+    error, not an unexpected defect: the missing ``openai`` module is
+    translated to a :class:`ValueError` naming the ``generation-openai``
+    dependency group so the CLI reports an actionable configuration message.
+    Any other missing module is an unexpected defect and propagates.
+    """
+    try:
+        from healthcare_rag.adapters.generation.openai import (
+            create_owned_generator as _create_owned_generator,
+        )
+    except ModuleNotFoundError as error:
+        if error.name is not None and error.name.split(".", 1)[0] == "openai":
+            raise ValueError(
+                "GENERATOR=openai requires the optional 'generation-openai' "
+                "dependency group; install it with "
+                "`uv sync --locked --group generation-openai`"
+            ) from error
+        raise
     return _create_owned_generator(api_key, model)
 
 
