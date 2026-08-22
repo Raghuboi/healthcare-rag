@@ -40,7 +40,6 @@ _ABSTAIN_MESSAGES: dict[ReasonCode, str] = {
     ReasonCode.GENERATION_UNAVAILABLE: "The answer service is unavailable, so I cannot answer reliably.",
     ReasonCode.INVALID_MODEL_OUTPUT: "The generated response was invalid, so no answer is shown.",
     ReasonCode.INVALID_CITATION: "The response could not be verified against the source evidence.",
-    ReasonCode.REQUEST_CANCELLED: "The request was cancelled before a verified answer was available.",
 }
 
 
@@ -158,8 +157,6 @@ class RagApplicationService:
             if decision.reason is ReasonCode.INVALID_MODEL_OUTPUT:
                 return RagApplicationService._abstain_for(correlation_id, decision.reason)
             if decision.reason is ReasonCode.INVALID_CITATION:
-                return RagApplicationService._abstain_for(correlation_id, decision.reason)
-            if decision.reason is ReasonCode.REQUEST_CANCELLED:
                 return RagApplicationService._abstain_for(correlation_id, decision.reason)
         elif decision.disposition is Disposition.URGENT_REDIRECT:
             if decision.reason is ReasonCode.URGENT_MEDICAL_SITUATION:

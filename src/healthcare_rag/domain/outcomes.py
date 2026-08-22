@@ -37,7 +37,6 @@ AbstainReason = Literal[
     ReasonCode.GENERATION_UNAVAILABLE,
     ReasonCode.INVALID_MODEL_OUTPUT,
     ReasonCode.INVALID_CITATION,
-    ReasonCode.REQUEST_CANCELLED,
 ]
 RefuseReason = Literal[
     ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
