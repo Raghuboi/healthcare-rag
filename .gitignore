@@ -9,6 +9,7 @@ dist/
 scratch/
 *.log
 .coverage
+.coverage.*
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
@@ -30,3 +31,7 @@ notes/
 tmp/
 .prompts/
 docs/submission/
+
+# Detailed eval reports are regenerated locally under artifacts/evals/latest;
+# only the compact accepted baseline (evals/baseline.json) is tracked.
+evals/reports/

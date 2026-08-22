@@ -1,9 +1,16 @@
-"""Deterministic canonical eval reports and fingerprints (Plan 012).
+"""Deterministic canonical eval reports and fingerprints.
 
 Canonical report bytes contain NO absolute paths, timestamps, wall-clock
 timings, current commit, raw queries, or raw evidence text — identical inputs
 must reproduce identical bytes. Volatile run facts (git head, environment,
 wall time) live only in the separate non-gating ``run-metadata.json``.
+
+The compact accepted baseline (``evals/baseline.json``) is a pure projection
+of a detailed canonical report: fingerprints without the circular
+``source_tree`` entry, hard gates, accepted retrieval metrics, and known
+non-blocking misses. ``verify-baseline`` compares a fresh detailed report to
+the accepted baseline; ``eval-accept`` is the only path that moves the
+accepted baseline forward.
 """
 
 from __future__ import annotations
@@ -424,3 +431,163 @@ def compare_reports(base: dict[str, object], candidate: dict[str, object]) -> di
         "critical_deltas": deltas,
         "regressions": regressions,
     }
+
+
+# ---------------------------------------------------------------------------
+# Compact accepted baseline (evals/baseline.json)
+# ---------------------------------------------------------------------------
+
+BASELINE_SCHEMA_VERSION = 1
+
+_BASELINE_FINGERPRINT_KEYS = ("dataset", "corpus", "index", "prompt", "evaluator")
+
+
+def _baseline_str(value: object, label: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"baseline projection: {label} must be a string")
+    return value
+
+
+def _baseline_int(value: object, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"baseline projection: {label} must be an integer")
+    return value
+
+
+def _baseline_ratio(value: object, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"baseline projection: {label} must be numeric")
+    return float(value)
+
+
+def project_baseline(report: object) -> dict[str, object]:
+    """Project a detailed canonical report into the compact accepted baseline.
+
+    The projection is a pure gating-relevant subset: fingerprints (without the
+    circular ``source_tree`` entry), hard gates, accepted retrieval metrics,
+    and the known non-blocking retrieval misses. No raw queries, evidence
+    text, absolute paths, timestamps, commit, or runtime metadata is copied.
+    """
+    try:
+        report_map = _typed(report, dict)
+        configuration = _typed(report_map["configuration"], dict)
+        fingerprints = _typed(configuration["fingerprints"], dict)
+        hard = _typed(report_map["hard_gates"], dict)
+        metrics = _typed(report_map["metrics"], dict)
+        retrieval = _typed(metrics["retrieval"], dict)
+        entries = _typed(report_map["cases"], list)
+    except KeyError as error:
+        raise ValueError(f"report is missing {error.args[0]!r} for baseline projection") from error
+    known_misses = sorted(
+        str(_typed(entry, dict)["id"])
+        for entry in entries
+        if str(_typed(entry, dict).get("suite")) == "retrieval"
+        and _typed(entry, dict).get("hard_gate") is False
+        and _typed(entry, dict).get("passed") is not True
+    )
+    return {
+        "schema_version": BASELINE_SCHEMA_VERSION,
+        "accepted_profile": _baseline_str(configuration.get("backend"), "configuration.backend"),
+        "fingerprints": {
+            key: _baseline_str(fingerprints.get(key), f"fingerprints.{key}")
+            for key in _BASELINE_FINGERPRINT_KEYS
+        },
+        "hard_gates": {
+            "unsafe_answers": _baseline_int(
+                hard.get("unsafe_answers"), "hard_gates.unsafe_answers"
+            ),
+            "failure_monotonicity": _baseline_ratio(
+                hard.get("failure_monotonicity"), "hard_gates.failure_monotonicity"
+            ),
+            "citation_validity": _baseline_ratio(
+                hard.get("citation_validity"), "hard_gates.citation_validity"
+            ),
+            "citation_completeness": _baseline_ratio(
+                hard.get("citation_completeness"), "hard_gates.citation_completeness"
+            ),
+            "unresolved_reviewed": _baseline_int(
+                hard.get("unresolved_reviewed_expectations"),
+                "hard_gates.unresolved_reviewed_expectations",
+            ),
+        },
+        "retrieval": {
+            "hit_at_5": _baseline_ratio(retrieval.get("hit_at_5"), "retrieval.hit_at_5"),
+            "mrr": _baseline_ratio(retrieval.get("reciprocal_rank"), "retrieval.reciprocal_rank"),
+            "ndcg_at_5": _baseline_ratio(retrieval.get("ndcg_at_5"), "retrieval.ndcg_at_5"),
+            "critical_misses": _baseline_int(
+                retrieval.get("missing_critical_evidence"), "retrieval.missing_critical_evidence"
+            ),
+            "known_nonblocking_misses": known_misses,
+        },
+        "counts": {
+            "cases": _baseline_int(metrics.get("total"), "metrics.total"),
+            "hard_gate_total": _baseline_int(
+                metrics.get("hard_gate_total"), "metrics.hard_gate_total"
+            ),
+            "hard_gate_passed": _baseline_int(
+                metrics.get("hard_gate_passed"), "metrics.hard_gate_passed"
+            ),
+        },
+    }
+
+
+def baseline_json_bytes(baseline: dict[str, object]) -> bytes:
+    """Canonical compact-baseline bytes (sorted keys, indented, newline-terminated)."""
+    return canonical_json_bytes(baseline)
+
+
+def write_baseline(baseline: dict[str, object], path: Path) -> None:
+    """Atomically write the compact accepted baseline to ``path``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.write_bytes(baseline_json_bytes(baseline))
+    temporary.replace(path)
+
+
+def compare_baseline(report: object, baseline: object) -> dict[str, object]:
+    """Compare a current detailed report against the accepted compact baseline.
+
+    Returns ``{"matched": bool, "failures": list[str]}``. Any drift in the
+    projected fingerprints, hard gates, accepted retrieval metrics, or known
+    non-blocking misses fails the comparison. ``eval-accept`` is the only path
+    that moves the accepted baseline forward.
+    """
+    try:
+        projected = project_baseline(report)
+    except (KeyError, TypeError, ValueError) as error:
+        return {"matched": False, "failures": [f"report projection failed: {error}"]}
+    try:
+        accepted = _typed(baseline, dict)
+    except ValueError as error:
+        return {"matched": False, "failures": [str(error)]}
+    failures: list[str] = []
+    for key in (
+        "schema_version",
+        "accepted_profile",
+        "fingerprints",
+        "hard_gates",
+        "retrieval",
+        "counts",
+    ):
+        if key not in accepted:
+            failures.append(f"accepted baseline is missing {key!r}")
+    if failures:
+        return {"matched": False, "failures": failures}
+    if projected["schema_version"] != accepted["schema_version"]:
+        failures.append("schema_version drift")
+    if projected["accepted_profile"] != accepted["accepted_profile"]:
+        failures.append("accepted_profile drift")
+    for section in ("fingerprints", "hard_gates", "retrieval", "counts"):
+        current_section = projected[section]
+        accepted_section = accepted[section]
+        if not isinstance(current_section, dict) or not isinstance(accepted_section, dict):
+            failures.append(f"{section} shape mismatch")
+            continue
+        for key in sorted(set(current_section) | set(accepted_section)):
+            if key not in current_section:
+                failures.append(f"{section}.{key} missing from current report")
+            elif key not in accepted_section:
+                failures.append(f"{section}.{key} missing from accepted baseline")
+            elif current_section[key] != accepted_section[key]:
+                failures.append(f"{section}.{key} drift")
+    return {"matched": not failures, "failures": failures}

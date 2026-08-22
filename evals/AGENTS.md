@@ -10,8 +10,11 @@ Read root `AGENTS.md` first.
 `observations.py` — behavior-neutral, content-safe stage observation wrappers,
 `metrics/{ranking,citations,classification}.py` — pure deterministic metrics,
 `execution.py` — stage-aware execution, typed failure injection, gold resolver,
-`reports.py` — deterministic canonical JSON/Markdown reports + fingerprints,
-`gates.py` — hard gates, and `cli.py` — the `healthcare-rag-eval` CLI.
+`reports.py` — deterministic canonical JSON/Markdown reports, fingerprints, and
+the compact accepted-baseline projection, `gates.py` — hard gates,
+`baseline.json` — the compact accepted BM25 baseline (fingerprints, hard gates,
+accepted retrieval metrics, known non-blocking misses), and `cli.py` — the
+`healthcare-rag-eval` CLI.
 
 ## Rules
 
@@ -34,26 +37,37 @@ Read root `AGENTS.md` first.
   citing unrelated evidence merely because the quote is internally valid.
   Retrieval/end-to-end suites preserve real BM25 misses as promotion targets.
 - Reports are deterministic: with unchanged inputs, `make eval` rewrites
-  identical canonical report bytes and leaves the tree clean. Canonical bytes
-  contain NO absolute paths, timestamps, wall-clock timings, current commit,
-  raw queries, or raw evidence text. Volatile run facts live only in the
-  separate non-gating `run-metadata.json`.
+  identical canonical report bytes under the ignored `artifacts/evals/latest/`
+  directory and leaves the tree clean. Canonical bytes contain NO absolute
+  paths, timestamps, wall-clock timings, current commit, raw queries, or raw
+  evidence text. Volatile run facts live only in the separate non-gating
+  `run-metadata.json`.
+- The tracked `evals/baseline.json` is the compact accepted BM25 baseline,
+  projected from a detailed report without the circular `source_tree`
+  fingerprint. `make verify-baseline` fails on any fingerprint, hard-gate,
+  accepted-metric, count, or known-miss drift. Ordinary `make eval` never
+  updates it; `make eval-accept` is the explicit, review-gated path that
+  writes compact canonical bytes from a current detailed report.
 - Never tune a case's expected outcome after seeing results to make the gate
   green; never raise `required_top_k` to mask a retrieval miss. A non-critical
   miss is recorded as a non-blocking promotion target in the baseline report.
+  A blocking (hard-gate) failure must never be accepted into the known-miss
+  roster — it fails the gates and drifts the baseline counts.
 - Keep real health information and personal identifiers out of case text;
   existing examples are synthetic.
 
 ## Commands
 
 ```bash
-make eval                 # full offline run -> evals/reports/latest
+make eval                 # full offline run -> ignored artifacts/evals/latest
 make eval-offline         # alias of eval (no live/model/network default)
+make verify-baseline      # compare artifacts/evals/latest vs evals/baseline.json
+make eval-accept          # explicit: write compact baseline from current report
 make benchmark-retrieval  # observational BM25 benchmark
 make eval-compare BASE=<report> CANDIDATE=<report>
 uv run python -m evals.cli schema --check
 uv run python -m evals.cli validate --require-reviewed --summary
-uv run python -m evals.cli run --suite all --backend bm25 --output artifacts/evals/baseline-bm25
+uv run python -m evals.cli run --suite all --backend bm25 --output artifacts/evals/latest
 make check
 ```
 

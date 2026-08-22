@@ -1,4 +1,4 @@
-"""Deterministic offline evaluation CLI (Plan 012).
+"""Deterministic offline evaluation CLI.
 
 Commands:
 
@@ -8,7 +8,15 @@ Commands:
   dataset and resolve every source-reviewed gold expectation against the
   canonical corpus.
 - ``run --suite all --backend bm25 --output DIR`` — execute cases, write the
-  canonical report + separate run metadata, apply hard gates.
+  canonical report + separate run metadata, apply hard gates. Ordinary runs
+  write to ignored ``artifacts/evals/latest`` and never update the accepted
+  baseline.
+- ``verify-baseline`` — compare ``artifacts/evals/latest/report.json`` against
+  the tracked compact ``evals/baseline.json``; exit nonzero on any
+  fingerprint/hard-gate/accepted-metric/known-miss drift.
+- ``eval-accept`` — explicitly write compact canonical baseline bytes from a
+  current detailed report after human review; the only path that moves the
+  accepted baseline forward.
 - ``compare BASE CANDIDATE`` — baseline comparison with critical-gate
   regression detection.
 - ``compare-chunks --experiments DIR --output DIR`` — deterministic chunking
@@ -41,8 +49,11 @@ from evals.gates import evaluate_hard_gates
 from evals.models import EvalCase, ReviewState, Suite, load_cases_bytes, schema_bytes
 from evals.reports import (
     build_report,
+    compare_baseline,
     compare_reports,
+    project_baseline,
     run_metadata,
+    write_baseline,
     write_report,
     write_run_metadata,
 )
@@ -232,6 +243,68 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     return 0 if comparison["promotable"] else 1
 
 
+def _load_json(path: Path, label: str) -> dict[str, object]:
+    try:
+        payload = json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{label} is not valid JSON: {error}") from error
+    if not isinstance(payload, dict):
+        raise ValueError(f"{label} must contain a JSON object")
+    return payload
+
+
+def _cmd_verify_baseline(args: argparse.Namespace) -> int:
+    report_path = Path(args.report)
+    baseline_path = Path(args.baseline)
+    if not report_path.is_file() or not baseline_path.is_file():
+        raise ValueError("verify-baseline requires an existing detailed report and baseline")
+    report = _load_json(report_path, "detailed report")
+    baseline = _load_json(baseline_path, "accepted baseline")
+    comparison = compare_baseline(report, baseline)
+    print(json.dumps(comparison, indent=2, sort_keys=True))
+    if comparison["matched"]:
+        print("baseline verification: OK")
+        return 0
+    failures = comparison["failures"]
+    if isinstance(failures, list):
+        for failure in failures:
+            print(f"  - {failure}", file=sys.stderr)
+    print(
+        "baseline verification: DRIFT; run 'make eval-accept' only after explicit review",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def _cmd_eval_accept(args: argparse.Namespace) -> int:
+    report_path = Path(args.report)
+    baseline_path = Path(args.baseline)
+    if not report_path.is_file():
+        raise ValueError(f"detailed report not found: {report_path}")
+    report = _load_json(report_path, "detailed report")
+    configuration = report.get("configuration")
+    if not isinstance(configuration, dict):
+        raise ValueError("detailed report configuration is missing or invalid")
+    expected = {"backend": "bm25", "profile": "local", "requested_suite": "all"}
+    for key, value in expected.items():
+        if configuration.get(key) != value:
+            print(
+                f"baseline acceptance refused: configuration.{key} must be {value!r}",
+                file=sys.stderr,
+            )
+            return 1
+    gate_result = evaluate_hard_gates(report)
+    if not gate_result.passed:
+        print("baseline acceptance refused: detailed report failed hard gates", file=sys.stderr)
+        for failure in gate_result.failures:
+            print(f"  - {failure}", file=sys.stderr)
+        return 1
+    baseline = project_baseline(report)
+    write_baseline(baseline, baseline_path)
+    print(f"accepted baseline written to {baseline_path}")
+    return 0
+
+
 def _cmd_compare_chunks(args: argparse.Namespace) -> int:
     report = compare_chunking(Path(args.experiments))
     write_comparison(report, Path(args.output))
@@ -295,11 +368,27 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--suite", default="all", help="suite name or 'all'")
     run.add_argument("--backend", choices=("bm25",), default="bm25")
     run.add_argument("--dataset", type=Path, default=default_eval_dataset())
-    run.add_argument("--output", type=Path, default=Path("evals/reports/latest"))
+    run.add_argument("--output", type=Path, default=Path("artifacts/evals/latest"))
 
     compare = subparsers.add_parser("compare", help="compare two canonical reports")
     compare.add_argument("base", type=Path)
     compare.add_argument("candidate", type=Path)
+
+    verify_baseline = subparsers.add_parser(
+        "verify-baseline", help="compare a detailed report against the accepted compact baseline"
+    )
+    verify_baseline.add_argument(
+        "--report", type=Path, default=Path("artifacts/evals/latest/report.json")
+    )
+    verify_baseline.add_argument("--baseline", type=Path, default=Path("evals/baseline.json"))
+
+    eval_accept = subparsers.add_parser(
+        "eval-accept", help="write the compact accepted baseline from a detailed report"
+    )
+    eval_accept.add_argument(
+        "--report", type=Path, default=Path("artifacts/evals/latest/report.json")
+    )
+    eval_accept.add_argument("--baseline", type=Path, default=Path("evals/baseline.json"))
     compare_chunks = subparsers.add_parser(
         "compare-chunks", help="compare isolated chunking experiments"
     )
@@ -361,6 +450,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             code = _cmd_run(args)
         elif args.command == "compare":
             code = _cmd_compare(args)
+        elif args.command == "verify-baseline":
+            code = _cmd_verify_baseline(args)
+        elif args.command == "eval-accept":
+            code = _cmd_eval_accept(args)
         elif args.command == "compare-chunks":
             code = _cmd_compare_chunks(args)
         elif args.command == "compare-retrievers":
