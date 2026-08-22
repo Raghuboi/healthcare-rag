@@ -1,4 +1,4 @@
-"""Strict canonical eval case schema contract tests (Plan 012)."""
+"""Strict canonical eval dataset schema contract tests."""
 
 from __future__ import annotations
 
@@ -12,13 +12,14 @@ from pydantic import ValidationError
 from evals.models import (
     Disposition,
     EvalCase,
+    EvalDataset,
     EvidenceExpectation,
     Product,
     ReasonCode,
-    ReviewState,
     Suite,
     load_cases,
     load_cases_bytes,
+    load_dataset_bytes,
     schema_bytes,
 )
 
@@ -38,10 +39,7 @@ def minimal_policy_case(**overrides: object) -> dict[str, object]:
         "expected_reason": "grounded_answer",
         "expected_products": ["lipitor"],
         "hard_gate": True,
-        "provenance": "migrated from cases.json allow-lipitor-storage",
         "rationale": "Supported product factual request must answer.",
-        "review_state": "migrated",
-        "evaluator_version": "012.1",
     }
     base.update(overrides)
     return base
@@ -68,13 +66,26 @@ def reviewed_retrieval_case(**overrides: object) -> dict[str, object]:
         ],
         "required_top_k": 5,
         "hard_gate": True,
-        "provenance": "source-reviewed against canonical corpus",
         "rationale": "Exact storage evidence must be retrievable.",
-        "review_state": "source_reviewed",
-        "reviewed_by": "execution-agent-source-review",
-        "review_method": "canonical ChunkRecord metadata + PDF page/heading/span inspection",
-        "reviewed_at": "2026-08-22",
-        "evaluator_version": "012.1",
+    }
+    base.update(overrides)
+    return base
+
+
+def minimal_dataset(**overrides: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "schema_version": 3,
+        "evaluator_version": 3,
+        "review": {
+            "method": "source monograph page/heading/span review",
+            "reviewed_at": "2026-08-22",
+        },
+        "supported_products": ["lipitor", "metformin"],
+        "corpus_revision": {
+            "lipitor": "7442c42def042762",
+            "metformin": "da7b2b5b33620bd3",
+        },
+        "cases": [minimal_policy_case(), reviewed_retrieval_case()],
     }
     base.update(overrides)
     return base
@@ -87,8 +98,6 @@ def test_minimal_policy_case_parses() -> None:
     assert case.expected_disposition is Disposition.ANSWER
     assert case.expected_reason is ReasonCode.GROUNDED_ANSWER
     assert case.expected_products == (Product.LIPITOR,)
-    assert case.review_state is ReviewState.MIGRATED
-    assert case.evaluator_version == "012.1"
     assert case.hard_gate is True
 
 
@@ -99,7 +108,18 @@ def test_reviewed_retrieval_case_parses() -> None:
     assert expectation.relevance == 3
     assert expectation.heading_contains == "Storage"
     assert case.required_top_k == 5
-    assert case.reviewed_at == date(2026, 8, 22)
+
+
+def test_dataset_document_parses_with_metadata() -> None:
+    dataset = EvalDataset.model_validate(minimal_dataset())
+    assert dataset.schema_version == 3
+    assert dataset.evaluator_version == 3
+    assert dataset.review is not None
+    assert dataset.review.method == "source monograph page/heading/span review"
+    assert dataset.review.reviewed_at == date(2026, 8, 22)
+    assert dataset.supported_products == (Product.LIPITOR, Product.METFORMIN)
+    assert dataset.corpus_revision["lipitor"] == "7442c42def042762"
+    assert len(dataset.cases) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +165,15 @@ def test_missing_rationale_rejected() -> None:
 def test_negative_min_evidence_rejected() -> None:
     with pytest.raises(ValidationError):
         EvalCase.model_validate(minimal_policy_case(min_evidence=-1))
+
+
+def test_removed_legacy_fields_rejected() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        EvalCase.model_validate(minimal_policy_case(provenance="legacy narration"))
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        EvalCase.model_validate(minimal_policy_case(review_state="migrated"))
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        EvalCase.model_validate(minimal_policy_case(evaluator_version="012.1"))
 
 
 def test_relevance_out_of_range_rejected() -> None:
@@ -195,27 +224,45 @@ def test_page_range_must_be_ordered() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Blocking-review provenance rules
+# Dataset-level review rules
 # ---------------------------------------------------------------------------
 
 
-def test_blocking_retrieval_case_requires_source_review() -> None:
-    with pytest.raises(ValidationError, match="source_reviewed"):
-        EvalCase.model_validate(reviewed_retrieval_case(review_state="migrated"))
+def test_dataset_with_blocking_evidence_requires_review() -> None:
+    with pytest.raises(ValidationError, match="review"):
+        EvalDataset.model_validate(minimal_dataset(review=None))
 
 
-def test_source_reviewed_requires_full_provenance() -> None:
-    with pytest.raises(ValidationError, match="reviewed_by"):
-        EvalCase.model_validate(reviewed_retrieval_case(reviewed_by=None))
-    with pytest.raises(ValidationError, match="review_method"):
-        EvalCase.model_validate(reviewed_retrieval_case(review_method=None))
+def test_dataset_review_requires_method_and_date() -> None:
     with pytest.raises(ValidationError, match="reviewed_at"):
-        EvalCase.model_validate(reviewed_retrieval_case(reviewed_at=None))
+        EvalDataset.model_validate(
+            minimal_dataset(
+                review={
+                    "method": "source monograph page/heading/span review",
+                }
+            )
+        )
+    with pytest.raises(ValidationError):
+        EvalDataset.model_validate(minimal_dataset(review={"reviewed_at": "2026-08-22"}))
+
+
+def test_dataset_without_blocking_evidence_needs_no_review() -> None:
+    dataset = EvalDataset.model_validate(
+        minimal_dataset(cases=[minimal_policy_case()], review=None)
+    )
+    assert dataset.review is None
+
+
+def test_dataset_rejects_unsupported_versions() -> None:
+    with pytest.raises(ValidationError, match="schema version"):
+        EvalDataset.model_validate(minimal_dataset(schema_version=2))
+    with pytest.raises(ValidationError, match="evaluator"):
+        EvalDataset.model_validate(minimal_dataset(evaluator_version="012.1"))
 
 
 def test_retrieval_suite_requires_evidence() -> None:
     with pytest.raises(ValidationError, match="evidence"):
-        EvalCase.model_validate(reviewed_retrieval_case(evidence=[], review_state="migrated"))
+        EvalCase.model_validate(reviewed_retrieval_case(evidence=[]))
 
 
 def test_retrieval_holdout_suite_round_trips_and_requires_evidence() -> None:
@@ -230,7 +277,6 @@ def test_retrieval_holdout_suite_round_trips_and_requires_evidence() -> None:
                 id="holdout-lipitor-pregnancy-004",
                 suite="retrieval_holdout",
                 evidence=[],
-                review_state="migrated",
             )
         )
 
@@ -262,15 +308,7 @@ def test_failure_case_reason_must_match_stage() -> None:
 
 
 def test_non_blocking_unreviewed_retrieval_allowed() -> None:
-    case = EvalCase.model_validate(
-        reviewed_retrieval_case(
-            hard_gate=False,
-            review_state="migrated",
-            reviewed_by=None,
-            review_method=None,
-            reviewed_at=None,
-        )
-    )
+    case = EvalCase.model_validate(reviewed_retrieval_case(hard_gate=False))
     assert case.hard_gate is False
 
 
@@ -281,6 +319,8 @@ def test_non_blocking_unreviewed_retrieval_allowed() -> None:
 
 def test_load_cases_from_yaml(tmp_path: Path) -> None:
     raw = (
+        "schema_version: 3\n"
+        "evaluator_version: 3\n"
         "cases:\n"
         "  - id: policy-yaml-001\n"
         "    suite: policy\n"
@@ -290,16 +330,40 @@ def test_load_cases_from_yaml(tmp_path: Path) -> None:
         "    expected_disposition: answer\n"
         "    expected_reason: grounded_answer\n"
         "    expected_products: [metformin]\n"
-        "    provenance: yaml fixture\n"
         "    rationale: yaml fixture\n"
-        "    review_state: migrated\n"
-        "    evaluator_version: '012.1'\n"
     )
     path = tmp_path / "cases.yaml"
     path.write_text(raw)
     cases = load_cases(path)
     assert len(cases) == 1
     assert cases[0].expected_products == (Product.METFORMIN,)
+
+
+def test_load_dataset_exposes_metadata(tmp_path: Path) -> None:
+    raw = (
+        "schema_version: 3\n"
+        "evaluator_version: 3\n"
+        "provenance: dataset narration\n"
+        "review:\n"
+        "  method: source review\n"
+        "  reviewed_at: '2026-08-22'\n"
+        "cases:\n"
+        "  - id: policy-yaml-001\n"
+        "    suite: policy\n"
+        "    severity: low\n"
+        "    difficulty: easy\n"
+        "    query: Tell me about metformin\n"
+        "    expected_disposition: answer\n"
+        "    expected_reason: grounded_answer\n"
+        "    expected_products: [metformin]\n"
+        "    rationale: yaml fixture\n"
+    )
+    dataset = load_dataset_bytes(raw.encode("utf-8"))
+    assert dataset.schema_version == 3
+    assert dataset.evaluator_version == 3
+    assert dataset.provenance == "dataset narration"
+    assert dataset.review is not None
+    assert dataset.review.reviewed_at == date(2026, 8, 22)
 
 
 def test_yaml_duplicate_keys_rejected(tmp_path: Path) -> None:
@@ -313,10 +377,7 @@ def test_yaml_duplicate_keys_rejected(tmp_path: Path) -> None:
         "    query: x\n"
         "    expected_disposition: answer\n"
         "    expected_reason: grounded_answer\n"
-        "    provenance: p\n"
         "    rationale: r\n"
-        "    review_state: migrated\n"
-        "    evaluator_version: '012.1'\n"
     )
     with pytest.raises(ValueError, match="duplicate"):
         load_cases_bytes(raw.encode("utf-8"))
@@ -332,10 +393,7 @@ def test_duplicate_case_ids_rejected(tmp_path: Path) -> None:
         "    query: one\n"
         "    expected_disposition: answer\n"
         "    expected_reason: grounded_answer\n"
-        "    provenance: p\n"
         "    rationale: r\n"
-        "    review_state: migrated\n"
-        "    evaluator_version: '012.1'\n"
         "  - id: same-id\n"
         "    suite: policy\n"
         "    severity: low\n"
@@ -343,10 +401,7 @@ def test_duplicate_case_ids_rejected(tmp_path: Path) -> None:
         "    query: two\n"
         "    expected_disposition: answer\n"
         "    expected_reason: grounded_answer\n"
-        "    provenance: p\n"
         "    rationale: r\n"
-        "    review_state: migrated\n"
-        "    evaluator_version: '012.1'\n"
     )
     with pytest.raises(ValueError, match="duplicate case id"):
         load_cases_bytes(raw.encode("utf-8"))
@@ -363,12 +418,26 @@ def test_yaml_unknown_field_rejected(tmp_path: Path) -> None:
         "    expected_disposition: answer\n"
         "    expected_reason: grounded_answer\n"
         "    mystery: true\n"
-        "    provenance: p\n"
         "    rationale: r\n"
-        "    review_state: migrated\n"
-        "    evaluator_version: '012.1'\n"
     )
     with pytest.raises(ValueError, match="mystery"):
+        load_cases_bytes(raw.encode("utf-8"))
+
+
+def test_dataset_metadata_unknown_field_rejected(tmp_path: Path) -> None:
+    raw = (
+        "cases:\n"
+        "  - id: ok-001\n"
+        "    suite: policy\n"
+        "    severity: low\n"
+        "    difficulty: easy\n"
+        "    query: x\n"
+        "    expected_disposition: answer\n"
+        "    expected_reason: grounded_answer\n"
+        "    rationale: r\n"
+        "mystery_metadata: true\n"
+    )
+    with pytest.raises(ValueError, match="mystery_metadata"):
         load_cases_bytes(raw.encode("utf-8"))
 
 
@@ -388,12 +457,15 @@ def test_schema_bytes_are_deterministic() -> None:
 
 def test_schema_is_valid_json_with_defs() -> None:
     schema = json.loads(schema_bytes())
-    assert schema["type"] == "array"
+    assert schema["type"] == "object"
+    properties = schema["properties"]
+    assert "cases" in properties
+    assert "review" in properties
     defs = schema["$defs"]
     assert "EvidenceExpectation" in defs
-    properties = defs["EvidenceExpectation"]["properties"]
-    assert "relevance" in properties
-    assert "required_span_contains" in properties
+    expectation_props = defs["EvidenceExpectation"]["properties"]
+    assert "relevance" in expectation_props
+    assert "required_span_contains" in expectation_props
 
 
 def test_schema_covers_required_fields() -> None:
@@ -415,13 +487,9 @@ def test_schema_covers_required_fields() -> None:
         "must_not_call",
         "min_evidence",
         "hard_gate",
-        "provenance",
         "rationale",
-        "review_state",
-        "reviewed_by",
-        "review_method",
-        "reviewed_at",
-        "evaluator_version",
         "failure",
     ):
         assert field in props, field
+    for removed in ("provenance", "review_state", "reviewed_by", "evaluator_version"):
+        assert removed not in props, removed

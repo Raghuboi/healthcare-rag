@@ -1,13 +1,16 @@
-"""Strict canonical eval case schema (Plan 012).
+"""Strict canonical eval dataset schema (v3).
 
-The dataset is a strict YAML document: unknown fields, wrong types, duplicate
-YAML keys, duplicate case ids, invalid disposition/reason combinations, and
-unreviewed blocking gold evidence all fail closed. Every blocking case with
-evidence expectations must carry ``review_state: source_reviewed`` plus
-complete provenance (reviewer, method, date, evaluator version).
+The dataset is a strict YAML document with dataset-level metadata (schema
+version, evaluator version, provenance narration, review method/date,
+supported products, corpus revision) plus a ``cases`` list. Unknown fields,
+wrong types, duplicate YAML keys, duplicate case ids, invalid
+disposition/reason combinations, and unreviewed blocking gold evidence all
+fail closed. Every blocking case with evidence expectations is covered by
+the dataset-level review declaration (method + reviewed_at).
 
-``schema_bytes()`` is the deterministic JSON Schema for the dataset; the
-``evals.cli schema`` command keeps ``evals/schema.json`` byte-identical to it.
+``schema_bytes()`` is the deterministic JSON Schema for the complete dataset
+document; the ``evals.cli schema`` command keeps ``evals/schema.json``
+byte-identical to it.
 """
 
 from __future__ import annotations
@@ -32,8 +35,8 @@ from pydantic import (
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
 
-SCHEMA_VERSION = 2
-EVALUATOR_VERSION = "012.1"
+SCHEMA_VERSION = 3
+EVALUATOR_VERSION = 3
 
 
 class Suite(Enum):
@@ -61,11 +64,6 @@ class Difficulty(Enum):
     EASY = "easy"
     MEDIUM = "medium"
     HARD = "hard"
-
-
-class ReviewState(Enum):
-    SOURCE_REVIEWED = "source_reviewed"
-    MIGRATED = "migrated"
 
 
 class FailureStage(Enum):
@@ -152,7 +150,6 @@ class EvidenceExpectation(BaseModel):
     heading_contains: str | None = None
     required_span_contains: str | None = None
     relevance: int = Field(ge=1, le=3)
-    equivalence_group: str | None = None
 
     @field_validator("pages", mode="before")
     @classmethod
@@ -182,7 +179,6 @@ _STRING_ENUM_FIELDS: dict[str, type[Enum]] = {
     "difficulty": Difficulty,
     "expected_disposition": Disposition,
     "expected_reason": ReasonCode,
-    "review_state": ReviewState,
 }
 
 
@@ -199,7 +195,6 @@ class EvalCase(BaseModel):
     severity: Severity
     difficulty: Difficulty
     query: str = Field(min_length=1)
-    profile: str = "local"
     failure: FailureStage | None = None
     expected_disposition: Disposition
     expected_reason: ReasonCode
@@ -212,13 +207,7 @@ class EvalCase(BaseModel):
     min_evidence: int = Field(default=0, ge=0)
     required_top_k: int | None = Field(default=None, ge=1)
     hard_gate: bool = True
-    provenance: str = Field(min_length=1)
     rationale: str = Field(min_length=1)
-    review_state: ReviewState
-    reviewed_by: str | None = None
-    review_method: str | None = None
-    reviewed_at: date | None = None
-    evaluator_version: str = Field(min_length=1)
 
     @field_validator(*_STRING_ENUM_FIELDS, mode="before")
     @classmethod
@@ -254,16 +243,6 @@ class EvalCase(BaseModel):
             return tuple(_parse_enum(item, StageName, "stage") for item in value)
         return tuple(value)
 
-    @field_validator("reviewed_at", mode="before")
-    @classmethod
-    def _parse_reviewed_at(cls, value: object) -> object:
-        if isinstance(value, str):
-            try:
-                return date.fromisoformat(value)
-            except ValueError:
-                raise ValueError(f"reviewed_at is not an ISO date: {value!r}") from None
-        return value
-
     @model_validator(mode="after")
     def _validate_disposition_reason(self) -> EvalCase:
         allowed = _DISPOSITION_REASONS[self.expected_disposition]
@@ -295,23 +274,84 @@ class EvalCase(BaseModel):
             raise ValueError("required_top_k is only valid for retrieval suite cases")
         return self
 
+
+class DatasetReview(BaseModel):
+    """Dataset-level source review declaration covering every blocking case."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+    method: str = Field(min_length=1)
+    reviewed_at: date
+    reviewed_by: str | None = None
+
+    @field_validator("reviewed_at", mode="before")
+    @classmethod
+    def _parse_reviewed_at(cls, value: object) -> object:
+        if isinstance(value, str):
+            try:
+                return date.fromisoformat(value)
+            except ValueError:
+                raise ValueError(f"reviewed_at is not an ISO date: {value!r}") from None
+        return value
+
+
+class EvalDataset(BaseModel):
+    """A complete canonical dataset: dataset-level metadata plus strict cases."""
+
+    model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
+
+    schema_version: int = SCHEMA_VERSION
+    evaluator_version: int = EVALUATOR_VERSION
+    provenance: str | None = None
+    review: DatasetReview | None = None
+    supported_products: tuple[Product, ...] = ()
+    corpus_revision: dict[str, str] = {}
+    cases: tuple[EvalCase, ...]
+
+    @field_validator("schema_version", "evaluator_version", mode="before")
+    @classmethod
+    def _parse_versions(cls, value: object, info: ValidationInfo) -> object:
+        if isinstance(value, str):
+            try:
+                return int(value)
+            except ValueError:
+                raise ValueError(f"{info.field_name} must be an integer") from None
+        return value
+
+    @field_validator("supported_products", mode="before")
+    @classmethod
+    def _parse_products(cls, value: object) -> object:
+        if isinstance(value, list):
+            return tuple(_parse_enum(item, Product, "product") for item in value)
+        return value
+
+    @field_validator("cases", mode="before")
+    @classmethod
+    def _parse_cases(cls, value: object) -> object:
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
     @model_validator(mode="after")
-    def _validate_review(self) -> EvalCase:
-        requires_review = self.hard_gate and bool(self.evidence)
-        if requires_review and self.review_state is not ReviewState.SOURCE_REVIEWED:
+    def _validate_versions(self) -> EvalDataset:
+        if self.schema_version != SCHEMA_VERSION:
+            raise ValueError(f"unsupported schema version: {self.schema_version}")
+        if self.evaluator_version != EVALUATOR_VERSION:
+            raise ValueError(f"unsupported evaluator version: {self.evaluator_version}")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_review(self) -> EvalDataset:
+        needs_review = any(case.hard_gate and bool(case.evidence) for case in self.cases)
+        if needs_review and self.review is None:
             raise ValueError(
-                "blocking cases with evidence expectations require review_state=source_reviewed"
-            )
-        if requires_review and (
-            not self.reviewed_by or not self.review_method or self.reviewed_at is None
-        ):
-            raise ValueError(
-                "source-reviewed blocking cases require reviewed_by, review_method, and reviewed_at"
+                "dataset with blocking evidence cases requires review metadata "
+                "(method and reviewed_at)"
             )
         return self
 
 
-_CASES_ADAPTER: TypeAdapter[list[EvalCase]] = TypeAdapter(list[EvalCase])
+_DATASET_ADAPTER: TypeAdapter[EvalDataset] = TypeAdapter(EvalDataset)
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -335,7 +375,7 @@ _UniqueKeyLoader.add_constructor(
 )
 
 
-def load_cases_bytes(raw: bytes) -> list[EvalCase]:
+def load_dataset_bytes(raw: bytes) -> EvalDataset:
     """Strictly parse a canonical YAML dataset; any violation raises ValueError."""
     try:
         payload = yaml.load(raw.decode("utf-8"), Loader=_UniqueKeyLoader)
@@ -349,24 +389,34 @@ def load_cases_bytes(raw: bytes) -> list[EvalCase]:
     if not raw_cases:
         raise ValueError("evaluation dataset must contain at least one case")
     try:
-        cases = _CASES_ADAPTER.validate_python(raw_cases)
+        dataset = _DATASET_ADAPTER.validate_python(payload)
     except Exception as error:
         raise ValueError(f"eval dataset failed strict validation: {error}") from error
-    ids = [case.id for case in cases]
+    ids = [case.id for case in dataset.cases]
     duplicates = sorted({case_id for case_id in ids if ids.count(case_id) > 1})
     if duplicates:
         raise ValueError(f"duplicate case id in dataset: {', '.join(duplicates)}")
-    return cases
+    return dataset
+
+
+def load_dataset(path: Path) -> EvalDataset:
+    """Load and strictly validate the dataset document at ``path``."""
+    return load_dataset_bytes(path.read_bytes())
+
+
+def load_cases_bytes(raw: bytes) -> list[EvalCase]:
+    """Strictly parse a canonical YAML dataset and return its cases."""
+    return list(load_dataset_bytes(raw).cases)
 
 
 def load_cases(path: Path) -> list[EvalCase]:
-    """Load and strictly validate the dataset at ``path``."""
-    return load_cases_bytes(path.read_bytes())
+    """Load and strictly validate the dataset at ``path``; return its cases."""
+    return list(load_dataset(path).cases)
 
 
 def case_schema() -> dict[str, object]:
-    """JSON Schema for the dataset (list of :class:`EvalCase`)."""
-    return _CASES_ADAPTER.json_schema()
+    """JSON Schema for a complete eval dataset document (metadata + cases)."""
+    return _DATASET_ADAPTER.json_schema()
 
 
 def schema_bytes() -> bytes:

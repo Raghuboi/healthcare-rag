@@ -43,17 +43,11 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from evals.execution import (
-    EvidenceExpectationResolver,
-    resolution_issues,
-    run_suite,
-)
 from evals.gates import evaluate_hard_gates
 from evals.models import (
-    RETRIEVAL_SUITES,
     EvalCase,
-    ReviewState,
     load_cases_bytes,
+    load_dataset_bytes,
     schema_bytes,
 )
 from evals.query_planning_compare import (
@@ -69,6 +63,11 @@ from evals.reports import (
     write_baseline,
     write_report,
     write_run_metadata,
+)
+from evals.runner import (
+    EvidenceExpectationResolver,
+    resolution_issues,
+    run_suite,
 )
 from healthcare_rag.settings import (
     Settings,
@@ -124,32 +123,21 @@ def _cmd_schema(args: argparse.Namespace) -> int:
     return 1
 
 
-def _load_dataset(path: Path) -> list[EvalCase]:
-    from evals.models import load_cases
-
-    return load_cases(path)
-
-
 def _cmd_validate(args: argparse.Namespace) -> int:
     dataset = Path(args.dataset)
     if not dataset.is_file():
         raise ValueError(f"dataset not found: {dataset}")
     try:
-        cases = _load_dataset(dataset)
+        parsed = load_dataset_bytes(dataset.read_bytes())
     except ValueError as error:
         print(f"invalid dataset: {error}", file=sys.stderr)
         return 1
+    cases = list(parsed.cases)
     if args.require_reviewed:
-        unreviewed = [
-            case.id
-            for case in cases
-            if case.suite in RETRIEVAL_SUITES
-            and case.hard_gate
-            and case.review_state is not ReviewState.SOURCE_REVIEWED
-        ]
-        if unreviewed:
+        review = parsed.review
+        if review is None or not review.method or review.reviewed_at is None:
             print(
-                "blocking retrieval cases without source review: " + ", ".join(unreviewed),
+                "dataset is not source-reviewed: review method and reviewed_at are required",
                 file=sys.stderr,
             )
             return 1
@@ -185,12 +173,10 @@ def _print_summary(cases: Sequence[EvalCase]) -> None:
 
     suites = Counter(case.suite.value for case in cases)
     severities = Counter(case.severity.value for case in cases)
-    reviewed = sum(1 for case in cases if case.review_state is ReviewState.SOURCE_REVIEWED)
     print("dataset summary:")
     print(f"  total: {len(cases)}")
     print(f"  suites: {dict(sorted(suites.items()))}")
     print(f"  severities: {dict(sorted(severities.items()))}")
-    print(f"  source_reviewed: {reviewed}")
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -221,7 +207,6 @@ def _cmd_run(args: argparse.Namespace) -> int:
         prompt_fingerprint=context.prompt_fingerprint,
         evaluator_fingerprint=context.evaluator_fingerprint,
         source_tree_fingerprint=context.source_tree_fingerprint,
-        active_revisions=context.active_revisions,
     )
     output = Path(args.output)
     write_report(report, output)

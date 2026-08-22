@@ -22,10 +22,10 @@ from importlib import resources
 from importlib.resources.abc import Traversable
 from pathlib import Path
 
-from evals.execution import CaseResult
 from evals.gates import evaluate_hard_gates
 from evals.metrics import classification as classification_metrics
 from evals.metrics import ranking as ranking_metrics
+from evals.runner import CaseResult
 from healthcare_rag.retrieval.query_planning import PLANNER_VERSION, planner_sha256
 from healthcare_rag.settings import Settings
 
@@ -173,10 +173,8 @@ def build_report(
     prompt_fingerprint: str,
     evaluator_fingerprint: str,
     source_tree_fingerprint: str,
-    active_revisions: dict[str, str],
 ) -> dict[str, object]:
     """Assemble the deterministic canonical report for a finished run."""
-    del active_revisions
     entries = [_case_entry(result) for result in results]
     entries.sort(key=lambda entry: str(entry["id"]))
     cases = tuple(results)

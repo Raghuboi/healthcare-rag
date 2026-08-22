@@ -1,4 +1,4 @@
-"""Pure deterministic ranking metrics (Plan 012).
+"""Pure deterministic ranking metrics.
 
 Semantics (documented, tested):
 - ``hit_at_k``: 1.0 when any gold chunk id appears in the top ``k``; 0.0 for

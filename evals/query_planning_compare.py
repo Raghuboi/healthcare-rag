@@ -6,10 +6,10 @@ retrieval suite (``evals/cases.yaml``) and the independent retrieval holdout
 and ``planned`` (production planned BM25 with bounded lexical variants and
 weighted RRF).
 
-The locked criteria differ by dataset (Plan 008 step 5): the development
-suite requires its hard gates to pass plus hit@5/MRR/nDCG@5 not below the
-original-only baseline, critical misses and duplicate evidence not above,
-and no previously passing case regressing; the independent holdout — authored
+The locked criteria differ by dataset: the development suite requires its
+hard gates to pass plus hit@5/MRR/nDCG@5 not below the original-only
+baseline, critical misses and duplicate evidence not above, and no
+previously passing case regressing; the independent holdout — authored
 blind to the planner tables — requires zero per-case critical-evidence
 regression plus the same aggregate non-inferiority, without an absolute pass
 bar. The overall decision promotes the planned backend only when BOTH
@@ -23,10 +23,10 @@ import json
 import time
 from pathlib import Path
 
-from evals.execution import RANK_LIMIT, run_suite
 from evals.metrics.ranking import METRIC_KEYS, case_outcomes, retrieval_metrics
 from evals.models import RETRIEVAL_SUITES, load_cases_bytes
 from evals.reports import build_report, write_report
+from evals.runner import RANK_LIMIT, run_suite
 from healthcare_rag.settings import Settings
 
 COMPARISON_SCHEMA_VERSION = 2
@@ -43,10 +43,10 @@ _CRITERIA_DEVELOPMENT: dict[str, str] = {
     "regressed_case_ids": "empty",
 }
 
-# Locked holdout criteria (Plan 008 step 5): the holdout was authored blind to
-# the planner tables, so promotion requires NO critical-evidence regression per
-# case and aggregate non-inferiority vs original-only — not an absolute pass
-# bar (the holdout deliberately samples harder, out-of-distribution queries).
+# Locked holdout criteria: the holdout was authored blind to the planner
+# tables, so promotion requires NO critical-evidence regression per case and
+# aggregate non-inferiority vs original-only — not an absolute pass bar (the
+# holdout deliberately samples harder, out-of-distribution queries).
 _CRITERIA_HOLDOUT: dict[str, str] = {
     "critical_regressed_case_ids": "empty",
     "hit_at_5": ">= original",
@@ -153,7 +153,7 @@ def _compare_dataset(
 
     ``require_hard_gates`` distinguishes the development suite (the accepted
     healthcare/grounding bar: hard gates must pass) from the independent
-    holdout (regression + non-inferiority only, per Plan 008 step 5).
+    holdout (regression + non-inferiority only).
     """
     baseline_metrics = retrieval_metrics(reports["original"])
     baseline_cases = case_outcomes(reports["original"])
@@ -241,7 +241,6 @@ async def _measure_dataset(
             prompt_fingerprint=context.prompt_fingerprint,
             evaluator_fingerprint=context.evaluator_fingerprint,
             source_tree_fingerprint=context.source_tree_fingerprint,
-            active_revisions=context.active_revisions,
         )
         write_report(report, output / backend)
         reports[backend] = report

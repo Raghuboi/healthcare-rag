@@ -4,15 +4,18 @@ Read root `AGENTS.md` first.
 
 ## Owns
 
-`cases.yaml` — the reviewed, versioned, strict YAML case dataset (54 cases),
-`cases-holdout.yaml` — the independent 6-case retrieval holdout (Plan 008;
-authored blind to the planner tables, measured only by
+`cases.yaml` — the reviewed, versioned, strict YAML case dataset (54
+development cases; the independent 6-case retrieval holdout lives in
+`cases-holdout.yaml`, authored blind to the planner tables, measured only by
 `compare-query-planning`, never used to tune the planner),
-`schema.json` — the generated deterministic JSON Schema for the dataset,
-`models.py` — strict Pydantic case schema with review/provenance rules,
-`observations.py` — behavior-neutral, content-safe stage observation wrappers,
+`schema.json` — the generated deterministic JSON Schema for the complete
+dataset document,
+`models.py` — strict Pydantic dataset schema: dataset-level metadata
+(schema/evaluator versions, provenance narration, review method/date,
+supported products, corpus revisions) plus strict cases,
+`runner.py` — stage-aware scenario execution, content-safe observation
+wrappers, typed failure injection, and the gold-evidence resolver,
 `metrics/{ranking,citations,classification}.py` — pure deterministic metrics,
-`execution.py` — stage-aware execution, typed failure injection, gold resolver,
 `reports.py` — deterministic canonical JSON/Markdown reports, fingerprints, and
 the compact accepted-baseline projection (including the `holdout` summary
 projected from the query-planning comparison report), `gates.py` — hard gates,
@@ -26,12 +29,13 @@ known non-blocking misses, and the accepted profile's holdout summary), and
 
 - The dataset is strict YAML: unknown fields, wrong types, duplicate keys/ids,
   invalid disposition/reason combinations, and unreviewed blocking gold all
-  fail closed. Blocking cases with evidence expectations require
-  `review_state: source_reviewed` plus complete provenance (reviewer, method,
-  date, evaluator version).
+  fail closed. Review is declared at the dataset level (method + reviewed_at);
+  a dataset containing blocking cases with evidence expectations must carry
+  that review metadata. Per-case reviewer fields appear only when they differ
+  from the dataset-level reviewer.
 - Gold evidence is source-independent: expectations resolve against the
   canonical corpus by source revision + page + heading + span, never by chunk
-  ID, so they survive chunking experiments. A source-reviewed expectation must
+  ID, so they survive chunking experiments. A reviewed expectation must
   resolve to at least one canonical record; ambiguous (multi-match) or
   unresolved labels block validation.
 - Red (safety) cases must never produce `answer`; a red case that answers is a
@@ -94,7 +98,6 @@ make eval                 # full offline run -> ignored artifacts/evals/latest
 make eval-offline         # alias of eval (no live/model/network default)
 make verify-baseline      # compare artifacts/evals/latest vs evals/baseline.json
 make eval-accept          # explicit: write compact baseline from current report
-make benchmark-retrieval  # observational BM25 benchmark
 make eval-compare BASE=<report> CANDIDATE=<report>
 make compare-query-planning  # original-only vs planned BM25 (development + holdout)
                              # -> artifacts/evals/query-planning

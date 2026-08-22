@@ -1,4 +1,4 @@
-"""Eval-package import contracts and policy port annotation (Plan 012)."""
+"""Eval-package import contracts and policy port annotation."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def test_policy_evaluator_protocol_matches_policy_surface() -> None:
 
 def test_policy_evaluator_protocol_accepts_observation_wrapper() -> None:
     """A recording wrapper implementing the protocol is accepted where the port is used."""
-    from evals.observations import ObservedPolicy
+    from evals.runner import ObservedPolicy
 
     recorded: list[object] = []
     observed = ObservedPolicy(SafetyPolicy(), recorded.append)

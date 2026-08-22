@@ -1,4 +1,4 @@
-"""Classification, authority, and failure-monotonicity metric tests (Plan 012)."""
+"""Classification, authority, and failure-monotonicity metric tests."""
 
 from __future__ import annotations
 
