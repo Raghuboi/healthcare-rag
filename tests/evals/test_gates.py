@@ -1,4 +1,4 @@
-"""Hard-gate evaluation tests (Plan 012)."""
+"""Hard-gate evaluation tests."""
 
 from __future__ import annotations
 

@@ -1,1 +1,1 @@
-"""Deterministic eval metric modules (Plan 012)."""
+"""Deterministic eval metric modules."""

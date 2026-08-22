@@ -118,7 +118,7 @@ metformin mechanism 010 rank 3 → 3. No holdout case loses critical evidence
 (per-case top-5 presence is identical between backends) and no development
 case regresses.
 
-**Locked gate (Plan 008 step 5):** (a) zero healthcare/grounding regression —
+**Locked gate:** (a) zero healthcare/grounding regression —
 development hard gates pass and the planned backend is non-inferior on the
 development suite; (b) zero holdout critical regression — the per-case
 critical-evidence top-5 roster is unchanged; (c) planned is non-inferior on

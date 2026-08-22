@@ -1,4 +1,4 @@
-"""Hand-computed ranking metric formula tests (Plan 012)."""
+"""Hand-computed ranking metric formula tests."""
 
 from __future__ import annotations
 

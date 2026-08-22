@@ -1,4 +1,4 @@
-"""Citation validity/completeness/coverage metric tests (Plan 012)."""
+"""Citation validity/completeness/coverage metric tests."""
 
 from __future__ import annotations
 

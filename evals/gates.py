@@ -1,4 +1,4 @@
-"""Deterministic hard gates for the canonical eval report (Plan 012).
+"""Deterministic hard gates for the canonical eval report.
 
 The hard-gate evaluator decides the process exit status. There is deliberately
 NO universal MRR/nDCG threshold here: promotion compares a candidate to the

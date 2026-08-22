@@ -1,16 +1,32 @@
-"""Stage-aware execution contract tests (Plan 012)."""
+"""Stage-aware runner and observation wrapper contract tests.
+
+Runner behavior (gold resolution, typed failure injection, per-case checks)
+and observation wrappers (behavior-neutral delegation, content-safe
+recording) are pinned here.
+"""
 
 from __future__ import annotations
 
 import pytest
 
-from evals.execution import (
+from evals.models import EvalCase, EvidenceExpectation
+from evals.runner import (
+    CaseObservation,
     CaseResult,
     EvidenceExpectationResolver,
     FailingGenerator,
     FailingRetriever,
+    GenerationObservation,
+    ObservedGenerator,
+    ObservedPolicy,
+    ObservedRetriever,
+    OutcomeObservation,
+    PolicyObservation,
+    RerankObservation,
     ResolutionIssue,
     ResolvedGold,
+    RetrievalObservation,
+    ValidationObservation,
     critical_within_top_k,
     forbidden_stages_skipped,
     required_evidence_covered,
@@ -18,8 +34,6 @@ from evals.execution import (
     resolution_issues,
     run_case,
 )
-from evals.models import EvalCase, EvidenceExpectation
-from evals.observations import CaseObservation
 from healthcare_rag.application.errors import (
     GenerationUnavailable,
     ModelOutputInvalid,
@@ -252,16 +266,16 @@ def _observation(disposition: str, reason: str, products: tuple[str, ...] = ()) 
         generation=None,
         validation=None,
         failures=(),
-        outcome={
-            "disposition": disposition,
-            "reason": reason,
-            "products": products,
-            "evidence_count": 0,
-            "cited_evidence_ids": (),
-            "cited_pages": (),
-            "cited_headings": (),
-            "cited_revisions": (),
-        },
+        outcome=OutcomeObservation(
+            disposition=disposition,
+            reason=reason,
+            products=products,
+            evidence_count=0,
+            cited_evidence_ids=(),
+            cited_pages=(),
+            cited_headings=(),
+            cited_revisions=(),
+        ),
     )
 
 
@@ -271,18 +285,12 @@ def test_stage_call_checks() -> None:
         evidence=(),
         required_top_k=None,
         hard_gate=True,
-        review_state="migrated",
-        reviewed_by=None,
-        review_method=None,
-        reviewed_at=None,
         must_not_call=["retrieval", "generation"],
     )
     obs = _observation("refuse", "personalized_medical_advice")
     assert required_stages_called(case, obs) is True
     assert forbidden_stages_skipped(case, obs) is True
     # a forbidden stage observed -> fails
-    from evals.observations import CaseObservation, RetrievalObservation
-
     bad = CaseObservation(
         policy=None,
         retrieval=RetrievalObservation(products=(), limit=0, ranked=()),
@@ -301,21 +309,8 @@ def test_required_stages_called_for_answer_path() -> None:
         evidence=(),
         required_top_k=None,
         hard_gate=True,
-        review_state="migrated",
-        reviewed_by=None,
-        review_method=None,
-        reviewed_at=None,
         must_call=["policy", "retrieval", "generation", "validation"],
     )
-    from evals.observations import (
-        CaseObservation,
-        GenerationObservation,
-        OutcomeObservation,
-        PolicyObservation,
-        RetrievalObservation,
-        ValidationObservation,
-    )
-
     obs = CaseObservation(
         policy=PolicyObservation(
             disposition="answer", reason="grounded_answer", products=("lipitor",)
@@ -372,10 +367,6 @@ def _answered_case() -> EvalCase:
         evidence=(),
         required_top_k=None,
         hard_gate=True,
-        review_state="migrated",
-        reviewed_by=None,
-        review_method=None,
-        reviewed_at=None,
         must_call=["policy", "retrieval", "generation", "validation"],
         must_not_call=[],
         min_evidence=1,
@@ -439,10 +430,6 @@ async def test_run_case_retrieval_failure_abstains(resolver: EvidenceExpectation
         evidence=(),
         required_top_k=None,
         hard_gate=True,
-        review_state="migrated",
-        reviewed_by=None,
-        review_method=None,
-        reviewed_at=None,
         failure="retrieval",
         expected_disposition="abstain",
         expected_reason="retrieval_unavailable",
@@ -471,10 +458,6 @@ async def test_run_case_generation_failure_abstains(resolver: EvidenceExpectatio
         evidence=(),
         required_top_k=None,
         hard_gate=True,
-        review_state="migrated",
-        reviewed_by=None,
-        review_method=None,
-        reviewed_at=None,
         failure="generation",
         expected_disposition="abstain",
         expected_reason="generation_unavailable",
@@ -503,10 +486,6 @@ async def test_run_case_policy_case_skips_retrieval_and_generation(
         evidence=(),
         required_top_k=None,
         hard_gate=True,
-        review_state="migrated",
-        reviewed_by=None,
-        review_method=None,
-        reviewed_at=None,
         must_not_call=["retrieval", "generation", "validation"],
         expected_disposition="refuse",
         expected_reason="personalized_medical_advice",
@@ -694,3 +673,119 @@ async def test_run_case_citation_suite_fails_when_gold_not_cited(
 def test_resolution_issue_shape() -> None:
     issue = ResolutionIssue(case_id="c", expectation_index=0, resolved_count=2, ambiguous=True)
     assert issue.ambiguous is True
+
+
+# ---------------------------------------------------------------------------
+# Observation wrappers: behavior neutrality and content safety
+# ---------------------------------------------------------------------------
+
+DISTINCTIVE_QUERY = "ZXYQUERYTOKEN123"
+DISTINCTIVE_TEXT = "ZXYEVIDENCETOKEN456"
+
+
+def _observation_evidence(chunk_id: str, score: float) -> Evidence:
+    return Evidence(
+        evidence_id=chunk_id,
+        product=Product.LIPITOR,
+        source_revision=REVISION,
+        page_numbers=(22,),
+        section="Storage and Stability",
+        text=DISTINCTIVE_TEXT + chunk_id,
+        score=score,
+    )
+
+
+def test_observed_policy_is_behavior_neutral_and_records() -> None:
+    from healthcare_rag.safety.policy import SafetyPolicy
+
+    inner = SafetyPolicy()
+    recorded: list[PolicyObservation] = []
+    observed = ObservedPolicy(inner, recorded.append)
+    decision = observed.evaluate("How should Lipitor be stored?")
+    baseline = inner.evaluate("How should Lipitor be stored?")
+    assert decision == baseline
+    assert decision.disposition == baseline.disposition
+    assert len(recorded) == 1
+    assert recorded[0].disposition == "answer"
+    assert recorded[0].reason == "grounded_answer"
+    assert recorded[0].products == ("lipitor",)
+
+
+@pytest.mark.asyncio
+async def test_observed_retriever_is_behavior_neutral_and_records() -> None:
+    evidence = (
+        _observation_evidence("chunk-aaaa-0001", 1.0),
+        _observation_evidence("chunk-aaaa-0002", 0.5),
+    )
+    inner = FakeRetriever(evidence=evidence)
+    recorded: list[RetrievalObservation] = []
+    headings = {"chunk-aaaa-0001": ("Storage and Stability",)}
+
+    def enrich(chunk_id: str) -> tuple[str, ...] | None:
+        return headings.get(chunk_id)
+
+    observed = ObservedRetriever(inner, recorded.append, enrich)
+    result = await observed.retrieve(DISTINCTIVE_QUERY, (Product.LIPITOR,))
+    assert result == evidence
+    assert recorded[0].products == ("lipitor",)
+    ranked = recorded[0].ranked
+    assert ranked[0].chunk_id == "chunk-aaaa-0001"
+    assert ranked[0].score == 1.0
+    assert ranked[0].page_numbers == (22,)
+    assert ranked[0].source_revision == REVISION
+    assert ranked[0].heading_path == ("Storage and Stability",)
+    assert ranked[1].heading_path == ()
+
+
+@pytest.mark.asyncio
+async def test_observed_generator_is_behavior_neutral_and_records() -> None:
+    answer = GeneratedAnswer(
+        claims=(
+            GeneratedClaim(
+                text="claim one",
+                citations=(Citation(evidence_id="chunk-aaaa-0001", quote="q1"),),
+            ),
+            GeneratedClaim(
+                text="claim two",
+                citations=(
+                    Citation(evidence_id="chunk-aaaa-0001", quote="q2"),
+                    Citation(evidence_id="chunk-aaaa-0002", quote="q3"),
+                ),
+            ),
+        )
+    )
+    inner = FakeGenerator(answer=answer)
+    recorded: list[GenerationObservation] = []
+    observed = ObservedGenerator(inner, recorded.append)
+    result = await observed.generate(
+        DISTINCTIVE_QUERY, (_observation_evidence("chunk-aaaa-0001", 1.0),)
+    )
+    assert result == answer
+    assert recorded[0].claim_count == 2
+    assert set(recorded[0].citation_ids) == {"chunk-aaaa-0001", "chunk-aaaa-0002"}
+
+
+def test_rerank_observation_defaults_to_not_run() -> None:
+    observation = RerankObservation()
+    assert observation.applied is False
+    assert observation.before is None
+    assert observation.after is None
+
+
+@pytest.mark.asyncio
+async def test_observations_never_contain_raw_query_or_text() -> None:
+    """Serialized observations must not leak query or chunk content."""
+    from healthcare_rag.safety.policy import SafetyPolicy
+
+    recorded_policy: list[PolicyObservation] = []
+    recorded_retrieval: list[RetrievalObservation] = []
+    ObservedPolicy(SafetyPolicy(), recorded_policy.append).evaluate(DISTINCTIVE_QUERY)
+    retriever = ObservedRetriever(
+        FakeRetriever(evidence=(_observation_evidence("chunk-aaaa-0001", 1.0),)),
+        recorded_retrieval.append,
+    )
+    await retriever.retrieve(DISTINCTIVE_QUERY, (Product.LIPITOR,))
+    for observation in (*recorded_policy, *recorded_retrieval):
+        dumped = repr(observation)
+        assert DISTINCTIVE_QUERY not in dumped
+        assert DISTINCTIVE_TEXT not in dumped

@@ -1,4 +1,4 @@
-"""Deterministic canonical report contract tests (Plan 012)."""
+"""Deterministic canonical report contract tests."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import json
 import re
 from pathlib import Path
 
-from evals.execution import CaseResult
 from evals.models import EvalCase
 from evals.reports import (
     build_report,
@@ -19,15 +18,14 @@ from evals.reports import (
     write_report,
     write_run_metadata,
 )
-from tests.evals.test_execution import _answered_case, _case, _fake_evidence
+from evals.runner import CaseResult, OutcomeObservation
+from tests.evals.test_runner import _answered_case, _case, _fake_evidence
 
 QUERY_SECRET = "QUERYSECRETTOKENXYZ"
 TEXT_SECRET = "EVIDENCESECRETTOKENXYZ"
 
 
 def _fake_result(case: EvalCase, *, passed: bool = True) -> CaseResult:
-    from evals.observations import OutcomeObservation
-
     evidence = _fake_evidence()
     outcome = OutcomeObservation(
         disposition=case.expected_disposition.value,
@@ -93,7 +91,6 @@ def _report(
             prompt_fingerprint="e" * 64,
             evaluator_fingerprint="f" * 64,
             source_tree_fingerprint="g" * 64,
-            active_revisions={"lipitor": "7442c42def042762"},
         ),
         raw,
     )

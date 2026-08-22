@@ -1,4 +1,4 @@
-"""Pure deterministic citation and evidence-coverage metrics (Plan 012).
+"""Pure deterministic citation and evidence-coverage metrics.
 
 All flags are produced by execution from *validated displayed content* only;
 metrics never see raw quotes, evidence text, or queries. ``None`` means the

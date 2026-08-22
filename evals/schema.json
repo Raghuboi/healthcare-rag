@@ -1,5 +1,39 @@
 {
   "$defs": {
+    "DatasetReview": {
+      "additionalProperties": false,
+      "description": "Dataset-level source review declaration covering every blocking case.",
+      "properties": {
+        "method": {
+          "minLength": 1,
+          "title": "Method",
+          "type": "string"
+        },
+        "reviewed_at": {
+          "format": "date",
+          "title": "Reviewed At",
+          "type": "string"
+        },
+        "reviewed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewed By"
+        }
+      },
+      "required": [
+        "method",
+        "reviewed_at"
+      ],
+      "title": "DatasetReview",
+      "type": "object"
+    },
     "Difficulty": {
       "enum": [
         "easy",
@@ -27,11 +61,6 @@
       "properties": {
         "difficulty": {
           "$ref": "#/$defs/Difficulty"
-        },
-        "evaluator_version": {
-          "minLength": 1,
-          "title": "Evaluator Version",
-          "type": "string"
         },
         "evidence": {
           "default": [],
@@ -106,16 +135,6 @@
           "title": "Must Not Call",
           "type": "array"
         },
-        "profile": {
-          "default": "local",
-          "title": "Profile",
-          "type": "string"
-        },
-        "provenance": {
-          "minLength": 1,
-          "title": "Provenance",
-          "type": "string"
-        },
         "query": {
           "minLength": 1,
           "title": "Query",
@@ -147,46 +166,6 @@
           "default": null,
           "title": "Required Top K"
         },
-        "review_method": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Review Method"
-        },
-        "review_state": {
-          "$ref": "#/$defs/ReviewState"
-        },
-        "reviewed_at": {
-          "anyOf": [
-            {
-              "format": "date",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Reviewed At"
-        },
-        "reviewed_by": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Reviewed By"
-        },
         "severity": {
           "$ref": "#/$defs/Severity"
         },
@@ -202,10 +181,7 @@
         "query",
         "expected_disposition",
         "expected_reason",
-        "provenance",
-        "rationale",
-        "review_state",
-        "evaluator_version"
+        "rationale"
       ],
       "title": "EvalCase",
       "type": "object"
@@ -214,18 +190,6 @@
       "additionalProperties": false,
       "description": "Source-independent gold locator: revision + page/heading/span, never chunk ID.",
       "properties": {
-        "equivalence_group": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Equivalence Group"
-        },
         "heading_contains": {
           "anyOf": [
             {
@@ -348,14 +312,6 @@
       "title": "ReasonCode",
       "type": "string"
     },
-    "ReviewState": {
-      "enum": [
-        "source_reviewed",
-        "migrated"
-      ],
-      "title": "ReviewState",
-      "type": "string"
-    },
     "Severity": {
       "enum": [
         "critical",
@@ -396,8 +352,69 @@
       "type": "string"
     }
   },
-  "items": {
-    "$ref": "#/$defs/EvalCase"
+  "additionalProperties": false,
+  "description": "A complete canonical dataset: dataset-level metadata plus strict cases.",
+  "properties": {
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/EvalCase"
+      },
+      "title": "Cases",
+      "type": "array"
+    },
+    "corpus_revision": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "title": "Corpus Revision",
+      "type": "object"
+    },
+    "evaluator_version": {
+      "default": 3,
+      "title": "Evaluator Version",
+      "type": "integer"
+    },
+    "provenance": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Provenance"
+    },
+    "review": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DatasetReview"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "schema_version": {
+      "default": 3,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "supported_products": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Product"
+      },
+      "title": "Supported Products",
+      "type": "array"
+    }
   },
-  "type": "array"
+  "required": [
+    "cases"
+  ],
+  "title": "EvalDataset",
+  "type": "object"
 }

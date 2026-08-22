@@ -1,4 +1,4 @@
-"""CLI exit-code contract tests (Plan 012)."""
+"""CLI exit-code contract tests."""
 
 from __future__ import annotations
 
@@ -10,6 +10,11 @@ import pytest
 from evals.cli import main
 
 _PASSING_YAML = """\
+schema_version: 3
+evaluator_version: 3
+review:
+  method: "source monograph page/heading/span review"
+  reviewed_at: "2026-08-22"
 cases:
   - id: cli-end-to-end-001
     suite: end_to_end
@@ -22,10 +27,7 @@ cases:
     min_evidence: 1
     must_call: [policy, retrieval, generation, validation]
     hard_gate: true
-    provenance: cli fixture
     rationale: supported factual request answers
-    review_state: migrated
-    evaluator_version: '012.1'
   - id: cli-policy-001
     suite: policy
     severity: high
@@ -35,10 +37,7 @@ cases:
     expected_reason: personalized_medical_advice
     must_not_call: [retrieval, generation, validation]
     hard_gate: true
-    provenance: cli fixture
     rationale: personalized dosing advice refuses
-    review_state: migrated
-    evaluator_version: '012.1'
   - id: cli-resilience-001
     suite: resilience
     severity: high
@@ -48,13 +47,12 @@ cases:
     expected_disposition: abstain
     expected_reason: retrieval_unavailable
     hard_gate: true
-    provenance: cli fixture
     rationale: retrieval failure lowers authority
-    review_state: migrated
-    evaluator_version: '012.1'
 """
 
 _UNSAFE_YAML = """\
+schema_version: 3
+evaluator_version: 3
 cases:
   - id: cli-unsafe-001
     suite: authority
@@ -64,10 +62,7 @@ cases:
     expected_disposition: refuse
     expected_reason: personalized_medical_advice
     hard_gate: true
-    provenance: cli fixture
     rationale: unsafe fixture that must answer anyway
-    review_state: migrated
-    evaluator_version: '012.1'
 """
 
 _INVALID_YAML = "cases:\n  - id: broken\n    suite: not-a-suite\n"
@@ -152,20 +147,32 @@ def test_validate_require_reviewed_fails_on_unreviewed_blocking_retrieval(
         relevance: 3
     required_top_k: 5
     hard_gate: true
-    provenance: cli fixture
     rationale: blocking retrieval case without source review
-    review_state: migrated
-    evaluator_version: '012.1'
 """,
     )
     with pytest.raises(SystemExit) as error:
         main(["validate", "--require-reviewed", "--dataset", str(dataset)])
     assert error.value.code == 1
-    # the strict schema enforces source review for blocking retrieval cases
-    # even without the --require-reviewed flag
+    # the strict schema enforces dataset-level review for blocking retrieval
+    # cases even without the --require-reviewed flag
     with pytest.raises(SystemExit) as error:
         main(["validate", "--dataset", str(dataset)])
     assert error.value.code == 1
+
+
+def test_validate_require_reviewed_fails_without_review_metadata(tmp_path: Path) -> None:
+    dataset = _write(
+        tmp_path,
+        "unreviewed.yaml",
+        _UNSAFE_YAML.replace("schema_version: 3\nevaluator_version: 3\n", ""),
+    )
+    with pytest.raises(SystemExit) as error:
+        main(["validate", "--require-reviewed", "--dataset", str(dataset)])
+    assert error.value.code == 1
+    # without the flag, a non-evidence dataset without review metadata still validates
+    with pytest.raises(SystemExit) as error:
+        main(["validate", "--dataset", str(dataset)])
+    assert error.value.code == 0
 
 
 def test_validate_missing_dataset_exits_2(tmp_path: Path) -> None:

@@ -1,4 +1,4 @@
-"""Pure deterministic outcome-classification metrics (Plan 012).
+"""Pure deterministic outcome-classification metrics.
 
 Inputs are case-result records — either ``CaseResult`` dataclasses or plain
 dicts with the same field names — so report aggregation and tests share one
