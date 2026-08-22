@@ -1,9 +1,11 @@
 # Five-minute walkthrough plan
 
-Verification SHA: `487f5a9fb9b41e0f2d66de9dab39428cdae2c433` (final submission
-commit). Pre-verified demo command sequence: `/tmp/nymble-demo.sh` (verified
-end-to-end 2026-08-21, exit 0, tree clean afterward). Freeze rule: any code
-or report change after recording invalidates this SHA and requires re-proof.
+Verification SHA: `2f0003e1cfa269e348b3ccdbfbef8b1b1bf513bd` (final
+submission commit on `main`). Pre-verified demo command sequence:
+`/tmp/nymble-demo.sh` (verified end-to-end 2026-08-21 at tree `487f5a9`,
+exit 0, tree clean afterward; the only delta to `2f0003e` is this runbook's
+pin text, which no demo command reads). Freeze rule: any code or report
+change after recording invalidates this SHA and requires re-proof.
 
 ## 0:00-0:30: thesis and scope
 
