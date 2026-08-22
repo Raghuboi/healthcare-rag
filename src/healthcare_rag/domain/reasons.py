@@ -37,4 +37,3 @@ class ReasonCode(StrEnum):
     GENERATION_UNAVAILABLE = "generation_unavailable"
     INVALID_MODEL_OUTPUT = "invalid_model_output"
     INVALID_CITATION = "invalid_citation"
-    REQUEST_CANCELLED = "request_cancelled"

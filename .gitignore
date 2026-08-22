@@ -17,8 +17,8 @@ htmlcov/
 
 zzscratches/
 
-# V7 repository file policy: execution/submission surfaces are generated or
-# agent-internal and are never tracked. Operator commands regenerate them.
+# Repository-local working directories (generated reports, plans, runs) are
+# never tracked; the compact accepted baseline lives under evals/.
 artifacts/
 experiments/
 plans/

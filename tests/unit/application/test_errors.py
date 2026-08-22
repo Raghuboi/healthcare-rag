@@ -1,4 +1,4 @@
-"""Typed operational error taxonomy contract tests (Plan 004)."""
+"""Typed operational error taxonomy contract tests."""
 
 import pytest
 

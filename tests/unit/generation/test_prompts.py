@@ -1,4 +1,4 @@
-"""Versioned prompt resource contracts (Plan 007, repaired).
+"""Versioned prompt resource contracts.
 
 Prompt templates are package resources under
 ``healthcare_rag/resources/prompts`` with a strict manifest recording prompt
@@ -197,7 +197,7 @@ def test_evidence_block_rendering_is_deterministic_and_ordered() -> None:
 @pytest.mark.asyncio
 async def test_openai_adapter_uses_versioned_prompt_resources() -> None:
     """The OpenAI adapter must build its messages from the versioned resources."""
-    pytest.importorskip("openai")  # optional generation-openai group (Plan 012)
+    pytest.importorskip("openai")  # optional generation-openai group
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -244,7 +244,7 @@ async def test_openai_adapter_uses_versioned_prompt_resources() -> None:
 def test_openai_adapter_rejects_prompt_schema_version_drift(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("openai")  # optional generation-openai group (Plan 012)
+    pytest.importorskip("openai")  # optional generation-openai group
     from types import SimpleNamespace
 
     from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator

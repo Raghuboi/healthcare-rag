@@ -1,4 +1,4 @@
-"""Shared synthetic-corpus helpers for Plan 006 corpus/retrieval tests.
+"""Shared synthetic-corpus helpers for corpus/retrieval tests.
 
 ``build_synthetic_corpus`` migrates synthetic legacy rows through the real
 migration pipeline (``healthcare_rag.ingestion.migration``), so tests exercise

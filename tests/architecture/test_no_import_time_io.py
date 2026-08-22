@@ -3,8 +3,7 @@
 Protected risks: importing ``healthcare_rag`` must never open files, touch
 the network, or construct model clients, and production modules must not
 hard-code ``data/``/``docs/`` path literals at import time (resources resolve
-through ``settings``/``importlib.resources`` since the Plan 002 ``src/``
-migration).  Import Linter cannot express either rule -- they are not
+through ``settings``/``importlib.resources`` since the ``src/`` layout migration).  Import Linter cannot express either rule -- they are not
 dependency-direction contracts -- so these semantic AST scans are the
 executable statements of the boundary.
 

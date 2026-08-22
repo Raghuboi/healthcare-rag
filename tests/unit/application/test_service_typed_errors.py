@@ -1,4 +1,4 @@
-"""Service catch-narrowing contract tests (Plan 004).
+"""Service catch-narrowing contract tests.
 
 Typed operational failures map to existing abstain reasons; unexpected defects
 and asyncio.CancelledError propagate.
@@ -19,6 +19,7 @@ from healthcare_rag.application.errors import (
 )
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.domain.evidence import Citation, Evidence
+from healthcare_rag.domain.outcomes import AssistantOutcome
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.domain.requests import UserRequest
@@ -150,6 +151,33 @@ async def test_generator_cancellation_propagates(evidence: Evidence) -> None:
     )
     with pytest.raises(asyncio.CancelledError):
         await service.answer(request())
+
+
+@pytest.mark.asyncio
+async def test_runtime_task_cancellation_propagates_without_outcome(
+    evidence: Evidence,
+) -> None:
+    """Cancelling a running request task propagates CancelledError; no outcome object is produced."""
+    started = asyncio.Event()
+
+    class _BlockingRetriever:
+        """Retriever port fake that parks until the awaiting task is cancelled."""
+
+        async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
+            del query, products
+            started.set()
+            await asyncio.sleep(3600)
+            return ()
+
+    service = RagApplicationService(SafetyPolicy(), _BlockingRetriever(), FakeGenerator())
+    task = asyncio.create_task(service.answer(request()))
+    await started.wait()
+    task.cancel()
+    outcome: AssistantOutcome | None = None
+    with pytest.raises(asyncio.CancelledError):
+        outcome = await task
+    assert outcome is None
+    assert task.cancelled()
 
 
 @pytest.mark.asyncio

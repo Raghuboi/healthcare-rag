@@ -1,4 +1,4 @@
-"""Typed, call-recording fakes for the LIVE application ports (Plan 011).
+"""Typed, call-recording fakes for the LIVE application ports.
 
 Only ports that exist in the application layer today are faked here:
 

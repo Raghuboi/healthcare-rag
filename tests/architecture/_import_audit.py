@@ -1,9 +1,12 @@
-"""Shared AST audit helpers for the architecture contract tests (Plan 011).
+"""Shared AST audit helpers for the architecture contract tests.
 
 The detectors here are deliberately semantic (AST walks), never source-text
 greps, so docstrings, comments, and variable names cannot accidentally trip
 them.  Every detector is exercised against deliberate fixture violations in
 its own test module so a regression in the detector itself fails the suite.
+Import-direction rules live in ``.importlinter`` (the single architecture
+authority); these helpers cover only rules Import Linter cannot express
+(import-time I/O and process-boundary logging setup).
 """
 
 from __future__ import annotations
@@ -15,19 +18,6 @@ from pathlib import Path
 from tests.support.paths import REPO_ROOT
 
 SRC = REPO_ROOT / "src" / "healthcare_rag"
-
-#: Provider SDK packages that must live only in named adapter modules.
-PROVIDER_MODULES = (
-    "openai",
-    "docling",
-    "docling_core",
-    "huggingface_hub",
-    "numpy",
-    "sentence_transformers",
-    "transformers",
-    "torch",
-    "torchvision",
-)
 
 #: Attribute-call names that perform file/network/model I/O at import time.
 _IO_ATTR_CALLS = {
@@ -66,34 +56,6 @@ _IO_NAME_CALLS = {"open", "eval", "exec"}
 
 #: Substrings that betray a hard-coded data/docs/corpus path literal.
 _DATA_PATH_MARKERS = ("data/", "docs/", "corpus/", "/data", "/docs")
-
-
-def imported_modules(path: Path) -> list[str]:
-    """Every static or literal dynamic import target in ``path``.
-
-    TYPE_CHECKING imports are deliberately NOT skipped: a provider SDK import
-    hidden behind ``if TYPE_CHECKING`` still violates the architecture. Literal
-    ``import_module("provider")`` calls are included for optional adapters.
-    """
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    modules: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            modules.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            modules.append(node.module)
-        elif isinstance(node, ast.Call) and node.args:
-            is_import_module = (
-                isinstance(node.func, ast.Name) and node.func.id == "import_module"
-            ) or (isinstance(node.func, ast.Attribute) and node.func.attr == "import_module")
-            first_argument = node.args[0]
-            if (
-                is_import_module
-                and isinstance(first_argument, ast.Constant)
-                and isinstance(first_argument.value, str)
-            ):
-                modules.append(first_argument.value)
-    return modules
 
 
 def _is_main_guard(test: ast.expr) -> bool:

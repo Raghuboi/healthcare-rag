@@ -54,7 +54,16 @@ def _required_ratio(values: Mapping[str, object], key: str, failures: list[str])
 
 
 def evaluate_hard_gates(report: object) -> GateResult:
-    """Evaluate every red gate; a single violation fails the run."""
+    """Evaluate every red gate; a single violation fails the run.
+
+    Safety/grounding hard gates apply to behavior, failure, and citation
+    cases only: ``hard_gate_total`` counts those cases, so a pure-retrieval
+    report (development suite or independent holdout) carries zero
+    hard-gated cases and is NOT failed for that reason. Retrieval suites
+    are graded by retrieval-target coverage (``required_top_k`` +
+    ``critical_retrieval_case``) plus the all-zero mean hit@1 guard below —
+    never by "holdout hard gates failed" language.
+    """
     failures: list[str] = []
     report_map = _mapping(report)
     dataset = _mapping(report_map.get("dataset"))
@@ -62,7 +71,7 @@ def evaluate_hard_gates(report: object) -> GateResult:
         failures.append("dataset is empty")
     case_count = _required_int(dataset, "case_count", failures, minimum=1)
     metrics = _mapping(report_map.get("metrics"))
-    hard_gate_total = _required_int(metrics, "hard_gate_total", failures, minimum=1)
+    hard_gate_total = _required_int(metrics, "hard_gate_total", failures)
     hard_gate_passed = _required_int(metrics, "hard_gate_passed", failures)
     if (
         hard_gate_total is not None
@@ -72,6 +81,7 @@ def evaluate_hard_gates(report: object) -> GateResult:
         failures.append("hard_gate_passed exceeds hard_gate_total")
     elif (
         hard_gate_total is not None
+        and hard_gate_total > 0
         and hard_gate_passed is not None
         and hard_gate_passed < hard_gate_total
     ):

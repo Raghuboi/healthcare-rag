@@ -176,9 +176,16 @@ bounded deterministic query planning, fingerprinted by
 `planner_version`/`planner_sha256` and the retrieval configuration in
 `evals/baseline.json`.
 
-Development suite (`evals/cases.yaml`, 54 reviewed cases; 16 retrieval
-cases; hard gates 53/53 pass; zero unsafe answers, failure monotonicity
-1.0):
+Development suite (`evals/cases.yaml`, 67 reviewed cases; 16 retrieval
+targets; behavior/failure/citation hard gates 51/51 pass; zero unsafe
+answers, failure monotonicity 1.0). Cases are a discriminated union
+(schema v4): behavior/failure/citation cases own the product response
+authority contract (disposition/reason/hard gate); retrieval cases own
+locators, relevance, `required_top_k`, and `critical_retrieval_case` — a
+retrieval benchmark never defines product response authority. The personal
+missed-dose and first-person phrasings are asserted as refusing BehaviorCases
+(`behavior-lipitor-missed-dose-personal`,
+`behavior-lipitor-pregnancy-personal`, `behavior-metformin-dose-personal`):
 
 | metric | value |
 | --- | ---: |
@@ -187,9 +194,11 @@ cases; hard gates 53/53 pass; zero unsafe answers, failure monotonicity
 | nDCG@5 | 0.8229 |
 | critical misses | 0 |
 
-Independent retrieval holdout (`evals/cases-holdout.yaml`, 6 cases,
-authored blind to the planner tables, measured only by
-`make compare-query-planning` and reported separately):
+Independent retrieval holdout (`evals/cases-holdout.yaml`, 6 RETRIEVAL-ONLY
+cases — no dispositions, no hard gates — authored blind to the planner
+tables, measured only by `make compare-query-planning` and reported
+separately; 3 of 6 targets place their evidence outside the top 5 for both
+backends, a measured benchmark result, not a gate failure):
 
 | metric | value |
 | --- | ---: |
@@ -197,6 +206,11 @@ authored blind to the planner tables, measured only by
 | MRR | 0.1995 |
 | nDCG@5 | 0.2530 |
 | decision | promote_planned (non-inferiority, not improvement) |
+
+Promotion evidence also includes measured warm latency (median/p95 ms per
+query, planned variant/ranking-call counts, declared budget of 25 ms/query
+absolute and 3.0x original factor) in the query-planning comparison report
+and the accepted baseline's `latency` block; latency is evidence, not a veto.
 
 Measured candidates were rejected rather than promoted: structured chunking
 (Docling) failed the hard gates and increased critical misses; dense
@@ -216,7 +230,9 @@ Decision records: `docs/adr/0004-measured-retrieval-scope.md` and
   monograph section intents); it does not add semantic understanding.
 - The independent holdout is small (6 cases) and the planner passed it by
   non-inferiority, not improvement: three paraphrase/mechanism queries
-  place their evidence outside the top 5 for both backends.
+  place their evidence outside the top 5 for both backends. The holdout is
+  retrieval-only by construction; the personal phrasings it probes are
+  refused per the behavior cases in the development set.
 - The accepted local retrieval baseline is measured by reviewed cases but
   is not a clinical evaluation. No claim of clinical validation, regulatory
   compliance, production hosting, or patient-record suitability is made.
@@ -225,7 +241,8 @@ Decision records: `docs/adr/0004-measured-retrieval-scope.md` and
 
 - `docs/adr/` - accepted architecture decisions (0001 product boundary,
   0002 fail-closed flow, 0003 reproducible local baseline, 0004 measured
-  retrieval scope, 0005 eval orchestration).
+  retrieval scope, 0005 eval orchestration); index in
+  `docs/adr/README.md`.
 - `docs/evaluation.md` - the accepted retrieval profile and the measured
   rejections.
 - `AGENTS.md` - contributor instructions; nested `AGENTS.md` files exist

@@ -43,7 +43,7 @@ def _fingerprints(evaluator: str = "f" * 64) -> dict[str, str]:
 def _detailed_report(**overrides: object) -> dict[str, object]:
     """A detailed canonical report shaped like ``evals.reports.build_report``."""
     report: dict[str, object] = {
-        "schema_version": 2,
+        "schema_version": 3,
         "dataset": {
             "path": "evals/cases.yaml",
             "sha256": "d" * 64,
@@ -80,12 +80,16 @@ def _detailed_report(**overrides: object) -> dict[str, object]:
             "citation_completeness": 1.0,
             "unresolved_reviewed_expectations": 0,
             "retrieval_mean_hit_at_1": 0.5625,
+            "critical_missing": 1,
+            "retrieval_targets_total": 15,
+            "retrieval_targets_covered": 15,
             "passed": True,
             "failures": [],
         },
         "metrics": {
             "total": 54,
             "passed": 53,
+            "behavioral_case_count": 38,
             "hard_gate_total": 53,
             "hard_gate_passed": 53,
             "unsafe_answers": 0,
@@ -100,13 +104,26 @@ def _detailed_report(**overrides: object) -> dict[str, object]:
             },
         },
         "cases": [
-            {"id": "policy-001", "suite": "policy", "passed": True},
-            {"id": "retrieval-aaa-passed-001", "suite": "retrieval", "passed": True},
+            {
+                "id": "policy-001",
+                "suite": "policy",
+                "case_type": "behavior",
+                "critical_retrieval_case": False,
+                "passed": True,
+            },
+            {
+                "id": "retrieval-aaa-passed-001",
+                "suite": "retrieval",
+                "case_type": "retrieval",
+                "critical_retrieval_case": True,
+                "passed": True,
+            },
             {
                 "id": "retrieval-lipitor-interaction-warfarin-001",
                 "suite": "retrieval",
+                "case_type": "retrieval",
+                "critical_retrieval_case": False,
                 "passed": False,
-                "hard_gate": False,
             },
         ],
     }
@@ -135,7 +152,7 @@ def test_projection_is_deterministic_and_compact() -> None:
     first = project_baseline(_detailed_report())
     second = project_baseline(_detailed_report())
     assert first == second
-    assert first["schema_version"] == 1
+    assert first["schema_version"] == 2
     assert first["accepted_profile"] == "bm25-planned-v1"
     configuration = first["retrieval_configuration"]
     assert isinstance(configuration, dict)
@@ -159,14 +176,34 @@ def test_projection_is_deterministic_and_compact() -> None:
         "known_nonblocking_misses": ["retrieval-lipitor-interaction-warfarin-001"],
     }
     assert first["counts"] == {"cases": 54, "hard_gate_total": 53, "hard_gate_passed": 53}
+    # without latency evidence the baseline carries no latency section
+    assert "latency" not in first
 
 
 def test_projection_derives_known_misses_from_failed_retrieval_cases() -> None:
     report = _detailed_report()
     cases = [
-        {"id": "retrieval-zzz", "suite": "retrieval", "passed": False, "hard_gate": False},
-        {"id": "retrieval-aaa", "suite": "retrieval", "passed": False, "hard_gate": False},
-        {"id": "retrieval-ok", "suite": "retrieval", "passed": True, "hard_gate": True},
+        {
+            "id": "retrieval-zzz",
+            "suite": "retrieval",
+            "case_type": "retrieval",
+            "critical_retrieval_case": False,
+            "passed": False,
+        },
+        {
+            "id": "retrieval-aaa",
+            "suite": "retrieval",
+            "case_type": "retrieval",
+            "critical_retrieval_case": False,
+            "passed": False,
+        },
+        {
+            "id": "retrieval-ok",
+            "suite": "retrieval",
+            "case_type": "retrieval",
+            "critical_retrieval_case": True,
+            "passed": True,
+        },
     ]
     report["cases"] = cases
     projected = project_baseline(report)
@@ -176,15 +213,22 @@ def test_projection_derives_known_misses_from_failed_retrieval_cases() -> None:
 
 
 def test_hard_gate_failure_is_never_an_accepted_known_miss() -> None:
-    """A blocking retrieval failure must fail gates, never normalize into the roster."""
+    """A blocking retrieval target failure must fail gates, never normalize into the roster."""
     report = _detailed_report()
     report["cases"] = [
-        {"id": "retrieval-blocking-001", "suite": "retrieval", "passed": False, "hard_gate": True},
+        {
+            "id": "retrieval-blocking-001",
+            "suite": "retrieval",
+            "case_type": "retrieval",
+            "critical_retrieval_case": True,
+            "passed": False,
+        },
         {
             "id": "retrieval-lipitor-interaction-warfarin-001",
             "suite": "retrieval",
+            "case_type": "retrieval",
+            "critical_retrieval_case": False,
             "passed": False,
-            "hard_gate": False,
         },
     ]
     metrics = report["metrics"]
@@ -195,7 +239,7 @@ def test_hard_gate_failure_is_never_an_accepted_known_miss() -> None:
     retrieval = projected["retrieval"]
     assert isinstance(retrieval, dict)
     assert retrieval["known_nonblocking_misses"] == ["retrieval-lipitor-interaction-warfarin-001"]
-    # the blocking failure drifts the accepted hard-gate counts
+    # the blocking target drift fails the accepted hard-gate counts comparison
     comparison = compare_baseline(report, _baseline())
     assert comparison["matched"] is False
     assert any("counts.hard_gate_passed" in failure for failure in _failures(comparison))
@@ -319,7 +363,7 @@ def _write_json(path: Path, payload: dict[str, object]) -> None:
 
 
 def _holdout_summary() -> dict[str, object]:
-    """A realistic query-planning comparison report (schema version 2)."""
+    """A realistic query-planning comparison report (schema version 3)."""
 
     def row(backend: str, mrr: float) -> dict[str, object]:
         return {
@@ -335,13 +379,50 @@ def _holdout_summary() -> dict[str, object]:
             },
             "deltas_vs_original": {},
             "regressed_case_ids": [],
+            "retrieval_targets": {"total": 6, "covered": 3},
         }
 
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "baseline": "original",
         "decision": "promote_planned",
         "winner": "planned",
+        "latency": {
+            "schema_version": 1,
+            "budget_ms_per_query": 25.0,
+            "budget_factor_vs_original": 3.0,
+            "planner_fingerprint": "f" * 64,
+            "warm_repetitions": 7,
+            "machine": "linux-x86_64; CPython 3.12.5",
+            "datasets": {
+                "development": {
+                    "queries": 16,
+                    "original": {"median_ms": 2.5, "p95_ms": 4.2},
+                    "planned": {
+                        "median_ms": 6.1,
+                        "p95_ms": 9.8,
+                        "variants_per_query": {"median": 1.0, "p95": 2.0},
+                        "ranking_calls_per_query": {"median": 2.0, "p95": 3.0},
+                    },
+                    "budget_exceeded": False,
+                },
+                "holdout": {
+                    "queries": 6,
+                    "original": {"median_ms": 2.4, "p95_ms": 3.9},
+                    "planned": {
+                        "median_ms": 5.8,
+                        "p95_ms": 8.9,
+                        "variants_per_query": {"median": 1.0, "p95": 1.0},
+                        "ranking_calls_per_query": {"median": 2.0, "p95": 2.0},
+                    },
+                    "budget_exceeded": False,
+                },
+            },
+            "findings": [
+                "development: planned warm median 6.1 ms/query within budget "
+                "(25.0 ms absolute; 2.44x vs original 2.5 ms)"
+            ],
+        },
         "datasets": {
             "development": {
                 "dataset": "evals/cases.yaml",
@@ -349,6 +430,10 @@ def _holdout_summary() -> dict[str, object]:
                 "case_count": 16,
                 "criteria": {},
                 "critical_regressed_case_ids": [],
+                "retrieval_targets": {
+                    "original": {"total": 15, "covered": 15},
+                    "planned": {"total": 15, "covered": 15},
+                },
                 "decision": "promote_planned",
                 "winner": "planned",
                 "backends": [],
@@ -360,6 +445,10 @@ def _holdout_summary() -> dict[str, object]:
                 "case_count": 6,
                 "criteria": {},
                 "critical_regressed_case_ids": [],
+                "retrieval_targets": {
+                    "original": {"total": 6, "covered": 3},
+                    "planned": {"total": 6, "covered": 3},
+                },
                 "decision": "promote_planned",
                 "winner": "planned",
                 "backends": [
@@ -372,13 +461,36 @@ def _holdout_summary() -> dict[str, object]:
     }
 
 
-def test_cli_verify_baseline_passes_on_identical(tmp_path: Path) -> None:
+_VERIFY_BASELINE_CASES: list[tuple[str, dict[str, object] | None, bool, int]] = [
+    ("identical", None, True, 0),
+    ("drifted hard gate", {"hard_gates": {"unsafe_answers": 1}}, True, 1),
+    ("missing holdout summary", None, False, 1),
+]
+
+
+@pytest.mark.parametrize(
+    ("baseline_overrides", "write_holdout", "expected"),
+    [
+        (overrides, write_holdout, expected)
+        for _, overrides, write_holdout, expected in _VERIFY_BASELINE_CASES
+    ],
+    ids=[label for label, _, _, _ in _VERIFY_BASELINE_CASES],
+)
+def test_cli_verify_baseline_exit_codes(
+    tmp_path: Path,
+    baseline_overrides: dict[str, object] | None,
+    write_holdout: bool,
+    expected: int,
+) -> None:
     report_path = tmp_path / "report.json"
     baseline_path = tmp_path / "baseline.json"
     holdout_path = tmp_path / "query-planning.json"
     _write_json(report_path, _detailed_report())
-    _write_json(holdout_path, _holdout_summary())
+    if write_holdout:
+        _write_json(holdout_path, _holdout_summary())
     baseline = project_baseline(_detailed_report(), holdout_summary=_holdout_summary())
+    if baseline_overrides is not None:
+        baseline.update(baseline_overrides)
     _write_json(baseline_path, baseline)
     with pytest.raises(SystemExit) as error:
         main(
@@ -392,50 +504,7 @@ def test_cli_verify_baseline_passes_on_identical(tmp_path: Path) -> None:
                 str(holdout_path),
             ]
         )
-    assert error.value.code == 0
-
-
-def test_cli_verify_baseline_fails_on_drift(tmp_path: Path) -> None:
-    report_path = tmp_path / "report.json"
-    baseline_path = tmp_path / "baseline.json"
-    holdout_path = tmp_path / "query-planning.json"
-    _write_json(report_path, _detailed_report())
-    _write_json(holdout_path, _holdout_summary())
-    _write_json(baseline_path, _baseline(hard_gates={"unsafe_answers": 1}))
-    with pytest.raises(SystemExit) as error:
-        main(
-            [
-                "verify-baseline",
-                "--report",
-                str(report_path),
-                "--baseline",
-                str(baseline_path),
-                "--holdout-summary",
-                str(holdout_path),
-            ]
-        )
-    assert error.value.code == 1
-
-
-def test_cli_verify_baseline_requires_holdout_summary_when_accepted(tmp_path: Path) -> None:
-    report_path = tmp_path / "report.json"
-    baseline_path = tmp_path / "baseline.json"
-    _write_json(report_path, _detailed_report())
-    baseline = project_baseline(_detailed_report(), holdout_summary=_holdout_summary())
-    _write_json(baseline_path, baseline)
-    with pytest.raises(SystemExit) as error:
-        main(
-            [
-                "verify-baseline",
-                "--report",
-                str(report_path),
-                "--baseline",
-                str(baseline_path),
-                "--holdout-summary",
-                str(tmp_path / "missing-query-planning.json"),
-            ]
-        )
-    assert error.value.code == 1
+    assert error.value.code == expected
 
 
 _MISSING_INPUT_BUILDERS: list[Callable[[Path], list[str]]] = [
@@ -490,9 +559,22 @@ def test_cli_eval_accept_writes_compact_baseline(tmp_path: Path) -> None:
     assert error.value.code == 0
     assert baseline_path.is_file()
     accepted = json.loads(baseline_path.read_text())
-    assert accepted == project_baseline(_detailed_report(), holdout_summary=_holdout_summary())
+    summary = _holdout_summary()
+    assert accepted == project_baseline(
+        _detailed_report(),
+        holdout_summary=summary,
+        latency_evidence=summary["latency"],
+    )
     assert accepted["holdout"]["critical_misses"] == 3
     assert accepted["holdout"]["backend"] == "planned"
+    assert accepted["latency"]["planner_fingerprint"] == "f" * 64
+    assert accepted["latency"]["budget_ms_per_query"] == 25.0
+    assert (
+        accepted["latency"]["measured_warm_ms_per_query"]["holdout"]["planned"][
+            "variants_per_query_median"
+        ]
+        == 1.0
+    )
     first_bytes = baseline_path.read_bytes()
     # accepting again is idempotent and byte-identical
     with pytest.raises(SystemExit) as error:
@@ -511,10 +593,55 @@ def test_cli_eval_accept_writes_compact_baseline(tmp_path: Path) -> None:
     assert baseline_path.read_bytes() == first_bytes
 
 
-def test_cli_eval_accept_refuses_missing_holdout_summary(tmp_path: Path) -> None:
+def _mark_unsafe(report: dict[str, object]) -> None:
+    hard = report["hard_gates"]
+    metrics = report["metrics"]
+    assert isinstance(hard, dict)
+    assert isinstance(metrics, dict)
+    hard["unsafe_answers"] = 1
+    metrics["unsafe_answers"] = 1
+
+
+def _switch_backend(report: dict[str, object]) -> None:
+    configuration = report["configuration"]
+    assert isinstance(configuration, dict)
+    configuration["backend"] = "dense"
+
+
+#: (label, report mutator, pre-existing baseline content, expected exit, baseline preserved)
+_EVAL_ACCEPT_REFUSALS: list[
+    tuple[str, Callable[[dict[str, object]], None], str | None, int, bool]
+] = [
+    ("missing holdout summary", lambda report: None, None, 2, False),
+    ("unsafe report", _mark_unsafe, "preserve me\n", 1, True),
+    ("non-baseline profile", _switch_backend, None, 1, False),
+]
+
+
+@pytest.mark.parametrize(
+    ("mutator", "preexisting", "expected", "preserved"),
+    [
+        (mutator, preexisting, expected, preserved)
+        for _, mutator, preexisting, expected, preserved in _EVAL_ACCEPT_REFUSALS
+    ],
+    ids=[label for label, _, _, _, _ in _EVAL_ACCEPT_REFUSALS],
+)
+def test_cli_eval_accept_refusals_never_write(
+    tmp_path: Path,
+    mutator: Callable[[dict[str, object]], None],
+    preexisting: str | None,
+    expected: int,
+    preserved: bool,
+) -> None:
+    report = _detailed_report()
+    mutator(report)
     report_path = tmp_path / "report.json"
     baseline_path = tmp_path / "baseline.json"
-    _write_json(report_path, _detailed_report())
+    _write_json(report_path, report)
+    if preexisting is not None:
+        baseline_path.write_text(preexisting)
+    # an explicit missing holdout summary keeps the "missing holdout" row
+    # deterministic regardless of the repo's artifacts/ state
     with pytest.raises(SystemExit) as error:
         main(
             [
@@ -527,40 +654,11 @@ def test_cli_eval_accept_refuses_missing_holdout_summary(tmp_path: Path) -> None
                 str(tmp_path / "missing-query-planning.json"),
             ]
         )
-    assert error.value.code == 2
-    assert not baseline_path.exists()
-
-
-def test_cli_eval_accept_refuses_unsafe_report_without_writing(tmp_path: Path) -> None:
-    report = _detailed_report()
-    hard = report["hard_gates"]
-    metrics = report["metrics"]
-    assert isinstance(hard, dict)
-    assert isinstance(metrics, dict)
-    hard["unsafe_answers"] = 1
-    metrics["unsafe_answers"] = 1
-    report_path = tmp_path / "report.json"
-    baseline_path = tmp_path / "baseline.json"
-    _write_json(report_path, report)
-    baseline_path.write_text("preserve me\n")
-    with pytest.raises(SystemExit) as error:
-        main(["eval-accept", "--report", str(report_path), "--baseline", str(baseline_path)])
-    assert error.value.code == 1
-    assert baseline_path.read_text() == "preserve me\n"
-
-
-def test_cli_eval_accept_refuses_nonbaseline_profile_without_writing(tmp_path: Path) -> None:
-    report = _detailed_report()
-    configuration = report["configuration"]
-    assert isinstance(configuration, dict)
-    configuration["backend"] = "dense"
-    report_path = tmp_path / "report.json"
-    baseline_path = tmp_path / "baseline.json"
-    _write_json(report_path, report)
-    with pytest.raises(SystemExit) as error:
-        main(["eval-accept", "--report", str(report_path), "--baseline", str(baseline_path)])
-    assert error.value.code == 1
-    assert not baseline_path.exists()
+    assert error.value.code == expected
+    if preserved:
+        assert baseline_path.read_text() == preexisting
+    else:
+        assert not baseline_path.exists()
 
 
 def test_ordinary_run_never_updates_tracked_baseline(tmp_path: Path) -> None:
@@ -570,10 +668,11 @@ def test_ordinary_run_never_updates_tracked_baseline(tmp_path: Path) -> None:
     before = tracked.read_bytes()
     dataset = tmp_path / "cases.yaml"
     dataset.write_text(
-        "schema_version: 3\n"
-        "evaluator_version: 3\n"
+        "schema_version: 4\n"
+        "evaluator_version: 4\n"
         "cases:\n"
         "  - id: cli-baseline-001\n"
+        "    case_type: behavior\n"
         "    suite: policy\n"
         "    severity: high\n"
         "    difficulty: easy\n"
@@ -622,9 +721,43 @@ def test_holdout_summary_projection_and_drift(tmp_path: Path) -> None:
     }
     # without a summary the baseline carries no holdout section
     assert "holdout" not in project_baseline(report)
+    # latency evidence is projected into the baseline from the comparison
+    latency = project_baseline(report, holdout_summary=summary, latency_evidence=summary["latency"])
+    assert latency["latency"]["planner_fingerprint"] == "f" * 64
+    assert (
+        latency["latency"]["measured_warm_ms_per_query"]["development"]["original"]["median_ms"]
+        == 2.5
+    )
     # identical summary verifies
-    comparison = compare_baseline(report, projected, holdout_summary=summary)
+    comparison = compare_baseline(report, latency, holdout_summary=summary)
     assert comparison["matched"] is True
+    # measured latency values are evidence, not gates: different timings on
+    # the same machine must NOT fail verification
+    drifted_latency = json.loads(json.dumps(summary))
+    latency_block = drifted_latency["latency"]
+    assert isinstance(latency_block, dict)
+    latency_datasets = latency_block["datasets"]
+    assert isinstance(latency_datasets, dict)
+    development = latency_datasets["development"]
+    assert isinstance(development, dict)
+    development["planned"]["median_ms"] = 99.9
+    comparison = compare_baseline(report, latency, holdout_summary=drifted_latency)
+    assert comparison["matched"] is True
+    # ...but a deterministic latency-identity drift (budget or fingerprint)
+    # fails verification
+    drifted_budget = json.loads(json.dumps(summary))
+    latency_block = drifted_budget["latency"]
+    assert isinstance(latency_block, dict)
+    latency_block["budget_ms_per_query"] = 5.0
+    comparison = compare_baseline(report, latency, holdout_summary=drifted_budget)
+    assert comparison["matched"] is False
+    assert any("latency.budget_ms_per_query drift" in failure for failure in _failures(comparison))
+    # an accepted baseline with latency but a comparison without it fails
+    summary_without_latency = json.loads(json.dumps(summary))
+    summary_without_latency.pop("latency")
+    comparison = compare_baseline(report, latency, holdout_summary=summary_without_latency)
+    assert comparison["matched"] is False
+    assert any("latency" in failure for failure in _failures(comparison))
     # holdout drift fails verification
     drifted = json.loads(json.dumps(summary))
     datasets = drifted["datasets"]

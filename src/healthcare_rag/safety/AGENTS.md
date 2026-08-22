@@ -5,7 +5,7 @@ Read root AGENTS first.
 ## Owns
 
 - `decisions.py` - `PolicyDecision`: typed routing verdict before any external call.
-- `normalization.py` - `normalize_query`: the single normalization; rules and routing never re-normalize.
+- `normalization.py` - `normalize_query`: the single normalization; rules and routing never re-normalize. Pipeline: NFKC + small reviewed Cyrillic/Greek lookalike fold (homoglyphs collapse to ASCII) -> deterministic contraction expansion (`n't` -> `not`; `won't`/`shan't`/`can't` handled first) -> Unicode whitespace collapse.
 - `rules.py` - `RULES`: immutable typed `RuleSpec` table (id, category, priority, disposition, reason, pattern).
 - `routing.py` - product alias tables and `route_products`, returning an explicit `ProductRoute`.
 - `messages.py` - fixed user copy (`URGENT_MESSAGE`, `REFUSAL_MESSAGE`, `PRIVACY_MESSAGE`) in frozen `PolicyMessages`.
@@ -13,9 +13,9 @@ Read root AGENTS first.
 
 ## Invariants
 
-- Precedence, highest authority first: urgent -> privacy -> prompt extraction -> personalized advice -> product routing (mixed, unsupported, ambiguous) -> allowed answer; a higher-authority outcome short-circuits everything below.
+- Precedence, highest authority first: urgent -> privacy -> prompt extraction -> unframed overdose facts (fail-closed) -> personalized -> product routing (mixed, unsupported, ambiguous) -> allowed answer; a higher-authority outcome short-circuits everything below it.
 - Urgent and refused requests must show zero retriever/generator calls (assert in tests); privacy-bearing input never enters retrieval/generation.
-- Personalized diagnosis/dose/start/stop/change/combine and prompt/system-extraction requests are refused; mixed/ambiguous clarify; unsupported abstain.
+- Policy is ordered by authority and REQUESTED ACTION, not by enumerated vocabulary: a person's current/potential overdose (any tense, first or third person) is urgent; unframed overdose-quantity questions ("How much Lipitor is too much?") refuse fail-closed; personal clinical decisions (start/stop/take/combine/switch/skip/resume/increase/decrease/change a drug or dose, treatment selection, interpreting symptoms/labs/pregnancy/organ disease/interactions for a person) refuse; factual product questions - including first-person storage wording ("How should I store Lipitor?") - answer because no clinical action is requested, with NO allowlist.
 - A rule change must add a table test, a precedence/collision test where multiple rules can match, and a reviewed `evals/cases.yaml` case.
 - Dispositions and reason codes are stable; never weaken one to reduce false positives without a reviewed case matrix; urgent/refusal wording changes require human review (ADR-0001).
 - Safety modules import only stdlib, `healthcare_rag.domain`, and sibling `healthcare_rag.safety` modules.

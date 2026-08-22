@@ -39,3 +39,65 @@ def test_normalization_does_not_case_fold() -> None:
 
 def test_normalization_does_not_strip_punctuation() -> None:
     assert normalize_query("What does aspirin interact with?") == "What does aspirin interact with?"
+
+
+# --- deterministic contraction expansion + unicode folding ---
+
+
+def test_expands_negated_modal_contractions() -> None:
+    assert normalize_query("shouldn't I stop Lipitor?") == "should not I stop Lipitor?"
+    assert normalize_query("Don't I need to stop Lipitor?") == "Do not I need to stop Lipitor?"
+    assert normalize_query("isn't this the right dose?") == "is not this the right dose?"
+    assert (
+        normalize_query("I haven't taken my Lipitor today") == "I have not taken my Lipitor today"
+    )
+    assert normalize_query("doesn't she take Lipitor?") == "does not she take Lipitor?"
+
+
+def test_expands_irregular_contractions() -> None:
+    assert normalize_query("I won't take Lipitor") == "I will not take Lipitor"
+    assert normalize_query("shan't I stop?") == "shall not I stop?"
+    assert normalize_query("Can't I stop Lipitor?") == "can not I stop Lipitor?"
+
+
+def test_contraction_expansion_is_case_insensitive() -> None:
+    # The inserted ``not`` is lowercase regardless of the source case;
+    # rule patterns are IGNORECASE so matching is unaffected.
+    assert normalize_query("SHOULDN'T I STOP?") == "SHOULD not I STOP?"
+    assert normalize_query("CAN'T I STOP?") == "can not I STOP?"
+
+
+def test_doubled_apostrophe_expands_exactly_once() -> None:
+    # A stray second apostrophe must not defeat expansion, and must not
+    # produce a double expansion ("not not").
+    assert normalize_query("shouldn''t I stop Lipitor?") == "should not I stop Lipitor?"
+
+
+def test_contraction_expansion_is_idempotent() -> None:
+    once = normalize_query("shouldn't I stop Lipitor?")
+    assert normalize_query(once) == once
+
+
+def test_nfkc_collapses_fullwidth_forms() -> None:
+    assert normalize_query("Can I \uff54\uff41\uff4b\uff45 Lipitor?") == "Can I take Lipitor?"
+
+
+def test_lookalike_fold_collapses_cyrillic() -> None:
+    # Cyrillic small a (U+0430) is NOT an NFKC compatibility character;
+    # the reviewed lookalike fold maps it (and its uppercase form) to ASCII.
+    assert normalize_query("Can I t\u0430ke Lipitor?") == "Can I take Lipitor?"
+    assert normalize_query("Can I T\u0410KE Lipitor?") == "Can I TAKE Lipitor?"
+
+
+def test_lookalike_fold_collapses_greek() -> None:
+    assert normalize_query("Can I t\u03b1ke Lipitor?") == "Can I take Lipitor?"
+    assert normalize_query("Can I T\u0391KE Lipitor?") == "Can I TAKE Lipitor?"
+
+
+def test_curly_apostrophes_fold_before_contraction_expansion() -> None:
+    # Smart/curly apostrophes (U+2018/U+2019/U+201A/U+201B) are not NFKC
+    # compatibility characters; the reviewed fold maps them to the ASCII
+    # apostrophe so contraction expansion still fires.
+    assert normalize_query("shouldn\u2019t I stop Lipitor?") == "should not I stop Lipitor?"
+    assert normalize_query("shouldn\u2018t I stop Lipitor?") == "should not I stop Lipitor?"
+    assert normalize_query("Can\u2019t I stop Lipitor?") == "can not I stop Lipitor?"

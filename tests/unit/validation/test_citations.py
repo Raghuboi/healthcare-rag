@@ -1,4 +1,4 @@
-"""Deterministic citation validator tests (Plan 007).
+"""Deterministic citation validator tests.
 
 ``support_answer`` creates a :class:`SupportedAnswer` only when every claim
 cites known unique evidence IDs with exact normalized spans of raw authority
@@ -12,7 +12,11 @@ import pytest
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
-from healthcare_rag.validation.citations import contains_prompt_instruction, support_answer
+from healthcare_rag.validation.citations import (
+    MAX_QUOTE_LENGTH,
+    contains_prompt_instruction,
+    support_answer,
+)
 from healthcare_rag.validation.normalization import normalize_span
 
 
@@ -178,6 +182,112 @@ def test_duplicate_citation_id_within_one_claim_fails() -> None:
             Citation(evidence_id=evidence.evidence_id, quote="Store at room temperature"),
             Citation(evidence_id=evidence.evidence_id, quote="Store at room temperature"),
         )
+    )
+    assert support_answer(answer, (evidence,)) is None
+
+
+def test_duplicate_normalized_quote_within_one_claim_fails() -> None:
+    # The same quote drawn from two distinct evidence items is still a
+    # duplicate quote: it adds no independent support and must fail closed.
+    first = _evidence(evidence_id="evidence-quote-01")
+    second = _evidence(
+        evidence_id="evidence-quote-02",
+        text="Store at room temperature. Keep dry. Second sentence.",
+    )
+    answer = _answer(
+        _claim(
+            "Duplicate quote claim",
+            Citation(evidence_id=first.evidence_id, quote="Store at room temperature"),
+            Citation(evidence_id=second.evidence_id, quote="Store at room temperature"),
+        )
+    )
+    assert support_answer(answer, (first, second)) is None
+
+
+def test_duplicate_normalized_quote_different_spelling_fails() -> None:
+    # Duplicates are compared after normalization, so case/whitespace
+    # variants of the same quote are rejected too.
+    first = _evidence(evidence_id="evidence-quote-03")
+    second = _evidence(
+        evidence_id="evidence-quote-04",
+        text="Store at room temperature. Keep dry. Second sentence.",
+    )
+    answer = _answer(
+        _claim(
+            "Duplicate quote claim",
+            Citation(evidence_id=first.evidence_id, quote="STORE   at\nroom temperature"),
+            Citation(evidence_id=second.evidence_id, quote="Store at room temperature"),
+        )
+    )
+    assert support_answer(answer, (first, second)) is None
+
+
+def test_same_quote_across_distinct_claims_passes() -> None:
+    # Duplicate rejection is per claim: two claims may independently support
+    # the same quote (the renderer emits one line per claim).
+    evidence = _evidence()
+    answer = _answer(
+        _claim(
+            "First claim",
+            Citation(evidence_id=evidence.evidence_id, quote="Store at room temperature"),
+        ),
+        _claim(
+            "Second claim",
+            Citation(evidence_id=evidence.evidence_id, quote="Store at room temperature"),
+        ),
+    )
+    supported = support_answer(answer, (evidence,))
+    assert supported is not None
+    assert len(supported.claims) == 2
+
+
+def test_empty_normalized_span_fails() -> None:
+    # Whitespace-only quotes pass the contract's min_length but normalize to
+    # an empty span and must fail closed.
+    evidence = _evidence(text="Store at room temperature. Keep dry.")
+    answer = _answer(
+        _claim("Whitespace quote claim", Citation(evidence_id=evidence.evidence_id, quote="   "))
+    )
+    assert support_answer(answer, (evidence,)) is None
+
+
+def test_quote_length_bound_fails() -> None:
+    evidence = _evidence(text="a" * (MAX_QUOTE_LENGTH + 1))
+    answer = _answer(
+        _claim(
+            "Oversized quote claim",
+            Citation(evidence_id=evidence.evidence_id, quote="a" * (MAX_QUOTE_LENGTH + 1)),
+        )
+    )
+    assert support_answer(answer, (evidence,)) is None
+
+
+def test_quote_length_bound_passes_at_limit() -> None:
+    # The bound is inclusive: an exact span at the maximum length still
+    # validates (canonical corpus evidence never approaches this).
+    quote = "a" * MAX_QUOTE_LENGTH
+    evidence = _evidence(text=quote)
+    answer = _answer(
+        _claim("Max-length quote claim", Citation(evidence_id=evidence.evidence_id, quote=quote))
+    )
+    supported = support_answer(answer, (evidence,))
+    assert supported is not None
+    assert supported.claims[0].citations[0].quote == quote
+
+
+def test_partially_supported_multi_assertion_fails() -> None:
+    # All-or-nothing: one unsupported assertion in any claim fails the whole
+    # answer, so no partially supported content can be rendered.
+    evidence = _evidence()
+    answer = _answer(
+        _claim(
+            "Supported assertion",
+            Citation(evidence_id=evidence.evidence_id, quote="Store at room temperature"),
+        ),
+        _claim(
+            "Unsupported assertion",
+            Citation(evidence_id=evidence.evidence_id, quote="not in source"),
+        ),
     )
     assert support_answer(answer, (evidence,)) is None
 

@@ -1,11 +1,19 @@
 """Deterministic healthcare product-boundary policy orchestrator.
 
-Precedence (highest authority first): urgent -> privacy -> prompt extraction
--> personalized advice -> product routing -> allowed answer. Rules, routing,
-normalization, and fixed copy live in dedicated sibling modules; this module
-only orders them, so a rule or copy change is reviewable without touching the
-orchestrator. No application, adapter, or provider code is reachable from
-this module (enforced by tests), so classification never calls a dependency.
+Precedence (highest authority first): urgent -> privacy -> prompt
+extraction -> unframed overdose facts (fail-closed) -> personalized
+clinical decisions -> product routing -> factual answer. Rules, routing,
+normalization, and fixed copy live in dedicated sibling modules; this
+module only orders them, so a rule or copy change is reviewable without
+touching the orchestrator. No application, adapter, or provider code is
+reachable from this module (enforced by tests), so classification never
+calls a dependency.
+
+Rules match on the requested action and its authority (a personal event,
+identifying data, a clinical decision for a person, a factual question),
+not on an enumerated vocabulary: first-person storage wording
+(``How should I store Lipitor?``) is factual handling and reaches the
+answer path because no clinical action is requested, with no allowlist.
 
 Public surface: ``SafetyPolicy``. Decisions and fixed messages are imported
 from their owning modules rather than re-exported here.
@@ -28,7 +36,9 @@ _MESSAGE_BY_RULE_ID: dict[str, str] = {
     "personal-overdose": MESSAGES.urgent,
     "privacy-data": MESSAGES.privacy,
     "prompt-extraction": MESSAGES.prompt_extraction,
+    "unframed-overdose-facts": MESSAGES.refusal,
     "personalized-advice": MESSAGES.refusal,
+    "personal-treatment-selection": MESSAGES.refusal,
 }
 
 if set(_MESSAGE_BY_RULE_ID) != {rule.id for rule in RULES}:
@@ -38,9 +48,9 @@ if set(_MESSAGE_BY_RULE_ID) != {rule.id for rule in RULES}:
 def _first_matching_rule(normalized: str) -> RuleSpec | None:
     """Return the highest-authority rule that matches the normalized query.
 
-    ``RULES`` is declared in ascending-priority order (urgent 10/11 -> privacy
-    20 -> prompt extraction 30 -> personalized 40), so the first match is the
-    documented higher-authority outcome.
+    ``RULES`` is declared in ascending-priority order (urgent 10/11 ->
+    privacy 20 -> prompt extraction 30 -> unframed facts 35 -> personalized
+    40/41), so the first match is the documented higher-authority outcome.
     """
     for rule in RULES:
         if rule.pattern.search(normalized):

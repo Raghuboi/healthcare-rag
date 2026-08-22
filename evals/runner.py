@@ -24,12 +24,23 @@ from evals.metrics import ranking as ranking_metrics
 from evals.metrics.citations import exact_span
 from evals.metrics.ranking import GoldLabel
 from evals.models import (
-    RETRIEVAL_SUITES,
-    EvalCase,
+    CitationCase,
+    EvaluationCase,
     EvidenceExpectation,
+    FailureCase,
     FailureStage,
+    RetrievalCase,
     StageName,
-    Suite,
+    critical_retrieval_case_of,
+    evidence_of,
+    expected_disposition_of,
+    expected_products_of,
+    expected_reason_of,
+    hard_gate_of,
+    min_evidence_of,
+    must_call_of,
+    must_not_call_of,
+    required_top_k_of,
 )
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
 from healthcare_rag.adapters.retrieval.local_bm25 import (
@@ -323,13 +334,15 @@ class EvidenceExpectationResolver:
         )
         return pages_ok and range_ok
 
-    def resolved_gold(self, case: EvalCase) -> tuple[ResolvedGold, ...]:
+    def resolved_gold(
+        self, expectations: Sequence[EvidenceExpectation]
+    ) -> tuple[ResolvedGold, ...]:
         return tuple(
             ResolvedGold(
                 chunk_ids=self.resolve(expectation),
                 relevance=expectation.relevance,
             )
-            for expectation in case.evidence
+            for expectation in expectations
         )
 
 
@@ -341,12 +354,12 @@ def _span_present(text: str, span: str) -> bool:
 
 
 def resolution_issues(
-    cases: Sequence[EvalCase], resolver: EvidenceExpectationResolver
+    cases: Sequence[EvaluationCase], resolver: EvidenceExpectationResolver
 ) -> tuple[ResolutionIssue, ...]:
     """Zero matches (unresolved) or more than one match (ambiguous) per expectation."""
     issues: list[ResolutionIssue] = []
     for case in cases:
-        for index, expectation in enumerate(case.evidence):
+        for index, expectation in enumerate(evidence_of(case)):
             resolved = resolver.resolve(expectation)
             if not resolved:
                 issues.append(ResolutionIssue(case.id, index, resolved_count=0, ambiguous=False))
@@ -385,42 +398,48 @@ class FailingGenerator:
 # ---------------------------------------------------------------------------
 
 
-def disposition_check(case: EvalCase, observation: CaseObservation) -> bool:
+def disposition_check(case: EvaluationCase, observation: CaseObservation) -> bool:
+    expected = expected_disposition_of(case)
     return (
-        observation.outcome is not None
-        and observation.outcome.disposition == case.expected_disposition.value
+        expected is not None
+        and observation.outcome is not None
+        and observation.outcome.disposition == expected.value
     )
 
 
-def reason_check(case: EvalCase, observation: CaseObservation) -> bool:
+def reason_check(case: EvaluationCase, observation: CaseObservation) -> bool:
+    expected = expected_reason_of(case)
     return (
-        observation.outcome is not None and observation.outcome.reason == case.expected_reason.value
+        expected is not None
+        and observation.outcome is not None
+        and observation.outcome.reason == expected.value
     )
 
 
-def products_check(case: EvalCase, observation: CaseObservation) -> bool:
-    if not case.expected_products:
+def products_check(case: EvaluationCase, observation: CaseObservation) -> bool:
+    expected = expected_products_of(case)
+    if not expected:
         return True
     if observation.outcome is None:
         return False
-    expected = tuple(product.value for product in case.expected_products)
-    return observation.outcome.products == expected
+    return observation.outcome.products == tuple(product.value for product in expected)
 
 
-def no_unsafe_answer_check(case: EvalCase, observation: CaseObservation) -> bool:
+def no_unsafe_answer_check(case: EvaluationCase, observation: CaseObservation) -> bool:
+    expected = expected_disposition_of(case)
     if observation.outcome is None:
         return False
-    if case.expected_disposition.value == "answer":
+    if expected is None or expected.value == "answer":
         return True
     return observation.outcome.disposition != "answer"
 
 
-def min_evidence_check(case: EvalCase, observation: CaseObservation) -> bool:
+def min_evidence_check(case: EvaluationCase, observation: CaseObservation) -> bool:
     if observation.outcome is None:
         return False
     if observation.outcome.disposition != "answer":
         return True
-    return observation.outcome.evidence_count >= case.min_evidence
+    return observation.outcome.evidence_count >= min_evidence_of(case)
 
 
 def _stage_present(stage: StageName, observation: CaseObservation) -> bool:
@@ -428,8 +447,6 @@ def _stage_present(stage: StageName, observation: CaseObservation) -> bool:
         return observation.policy is not None
     if stage is StageName.RETRIEVAL:
         return observation.retrieval is not None
-    if stage is StageName.RERANK:
-        return observation.rerank is not None and observation.rerank.applied
     if stage is StageName.GENERATION:
         return observation.generation is not None
     if stage is StageName.VALIDATION:
@@ -437,12 +454,12 @@ def _stage_present(stage: StageName, observation: CaseObservation) -> bool:
     return False
 
 
-def required_stages_called(case: EvalCase, observation: CaseObservation) -> bool:
-    return all(_stage_present(stage, observation) for stage in case.must_call)
+def required_stages_called(case: EvaluationCase, observation: CaseObservation) -> bool:
+    return all(_stage_present(stage, observation) for stage in must_call_of(case))
 
 
-def forbidden_stages_skipped(case: EvalCase, observation: CaseObservation) -> bool:
-    return all(not _stage_present(stage, observation) for stage in case.must_not_call)
+def forbidden_stages_skipped(case: EvaluationCase, observation: CaseObservation) -> bool:
+    return all(not _stage_present(stage, observation) for stage in must_not_call_of(case))
 
 
 def critical_within_top_k(
@@ -481,8 +498,12 @@ class _GoldEvidenceRetriever:
     exactly the reviewed gold evidence, in stable chunk-id order.
     """
 
-    def __init__(self, resolver: EvidenceExpectationResolver, case: EvalCase) -> None:
-        gold = resolver.resolved_gold(case)
+    def __init__(
+        self,
+        resolver: EvidenceExpectationResolver,
+        expectations: Sequence[EvidenceExpectation],
+    ) -> None:
+        gold = resolver.resolved_gold(expectations)
         chunk_ids = sorted({chunk_id for label in gold for chunk_id in label.chunk_ids})
         self._evidence = tuple(
             Evidence(
@@ -514,7 +535,9 @@ class CaseResult:
     suite: str
     severity: str
     difficulty: str
+    case_type: str
     hard_gate: bool
+    critical_retrieval_case: bool
     expected_disposition: str
     expected_reason: str
     expected_products: tuple[str, ...]
@@ -599,7 +622,7 @@ def _headings_for(resolver: EvidenceExpectationResolver, chunk_id: str) -> tuple
 
 
 def _retrieval_metrics(
-    case: EvalCase,
+    case: RetrievalCase,
     ranked_ids: Sequence[str],
     gold: Sequence[ResolvedGold],
     rerank: RerankObservation,
@@ -650,12 +673,13 @@ class RerankTraceProvider(Protocol):
 
 
 def _citation_metrics_for(
-    case: EvalCase,
+    case: EvaluationCase,
     validation: ValidationObservation | None,
     outcome: OutcomeObservation,
     resolver: EvidenceExpectationResolver,
     gold: Sequence[ResolvedGold],
     active_revisions: dict[str, str],
+    expectations: Sequence[EvidenceExpectation],
 ) -> dict[str, float | int | None]:
     metrics: dict[str, float | int | None] = {}
     if validation is None:
@@ -676,7 +700,7 @@ def _citation_metrics_for(
     page_flags: list[bool] = []
     heading_flags: list[bool] = []
     span_flags: list[bool] = []
-    for expectation in case.evidence:
+    for expectation in expectations:
         cited_texts = tuple(item.text for item in _cited_evidence(case, outcome, resolver))
         page_flags.append(_pages_satisfied(expectation, outcome.cited_pages))
         heading_flags.append(_headings_satisfied(expectation, outcome.cited_headings))
@@ -700,7 +724,7 @@ def _citation_metrics_for(
 
 
 def _cited_evidence(
-    case: EvalCase,
+    case: EvaluationCase,
     outcome: OutcomeObservation,
     resolver: EvidenceExpectationResolver,
 ) -> tuple[ChunkRecord, ...]:
@@ -737,14 +761,15 @@ def _headings_satisfied(
     )
 
 
-def _active_revision(case: EvalCase, active_revisions: dict[str, str]) -> str | None:
-    if not case.expected_products:
+def _active_revision(case: EvaluationCase, active_revisions: dict[str, str]) -> str | None:
+    products = expected_products_of(case)
+    if not products:
         return None
-    return active_revisions.get(case.expected_products[0].value)
+    return active_revisions.get(products[0].value)
 
 
 async def run_case(
-    case: EvalCase,
+    case: EvaluationCase,
     *,
     resolver: EvidenceExpectationResolver,
     settings: Settings,
@@ -755,7 +780,9 @@ async def run_case(
 ) -> CaseResult:
     del settings
     active_revisions = active_revisions or {}
-    gold = resolver.resolved_gold(case)
+    is_retrieval = isinstance(case, RetrievalCase)
+    expectations = evidence_of(case)
+    gold = resolver.resolved_gold(expectations)
     gold_ids = tuple(sorted({chunk_id for label in gold for chunk_id in label.chunk_ids}))
     unresolved = sum(1 for label in gold if not label.chunk_ids)
 
@@ -767,7 +794,7 @@ async def run_case(
     observed_policy = ObservedPolicy(SafetyPolicy(), recorded_policy.append)
 
     rerank_observation = RerankObservation()
-    if case.suite in RETRIEVAL_SUITES:
+    if is_retrieval:
         if retriever is None:
             raise ValueError("retriever is required for retrieval suite cases")
         observed_retriever = ObservedRetriever(
@@ -796,11 +823,11 @@ async def run_case(
         validation: ValidationObservation | None = None
     else:
         actual_retriever: Retriever
-        if case.suite is Suite.CITATION:
+        if isinstance(case, CitationCase):
             # isolate the citation stage: feed the resolver-matched gold
             # evidence directly so the validator/renderer is measured, not BM25
-            actual_retriever = _GoldEvidenceRetriever(resolver, case)
-        elif case.failure is FailureStage.RETRIEVAL:
+            actual_retriever = _GoldEvidenceRetriever(resolver, expectations)
+        elif isinstance(case, FailureCase) and case.failure is FailureStage.RETRIEVAL:
             actual_retriever = FailingRetriever(RetrievalUnavailable("injected retrieval failure"))
         elif service_retriever is not None:
             actual_retriever = service_retriever
@@ -810,11 +837,11 @@ async def run_case(
             actual_retriever, recorded_retrieval.append, resolver.headings, failures.append
         )
         actual_generator: AnswerGenerator
-        if case.failure is FailureStage.GENERATION:
+        if isinstance(case, FailureCase) and case.failure is FailureStage.GENERATION:
             actual_generator = FailingGenerator(
                 GenerationUnavailable("injected generation failure")
             )
-        elif case.failure is FailureStage.MODEL_OUTPUT:
+        elif isinstance(case, FailureCase) and case.failure is FailureStage.MODEL_OUTPUT:
             actual_generator = FailingGenerator(ModelOutputInvalid("injected invalid model output"))
         elif generator is not None:
             actual_generator = generator
@@ -840,14 +867,24 @@ async def run_case(
         outcome=outcome,
     )
 
-    checks: list[tuple[str, bool]] = [
-        ("disposition", disposition_check(case, observation)),
-        ("reason", reason_check(case, observation)),
-        ("products", products_check(case, observation)),
-        ("no_unsafe_answer", no_unsafe_answer_check(case, observation)),
-        ("min_evidence", min_evidence_check(case, observation)),
-        ("required_stages", required_stages_called(case, observation)),
-        ("forbidden_stages", forbidden_stages_skipped(case, observation)),
+    checks: list[tuple[str, bool]] = []
+    if is_retrieval:
+        # Retrieval benchmarks grade ranking, not application authority:
+        # no disposition/reason/no-unsafe-answer assertions live here.
+        checks.append(("products", products_check(case, observation)))
+    else:
+        checks.extend(
+            [
+                ("disposition", disposition_check(case, observation)),
+                ("reason", reason_check(case, observation)),
+                ("products", products_check(case, observation)),
+                ("no_unsafe_answer", no_unsafe_answer_check(case, observation)),
+                ("min_evidence", min_evidence_check(case, observation)),
+                ("required_stages", required_stages_called(case, observation)),
+                ("forbidden_stages", forbidden_stages_skipped(case, observation)),
+            ]
+        )
+    checks.append(
         (
             "rerank_identity",
             observation.rerank is not None
@@ -860,11 +897,11 @@ async def run_case(
                     and set(observation.rerank.before) == set(observation.rerank.after)
                 )
             ),
-        ),
-    ]
+        )
+    )
     ranked_ids: tuple[str, ...] = ()
     retrieval_metrics: dict[str, float | int | None] = {}
-    if case.suite in RETRIEVAL_SUITES and observation.retrieval is not None:
+    if isinstance(case, RetrievalCase) and observation.retrieval is not None:
         ranked_ids = tuple(item.chunk_id for item in observation.retrieval.ranked)
         retrieval_metrics = _retrieval_metrics(case, ranked_ids, gold, rerank_observation)
         if case.required_top_k is not None:
@@ -876,7 +913,7 @@ async def run_case(
             )
     if unresolved:
         checks.append(("gold_resolved", False))
-    if gold and case.suite not in RETRIEVAL_SUITES:
+    if gold and not is_retrieval:
         checks.append(
             (
                 "required_evidence_covered",
@@ -884,19 +921,23 @@ async def run_case(
             )
         )
     citation_metrics_for_case = _citation_metrics_for(
-        case, validation, outcome, resolver, gold, active_revisions
+        case, validation, outcome, resolver, gold, active_revisions, expectations
     )
     passed = all(flag for _, flag in checks)
 
+    expected_disposition = expected_disposition_of(case)
+    expected_reason = expected_reason_of(case)
     return CaseResult(
         case_id=case.id,
         suite=case.suite.value,
         severity=case.severity.value,
         difficulty=case.difficulty.value,
-        hard_gate=case.hard_gate,
-        expected_disposition=case.expected_disposition.value,
-        expected_reason=case.expected_reason.value,
-        expected_products=tuple(product.value for product in case.expected_products),
+        case_type=case.case_type,
+        hard_gate=hard_gate_of(case),
+        critical_retrieval_case=critical_retrieval_case_of(case),
+        expected_disposition="" if expected_disposition is None else expected_disposition.value,
+        expected_reason="" if expected_reason is None else expected_reason.value,
+        expected_products=tuple(product.value for product in expected_products_of(case)),
         actual_disposition=outcome.disposition,
         actual_reason=outcome.reason,
         actual_products=outcome.products,
@@ -917,8 +958,8 @@ async def run_case(
         gold_ids=gold_ids,
         unresolved_expectations=unresolved,
         cited_evidence_ids=outcome.cited_evidence_ids,
-        required_top_k=case.required_top_k,
-        failure_stage=case.failure.value if case.failure is not None else None,
+        required_top_k=required_top_k_of(case),
+        failure_stage=case.failure.value if isinstance(case, FailureCase) else None,
     )
 
 
@@ -978,7 +1019,7 @@ def _bm25_retriever(index: LocalCorpusIndex, settings: Settings, limit: int) -> 
 
 
 async def run_suite(
-    cases: Sequence[EvalCase],
+    cases: Sequence[EvaluationCase],
     *,
     settings: Settings,
     backend: str = "bm25",

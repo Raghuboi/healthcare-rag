@@ -1,8 +1,10 @@
-"""Trusted rendering tests (Plan 007).
+"""Trusted rendering tests.
 
 ``render_supported`` accepts only :class:`SupportedAnswer` content and emits
-validated quotes plus evidence markers, never generated claim text. No draft
-or unvalidated claim can reach the rendered output.
+validated quotes plus evidence markers, never generated claim text. A
+:class:`SupportedClaim` carries only validated citations — it has no
+``text`` field at all — so draft or unvalidated claim prose cannot reach the
+rendered output or any serialized outcome.
 """
 
 import pytest
@@ -47,11 +49,18 @@ def test_rendering_uses_validated_quote_not_untrusted_claim_text() -> None:
     assert "Store at room temperature" in rendered
 
 
+def test_supported_claim_has_no_text_field() -> None:
+    # The trust boundary is structural: a SupportedClaim carries only
+    # validated citations, so untrusted claim prose cannot be serialized or
+    # rendered through any supported outcome.
+    assert "text" not in SupportedClaim.model_fields
+    assert "text" not in SupportedAnswer.model_fields
+
+
 def test_renderer_never_emits_claim_text() -> None:
     supported = SupportedAnswer(
         claims=(
             SupportedClaim(
-                text="DRAFT CLAIM TEXT THAT MUST NEVER RENDER",
                 citations=(
                     Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),
                 ),
@@ -59,15 +68,13 @@ def test_renderer_never_emits_claim_text() -> None:
         )
     )
     rendered = render_supported(supported)
-    assert "DRAFT CLAIM TEXT" not in rendered
-    assert "Store at room temperature" in rendered
+    assert rendered == "Store at room temperature [evidence-abcdefgh]"
 
 
 def test_renderer_emits_evidence_markers_per_unique_citation() -> None:
     supported = SupportedAnswer(
         claims=(
             SupportedClaim(
-                text="ignored",
                 citations=(
                     Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),
                     Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),
@@ -85,13 +92,11 @@ def test_renderer_deduplicates_quotes_within_a_claim() -> None:
     supported = SupportedAnswer(
         claims=(
             SupportedClaim(
-                text="ignored",
                 citations=(
                     Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),
                 ),
             ),
             SupportedClaim(
-                text="ignored",
                 citations=(
                     Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),
                 ),
@@ -106,13 +111,11 @@ def test_renderer_joins_multiple_claims_with_blank_line() -> None:
     supported = SupportedAnswer(
         claims=(
             SupportedClaim(
-                text="ignored",
                 citations=(
                     Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),
                 ),
             ),
             SupportedClaim(
-                text="ignored",
                 citations=(Citation(evidence_id="evidence-ijklmnop", quote="Keep dry"),),
             ),
         )

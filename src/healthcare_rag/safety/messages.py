@@ -2,7 +2,7 @@
 
 Every message the policy can emit lives here as a frozen specification.
 ``URGENT_MESSAGE`` and ``REFUSAL_MESSAGE`` are safety-critical copy: any
-wording change requires operator review (ADR-0001, safety/AGENTS.md) and a
+wording change requires human review (ADR-0001, safety/AGENTS.md) and a
 reviewed eval case. No message is interpolated with query content, and none
 contains generated medical advice.
 """

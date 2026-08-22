@@ -1,4 +1,4 @@
-"""CLI process-boundary failure contract tests (Plan 004)."""
+"""CLI process-boundary failure contract tests."""
 
 import sys
 
@@ -55,9 +55,9 @@ def test_missing_corpus_fails_startup_with_typed_operational_error(
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # Plan 006: a missing/stale corpus is a startup failure, not a request-time
+    # A missing/stale corpus is a startup failure, not a request-time
     # abstention. The typed CorpusUnavailable surfaces at the process boundary
-    # as a content-free technical failure (Plan 004 contract).
+    # as a content-free technical failure.
     monkeypatch.setenv("DATA_DIR", "/nonexistent-data-dir")
     monkeypatch.setenv("DOCS_DIR", "/nonexistent-docs-dir")
     monkeypatch.setattr(sys, "argv", ["healthcare-rag", "How should Lipitor be stored?"])

@@ -4,7 +4,7 @@ Routing is a pure function over a normalized query: it returns an explicit
 :class:`ProductRoute` carrying one of four statuses (supported, mixed,
 ambiguous, unsupported) instead of a bare tuple with implicit meaning. The
 alias tables and the known-unsupported list are the reviewed product
-boundary; broadening them requires operator review (ADR-0001).
+boundary; broadening them requires human review (ADR-0001).
 """
 
 from __future__ import annotations

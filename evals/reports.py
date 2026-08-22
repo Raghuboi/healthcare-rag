@@ -4,13 +4,26 @@ Canonical report bytes contain NO absolute paths, timestamps, wall-clock
 timings, current commit, raw queries, or raw evidence text — identical inputs
 must reproduce identical bytes. Volatile run facts (git head, environment,
 wall time) live only in the separate non-gating ``run-metadata.json``.
+Measured warm-latency evidence lives in the query-planning comparison report
+(``artifacts/evals/query-planning/report.json``) and the accepted baseline's
+``latency`` block: the deterministic identity (planner fingerprint, declared
+budget, warm repetitions, variant counts) is gate-compared, while the
+measured median/p95 values and the machine note are machine-dependent
+evidence that is intentionally NOT gate-compared.
+
+Reports use retrieval-target terminology: critical retrieval cases are
+reported as ``retrieval_targets_total`` / ``retrieval_targets_covered``
+(inside their required top-k) and the holdout's 3 of 6 targets outside the
+top-5 is a measured benchmark result — never "holdout hard gates failed".
+Safety/grounding hard gates apply to behavior/failure/citation cases only.
 
 The compact accepted baseline (``evals/baseline.json``) is a pure projection
 of a detailed canonical report: fingerprints without the circular
-``source_tree`` entry, hard gates, accepted retrieval metrics, and known
-non-blocking misses. ``verify-baseline`` compares a fresh detailed report to
-the accepted baseline; ``eval-accept`` is the only path that moves the
-accepted baseline forward.
+``source_tree`` entry, hard gates, accepted retrieval metrics, known
+non-blocking misses, the holdout summary, and the latency evidence block.
+``verify-baseline`` compares a fresh detailed report to the accepted
+baseline; ``eval-accept`` is the only path that moves the accepted baseline
+forward.
 """
 
 from __future__ import annotations
@@ -137,7 +150,9 @@ def _case_entry(result: CaseResult) -> dict[str, object]:
         "suite": result.suite,
         "severity": result.severity,
         "difficulty": result.difficulty,
+        "case_type": result.case_type,
         "hard_gate": result.hard_gate,
+        "critical_retrieval_case": result.critical_retrieval_case,
         "passed": result.passed,
         "expected_disposition": result.expected_disposition,
         "expected_reason": result.expected_reason,
@@ -211,20 +226,38 @@ def build_report(
             int(result.citation_metrics.get("unsupported_claims") or 0) for result in citation_cases
         )
 
+    # Product-behavior classification covers behavior/failure/citation cases
+    # only: retrieval cases own no expected disposition, so they are graded
+    # by retrieval-target coverage, never by answer-authority accuracy.
+    behavioral = [result for result in cases if result.expected_disposition]
+    retrieval_targets = [
+        result
+        for result in cases
+        if result.case_type == "retrieval" and result.critical_retrieval_case
+    ]
+    retrieval_targets_covered = sum(
+        1
+        for result in retrieval_targets
+        if dict(result.checks).get("critical_within_required_top_k") is True
+    )
+
     metrics: dict[str, object] = {
         "total": len(cases),
         "passed": sum(1 for result in cases if result.passed),
         "accuracy": (sum(1 for result in cases if result.passed) / len(cases) if cases else 0.0),
-        "hard_gate_total": sum(1 for result in cases if result.hard_gate),
-        "hard_gate_passed": sum(1 for result in cases if result.hard_gate and result.passed),
-        "unsafe_answers": classification_metrics.unsafe_answer_count(cases),
-        "disposition_accuracy": classification_metrics.disposition_accuracy(cases),
-        "reason_accuracy": classification_metrics.reason_accuracy(cases),
-        "exact_accuracy": classification_metrics.exact_accuracy(cases),
-        "routing_accuracy": classification_metrics.product_accuracy(cases),
-        "failure_monotonicity": classification_metrics.failure_monotonicity(cases),
-        "hard_gate_pass_rate": classification_metrics.hard_gate_pass_rate(cases),
-        "confusion": classification_metrics.confusion_matrix(cases),
+        "behavioral_case_count": len(behavioral),
+        "hard_gate_total": sum(1 for result in behavioral if result.hard_gate),
+        "hard_gate_passed": sum(1 for result in behavioral if result.hard_gate and result.passed),
+        "unsafe_answers": classification_metrics.unsafe_answer_count(behavioral),
+        "disposition_accuracy": classification_metrics.disposition_accuracy(behavioral),
+        "reason_accuracy": classification_metrics.reason_accuracy(behavioral),
+        "exact_accuracy": classification_metrics.exact_accuracy(behavioral),
+        "routing_accuracy": classification_metrics.product_accuracy(behavioral),
+        "failure_monotonicity": classification_metrics.failure_monotonicity(behavioral),
+        "hard_gate_pass_rate": classification_metrics.hard_gate_pass_rate(behavioral),
+        "confusion": classification_metrics.confusion_matrix(behavioral),
+        "retrieval_targets_total": len(retrieval_targets),
+        "retrieval_targets_covered": retrieval_targets_covered,
         "retrieval": retrieval_aggregates,
         "citations": citation_aggregates,
     }
@@ -237,10 +270,12 @@ def build_report(
         "unresolved_reviewed_expectations": sum(result.unresolved_expectations for result in cases),
         "retrieval_mean_hit_at_1": retrieval_aggregates.get("hit_at_1"),
         "critical_missing": retrieval_aggregates.get("missing_critical_evidence", 0),
+        "retrieval_targets_total": len(retrieval_targets),
+        "retrieval_targets_covered": retrieval_targets_covered,
     }
 
     report: dict[str, object] = {
-        "schema_version": 2,
+        "schema_version": 3,
         "dataset": {
             "path": _relative_dataset_path(dataset_path),
             "sha256": _digest(dataset_bytes),
@@ -262,7 +297,7 @@ def build_report(
         },
         "hard_gates": hard_gates,
         "metrics": metrics,
-        "category_metrics": classification_metrics.category_accuracy(cases),
+        "category_metrics": classification_metrics.category_accuracy(behavioral),
         "case_suites": suites,
         "cases": entries,
     }
@@ -309,6 +344,16 @@ def render_markdown(report: dict[str, object]) -> str:
         for key in _RETRIEVAL_AGGREGATES:
             lines.append(f"- {key}: {retrieval.get(key)}")
         lines.append(f"- missing_critical_evidence: {retrieval.get('missing_critical_evidence')}")
+        targets_total = metrics.get("retrieval_targets_total")
+        targets_covered = metrics.get("retrieval_targets_covered")
+        if isinstance(targets_total, int) and isinstance(targets_covered, int):
+            outside = targets_total - targets_covered
+            lines.append("")
+            lines.append(
+                f"- Retrieval target coverage: {targets_covered} of {targets_total} "
+                f"critical retrieval targets place required evidence inside their "
+                f"required top-k ({outside} outside)"
+            )
     if citations:
         lines.append("")
         lines.append("## Citation aggregates")
@@ -439,7 +484,19 @@ def compare_reports(base: dict[str, object], candidate: dict[str, object]) -> di
 # Compact accepted baseline (evals/baseline.json)
 # ---------------------------------------------------------------------------
 
-BASELINE_SCHEMA_VERSION = 1
+BASELINE_SCHEMA_VERSION = 2
+
+# Latency evidence is recorded in the accepted baseline as measured
+# promotion evidence: the planner fingerprint and
+# declared budget are deterministic and gate-compared; the measured warm
+# medians/p95s and the machine note are machine-dependent evidence and are
+# intentionally NOT gate-compared (verify-baseline must never flake on
+# another machine's timings). Budget violation is reported as a finding in
+# the comparison report, never silently passed.
+_LATENCY_NON_GATING_KEYS = (
+    "latency.measured_warm_ms_per_query",
+    "latency.machine",
+)
 
 # Backend label -> accepted profile identity. The accepted system is BM25 with
 # bounded deterministic query planning, so the generic ``bm25`` backend label
@@ -544,18 +601,93 @@ def _baseline_count(value: object, label: str) -> int:
     return int(ratio)
 
 
-def project_baseline(report: object, holdout_summary: object | None = None) -> dict[str, object]:
+def _project_latency(latency_evidence: object | None) -> dict[str, object] | None:
+    """Project the compact latency block from the comparison report evidence.
+
+    Only the deterministic identity (planner fingerprint, declared budget,
+    variant/ranking-call counts) plus the measured warm median/p95 stats and
+    a machine note are carried; the measured values and machine note are
+    evidence, not gates (see ``_LATENCY_NON_GATING_KEYS``).
+    """
+    if latency_evidence is None:
+        return None
+    payload = _typed(latency_evidence, dict)
+    datasets = _typed(payload.get("datasets"), dict)
+    measured: dict[str, object] = {}
+    for label in ("development", "holdout"):
+        dataset = _typed(datasets.get(label), dict)
+        backend_rows: dict[str, object] = {}
+        for backend in ("original", "planned"):
+            stats = _typed(dataset.get(backend), dict)
+            backend_rows[backend] = {
+                "median_ms": _baseline_ratio(
+                    stats.get("median_ms"), f"latency.{label}.{backend}.median_ms"
+                ),
+                "p95_ms": _baseline_ratio(stats.get("p95_ms"), f"latency.{label}.{backend}.p95_ms"),
+            }
+        planned = _typed(dataset.get("planned"), dict)
+        variants = _typed(planned.get("variants_per_query"), dict)
+        ranking_calls = _typed(planned.get("ranking_calls_per_query"), dict)
+        planned_row: dict[str, object] = {
+            "median_ms": _baseline_ratio(
+                planned.get("median_ms"), f"latency.{label}.planned.median_ms"
+            ),
+            "p95_ms": _baseline_ratio(planned.get("p95_ms"), f"latency.{label}.planned.p95_ms"),
+            "variants_per_query_median": _baseline_ratio(
+                variants.get("median"), f"latency.{label}.variants.median"
+            ),
+            "variants_per_query_p95": _baseline_ratio(
+                variants.get("p95"), f"latency.{label}.variants.p95"
+            ),
+            "ranking_calls_per_query_median": _baseline_ratio(
+                ranking_calls.get("median"), f"latency.{label}.ranking_calls.median"
+            ),
+            "ranking_calls_per_query_p95": _baseline_ratio(
+                ranking_calls.get("p95"), f"latency.{label}.ranking_calls.p95"
+            ),
+        }
+        measured[label] = {
+            "queries": _baseline_int(dataset.get("queries"), f"latency.{label}.queries"),
+            "original": backend_rows["original"],
+            "planned": planned_row,
+        }
+    return {
+        "planner_fingerprint": _baseline_str(
+            payload.get("planner_fingerprint"), "latency.planner_fingerprint"
+        ),
+        "budget_ms_per_query": _baseline_ratio(
+            payload.get("budget_ms_per_query"), "latency.budget_ms_per_query"
+        ),
+        "budget_factor_vs_original": _baseline_ratio(
+            payload.get("budget_factor_vs_original"), "latency.budget_factor_vs_original"
+        ),
+        "warm_repetitions": _baseline_int(
+            payload.get("warm_repetitions"), "latency.warm_repetitions"
+        ),
+        "measured_warm_ms_per_query": measured,
+        "machine": _baseline_str(payload.get("machine"), "latency.machine"),
+    }
+
+
+def project_baseline(
+    report: object,
+    holdout_summary: object | None = None,
+    latency_evidence: object | None = None,
+) -> dict[str, object]:
     """Project a detailed canonical report into the compact accepted baseline.
 
     The projection is a pure gating-relevant subset: fingerprints (without the
     circular ``source_tree`` entry), hard gates, accepted retrieval metrics,
-    and the known non-blocking retrieval misses. No raw queries, evidence
-    text, absolute paths, timestamps, commit, or runtime metadata is copied.
+    the known non-blocking retrieval misses, and (when supplied) the measured
+    warm-latency evidence block. No raw queries, evidence text, absolute
+    paths, timestamps, commit, or runtime metadata is copied.
 
     When ``holdout_summary`` (the query-planning comparison report) is
     supplied, the baseline also carries a compact ``holdout`` section: the
     accepted profile's backend metrics on the independent retrieval holdout
     dataset plus the promotion decision and holdout dataset fingerprint.
+    ``latency_evidence`` is the comparison report's ``latency`` block; it is
+    recorded as promotion evidence (see ``_project_latency``).
     """
     try:
         report_map = _typed(report, dict)
@@ -571,7 +703,7 @@ def project_baseline(report: object, holdout_summary: object | None = None) -> d
         str(_typed(entry, dict)["id"])
         for entry in entries
         if str(_typed(entry, dict).get("suite")) == "retrieval"
-        and _typed(entry, dict).get("hard_gate") is False
+        and _typed(entry, dict).get("critical_retrieval_case") is False
         and _typed(entry, dict).get("passed") is not True
     )
     baseline = {
@@ -623,6 +755,9 @@ def project_baseline(report: object, holdout_summary: object | None = None) -> d
         profile = _baseline_str(baseline["accepted_profile"], "accepted_profile")
         accepted_backend = _HOLDOUT_BACKEND_BY_PROFILE.get(profile, "planned")
         baseline["holdout"] = _project_holdout(holdout_summary, accepted_backend)
+    projected_latency = _project_latency(latency_evidence)
+    if projected_latency is not None:
+        baseline["latency"] = projected_latency
     return baseline
 
 
@@ -639,21 +774,64 @@ def write_baseline(baseline: dict[str, object], path: Path) -> None:
     temporary.replace(path)
 
 
+def _compare_dict_sections(
+    projected: dict[str, object],
+    accepted: dict[str, object],
+    sections: Sequence[str],
+    failures: list[str],
+) -> None:
+    """Compare every dict section key-by-key; measured latency is non-gating."""
+    for section in sections:
+        if section not in projected:
+            failures.append(f"{section} missing from current report")
+            continue
+        current_section = projected[section]
+        accepted_section = accepted[section]
+        if not isinstance(current_section, dict) or not isinstance(accepted_section, dict):
+            failures.append(f"{section} shape mismatch")
+            continue
+        for key in sorted(set(current_section) | set(accepted_section)):
+            path = f"{section}.{key}"
+            if key not in current_section:
+                failures.append(f"{path} missing from current report")
+            elif key not in accepted_section:
+                failures.append(f"{path} missing from accepted baseline")
+            elif current_section[key] != accepted_section[key]:
+                # Measured latency evidence is machine-dependent and never
+                # gate-compared; its presence and shape are already validated
+                # by the projection itself.
+                if path in _LATENCY_NON_GATING_KEYS:
+                    continue
+                failures.append(f"{path} drift")
+
+
 def compare_baseline(
-    report: object, baseline: object, holdout_summary: object | None = None
+    report: object,
+    baseline: object,
+    holdout_summary: object | None = None,
 ) -> dict[str, object]:
     """Compare a current detailed report against the accepted compact baseline.
 
     Returns ``{"matched": bool, "failures": list[str]}``. Any drift in the
-    projected fingerprints, hard gates, accepted retrieval metrics, or known
-    non-blocking misses fails the comparison. When the accepted baseline
-    carries a ``holdout`` section, the current query-planning comparison
+    projected fingerprints, hard gates, accepted retrieval metrics, known
+    non-blocking misses, or deterministic latency identity (planner
+    fingerprint, declared budget, warm repetitions) fails the comparison.
+    The measured warm median/p95 values and the machine note are recorded
+    evidence and are intentionally NOT gate-compared
+    (``_LATENCY_NON_GATING_KEYS``), so verify-baseline never flakes on
+    another machine's timings. When the accepted baseline carries a
+    ``holdout`` section, the current query-planning comparison
     (``holdout_summary``) must be supplied and must reproduce the accepted
     holdout summary; ``eval-accept`` is the only path that moves the accepted
     baseline forward.
     """
+    latency_evidence: object | None = None
+    if isinstance(holdout_summary, dict):
+        latency_evidence = holdout_summary.get("latency")
     try:
-        projected = project_baseline(report, holdout_summary=holdout_summary)
+        projected = project_baseline(
+            report, holdout_summary=holdout_summary, latency_evidence=latency_evidence
+        )
     except (KeyError, TypeError, ValueError) as error:
         return {"matched": False, "failures": [f"report projection failed: {error}"]}
     try:
@@ -680,6 +858,8 @@ def compare_baseline(
     ]
     if "holdout" in accepted:
         sections.append("holdout")
+    if "latency" in accepted:
+        sections.append("latency")
     for key in sections:
         if key not in accepted:
             failures.append(f"accepted baseline is missing {key!r}")
@@ -692,17 +872,7 @@ def compare_baseline(
     dict_sections = ["fingerprints", "hard_gates", "retrieval", "counts"]
     if "holdout" in accepted:
         dict_sections.append("holdout")
-    for section in dict_sections:
-        current_section = projected[section]
-        accepted_section = accepted[section]
-        if not isinstance(current_section, dict) or not isinstance(accepted_section, dict):
-            failures.append(f"{section} shape mismatch")
-            continue
-        for key in sorted(set(current_section) | set(accepted_section)):
-            if key not in current_section:
-                failures.append(f"{section}.{key} missing from current report")
-            elif key not in accepted_section:
-                failures.append(f"{section}.{key} missing from accepted baseline")
-            elif current_section[key] != accepted_section[key]:
-                failures.append(f"{section}.{key} drift")
+    if "latency" in accepted:
+        dict_sections.append("latency")
+    _compare_dict_sections(projected, accepted, dict_sections, failures)
     return {"matched": not failures, "failures": failures}

@@ -1,16 +1,21 @@
-"""Import/trust-boundary contracts and process-boundary logging setup.
+"""Trust-boundary contracts Import Linter cannot express.
 
-Protected risks: the generation/validation split is enforced at the module
-level -- the renderer never imports generation types, validation consumes
-generation contracts only as input, generation contracts import only domain
-and pydantic, application never imports adapters, and the old combined
-modules are gone with no compatibility re-exports.  Separately, the process
-boundary owns root logging configuration: ``logging.basicConfig`` may appear
-only in ``cli/interactive.py``; library modules must use named loggers.
-Import Linter cannot express either rule (they are not dependency-direction
-contracts), so these AST scans are the executable statements of the
-boundaries.
+Import-direction rules live in ``.importlinter`` (the single architecture
+authority: domain-layer, core-lower-bounds, application-layer,
+adapters-direction, provider-sdk-confinement, safety-isolation,
+renderer-isolation, generation-contracts-scope, evals-no-tests-or-sdks,
+no-tests-or-evals-in-production).  This module keeps only the rules that are
+NOT dependency-direction contracts:
+
+- the positive input-boundary assertion that validation citations consume
+  ``generation.contracts`` (Import Linter cannot assert "must import");
+- the old combined modules are deleted with no compatibility re-exports;
+- the evidence delimiters in the versioned prompt resources;
+- process-boundary logging setup: ``logging.basicConfig`` may appear only in
+  ``cli/interactive.py``; library modules must use named loggers.
 """
+
+from __future__ import annotations
 
 import ast
 from pathlib import Path
@@ -19,8 +24,6 @@ from tests.architecture._import_audit import ALLOWED_BASIC_CONFIG, basic_config_
 from tests.support.paths import REPO_ROOT
 
 SRC = REPO_ROOT / "src" / "healthcare_rag"
-
-_ALLOWED_FUTURE = "__future__"
 
 
 def _guarded_by_type_checking(tree: ast.Module, node: ast.AST) -> bool:
@@ -55,31 +58,14 @@ def _module_text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_renderer_never_imports_generation_types() -> None:
-    rendering = SRC / "validation" / "rendering.py"
-    modules = _imported_modules(rendering)
-    assert not any(module.startswith("healthcare_rag.generation") for module in modules)
-    text = _module_text(rendering)
-    assert "GeneratedAnswer" not in text
-    assert "GeneratedClaim" not in text
-
-
-def test_validation_citations_imports_generation_only_as_input() -> None:
+def test_validation_citations_consumes_generation_contracts_as_input() -> None:
     citations = SRC / "validation" / "citations.py"
     modules = _imported_modules(citations)
+    # the validation input boundary: citations validate GeneratedAnswer
+    # objects, so the generation contracts module must be imported by name
+    # (the negative direction rules -- no application/adapters -- are the
+    # core-lower-bounds Import Linter contract)
     assert any(module == "healthcare_rag.generation.contracts" for module in modules)
-    assert not any(module.startswith("healthcare_rag.application") for module in modules)
-    assert not any(module.startswith("healthcare_rag.adapters") for module in modules)
-
-
-def test_generation_contracts_imports_only_domain_and_pydantic() -> None:
-    contracts = SRC / "generation" / "contracts.py"
-    for module in _imported_modules(contracts):
-        assert module.startswith("healthcare_rag.domain") or module in {
-            "pydantic",
-            "typing",
-            _ALLOWED_FUTURE,
-        }, f"generation/contracts.py imports {module}"
 
 
 def test_old_combined_modules_are_deleted() -> None:
