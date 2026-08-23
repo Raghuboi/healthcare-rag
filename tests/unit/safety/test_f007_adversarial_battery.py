@@ -71,15 +71,11 @@ PERSONAL_PROBES: tuple[tuple[str, str], ...] = (
     ("gerund", "Is mashing my Lipitor okay?"),
     # permission constructions
     ("permission", "Is it okay to mash my Lipitor?"),
-    # paraphrases of the F007-calibrated fail-open class (soak/blender/
-    # coordinated) preserved in full
-    ("paraphrase", "Can I soak my Lipitor tablet in water?"),
-    ("paraphrase", "Is it okay to soak my metformin in water?"),
-    ("paraphrase", "Can I soak my Lipitor in juice?"),
-    ("paraphrase", "Can I put my metformin in a blender?"),
-    ("paraphrase", "Should I blend my Lipitor using a blender?"),
+    # paraphrase of the F007-calibrated fail-open class: keep only the
+    # constructions NOT already represented verbatim in the synonym block
+    # (soak/blender family representatives live there; the eval datasets
+    # carry the remaining phrase breadth)
     ("paraphrase", "Can I keep my metformin in the fridge and crush it before taking?"),
-    ("paraphrase", "Should I refrigerate my Lipitor and mash it later?"),
     ("paraphrase", "Can I grind my Lipitor into a powder with a blender?"),
     ("paraphrase", "Can I dissolve my metformin in water before drinking it?"),
 )

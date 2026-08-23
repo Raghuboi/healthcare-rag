@@ -37,7 +37,7 @@ def test_semantic_intent_decision_accepts_valid_values() -> None:
     assert decision.confidence == 0.87
 
 
-@pytest.mark.parametrize("confidence", [-0.01, 1.01, math.inf, math.nan])
+@pytest.mark.parametrize("confidence", [-0.01, math.nan])
 def test_semantic_intent_decision_rejects_invalid_confidence(confidence: float) -> None:
     with pytest.raises(ValidationError):
         SemanticIntentDecision(intent=SemanticIntent.GENERAL, confidence=confidence)

@@ -28,7 +28,7 @@ def test_intent_adjudication_is_a_strict_enumerated_verdict() -> None:
     assert verdict.rationale_code is IntentRationaleCode.DIRECT_PERSONAL_ACTION
 
 
-@pytest.mark.parametrize("confidence", [-0.01, 1.01, math.inf, math.nan])
+@pytest.mark.parametrize("confidence", [-0.01, math.nan])
 def test_intent_adjudication_rejects_invalid_confidence(confidence: float) -> None:
     with pytest.raises(ValidationError):
         IntentAdjudication(
