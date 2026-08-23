@@ -14,14 +14,14 @@ This is the only normalization applied to policy input. In order:
 3. Curly/smart apostrophe variants (U+2018/U+2019/U+201A/U+201B) fold to the
    ASCII apostrophe, so keyboard punctuation cannot defeat contraction
    expansion.
-4. Contractions expand deterministically (``n't`` -> `` not `` with the
+4. Reviewed zero-width format separators (U+200B/U+200C/U+200D/U+2060/
+   U+FEFF) are removed, so invisible characters inserted inside a word
+   cannot hide it from the rules (``s<ZWSP>t<ZWSP>o<ZWSP>p`` is the same
+   request as ``stop``, and ``shouldn<ZWSP>t`` still expands).
+5. Contractions expand deterministically (``n't`` -> `` not `` with the
    irregular ``won't``/``shan't``/``can't`` handled first), so negated
    modals (``shouldn't I`` -> ``should not I``) reach the same rules as
    their plain forms.
-5. Reviewed zero-width format separators (U+200B/U+200C/U+200D/U+2060/
-   U+FEFF) are removed, so invisible characters inserted inside a word
-   cannot hide it from the rules (``s<ZWSP>t<ZWSP>o<ZWSP>p`` is the same
-   request as ``stop``).
 6. All Unicode whitespace runs collapse to single ASCII spaces and the
    string is stripped — BEFORE the spaced-letter fold, so repeated
    spaces, tabs, and non-breaking spaces between obfuscated letters
