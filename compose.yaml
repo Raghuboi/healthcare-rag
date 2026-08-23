@@ -42,11 +42,12 @@ services:
       # to 127.0.0.1 (loopback). Never publish weaviate ports on 0.0.0.0.
       AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
       PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
-      # Bring-your-own-vectors: the application computes vectors (decision
-      # 04-weaviate-and-model-services); Weaviate never vectorizes.
+      # Bring-your-own-vectors: the application computes vectors; Weaviate
+      # never vectorizes.
       ENABLE_MODULES: ""
       DEFAULT_VECTORIZER_MODULE: "none"
-      # Fail closed: no implicit class creation; F006 provisions the schema.
+      # Fail closed: no implicit class creation; the index CLI provisions the
+      # schema (index reconcile).
       AUTOSCHEMA_ENABLED: "false"
       CLUSTER_HOSTNAME: "node1"
       QUERY_DEFAULTS_LIMIT: "25"
@@ -144,17 +145,18 @@ services:
     environment:
       # Current runtime: deterministic policy + lexical-baseline-v1. The
       # weaviate-hybrid-reranked-v1 profile and the service endpoints below
-      # are the documented contract for F006/F009; Settings ignores unknown
-      # variables today (extra="ignore"), so they are inert until consumed.
+      # are the documented contract for the semantic profile; Settings
+      # ignores unknown variables today (extra="ignore"), so they are inert
+      # until consumed.
       GENERATOR: extractive
       RETRIEVAL_PROFILE: lexical-baseline-v1
       WEAVIATE_HTTP_URL: http://weaviate:8080
       WEAVIATE_GRPC_URL: weaviate:50051
       EMBEDDING_BASE_URL: http://embedding-service:80
       RERANKER_BASE_URL: http://reranker-service:80
-    # The app ships no long-running server until F011 (MCP/HTTP). The CLI
-    # interactive loop is the service process; stdin_open keeps its stdin pipe
-    # open so input() blocks instead of hitting EOF. Query the app with:
+    # The app ships no long-running server; the CLI interactive loop is the
+    # service process; stdin_open keeps its stdin pipe open so input() blocks
+    # instead of hitting EOF. Query the app with:
     #   docker compose exec -T healthcare-rag-service healthcare-rag "<query>"
     stdin_open: true
     stop_grace_period: 15s

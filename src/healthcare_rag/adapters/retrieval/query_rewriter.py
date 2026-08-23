@@ -18,17 +18,14 @@ why they stay here instead of ``application/errors.py``.
 
 ``build_query_rewriter`` is the settings-gated factory: ``enabled=False``,
 ``provider="none"``, or a provider whose SDK is not linked in the build all
-select the deterministic rewriter only. In the F008 repository state the
-provider SDK import is confined out of the build by Import Linter
-(``.importlinter`` is outside the F008 exclusive path lock, so the P006
-seed's adapter-level SDK exception was not ported): ``PROVIDER_SDK_LINKED``
-is ``False`` and the ``openai`` provider channel is *configured-not-runnable*
-— the contract seam (strict prompt, typed schema, typed faults, factory) is
+select the deterministic rewriter only. The provider SDK import is confined
+out of the build by Import Linter, so ``PROVIDER_SDK_LINKED`` is ``False``
+and the ``openai`` provider channel is *configured-not-runnable* — the
+contract seam (strict prompt, typed schema, typed faults, factory) is
 complete, but every ``openai`` configuration resolves to the deterministic
 fallback, fail closed. A future change that adds the SDK import exception
 flips ``PROVIDER_SDK_LINKED`` and lands the concrete provider adapter against
-the same seam (the seed's ``OpenAIQueryRewriter`` error mapping is the
-reference).
+the same seam.
 
 The factory returns an :class:`OwnedQueryRewriter` that owns the provider
 client lifecycle. ``rewriter_fingerprint`` is the adapter-level
@@ -76,12 +73,12 @@ from healthcare_rag.retrieval.query_rewriting import (
 
 REWRITER_PROMPT_VERSION = "1"
 
-#: Whether a provider SDK is linked in this build. F008: ``False`` — the
-#: optional provider SDK is confined out of the repository by Import Linter
-#: and the path lock excludes ``.importlinter``, so the provider channel is
-#: configured-not-runnable and the factory resolves every provider
-#: configuration to the deterministic fallback (fail closed). The provider
-#: contract seam (prompt, schema, typed faults) is complete and reviewed.
+#: Whether a provider SDK is linked in this build. ``False`` — the optional
+#: provider SDK is confined out of the repository by Import Linter, so the
+#: provider channel is configured-not-runnable and the factory resolves every
+#: provider configuration to the deterministic fallback (fail closed). The
+#: provider contract seam (prompt, schema, typed faults) is complete and
+#: reviewed.
 PROVIDER_SDK_LINKED = False
 
 #: Reviewed strict system prompt for the optional rewrite provider. Static by
@@ -369,9 +366,8 @@ def build_query_rewriter(
 
     ``enabled=False`` or ``provider="none"`` select the deterministic
     rewriter only. With a provider selected but its SDK not linked in the
-    build (``PROVIDER_SDK_LINKED`` is ``False`` in the F008 state — Import
-    Linter confines the SDK import out of the repository and the path lock
-    excludes ``.importlinter``), the provider channel is
+    build (``PROVIDER_SDK_LINKED`` is ``False`` — Import Linter confines the
+    SDK import out of the repository), the provider channel is
     *configured-not-runnable* and the factory also resolves to the
     deterministic rewriter, fail closed; the caller's diagnostics see the
     deterministic rewriter and report the fallback. The contract seam

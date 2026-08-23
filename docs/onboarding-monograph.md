@@ -8,9 +8,8 @@ are the executable pieces the operator composes.
 
 Scope: onboarding is for **official product monographs** only. The assistant
 is a bounded product-information assistant, not a general RAG framework; an
-unreviewed document, a summary, or a broad disease article is out of scope
-(see `decisions/01-final-scope.md` and `decisions/06-third-monograph.md` in
-the planning corpus). Broad disease terms never route automatically.
+unreviewed document, a summary, or a broad disease article is out of scope.
+Broad disease terms never route automatically.
 
 ## 0. Catalog contract first
 
@@ -109,7 +108,7 @@ Every product starts as a reviewed catalog decision:
 
 ## 6. Index reconciliation inputs
 
-- The Weaviate index reconciliation (added by a later plan) consumes, per
+- The Weaviate index reconciliation consumes, per
   product: the product id, the declared `weaviate_filter_value`, the
   canonical chunk records (ids, content hashes, headings, pages), the source
   revision, and the manifest index fingerprint. Reconciliation is idempotent:

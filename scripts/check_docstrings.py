@@ -1,5 +1,18 @@
 #!/usr/bin/env python3
-"""Fail closed on missing or filler production contract docstrings."""
+"""Fail closed on missing or filler production contract docstrings.
+
+The narrow public-surface rule: documentation is required for the module,
+public classes, public top-level functions, and public methods — the
+surfaces a reviewer, operator, or caller sees. Private helpers (leading
+underscore), dunder methods, properties, abstract methods, overloads, and
+ellipsis-only stubs are exempt by design: internal plumbing does not need
+contract prose, and requiring it produced churn without review value.
+
+Content expectations beyond presence (healthcare authority rules, trust
+transitions, lifecycle ownership, ranking/fusion math, failure mapping,
+non-obvious privacy constraints) are documented inline where they exist;
+this checker enforces that the public surface is documented at all.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +20,7 @@ import argparse
 import ast
 from pathlib import Path
 
-_EXEMPT_DECORATORS = {"abstractmethod", "overload"}
+_EXEMPT_DECORATORS = {"abstractmethod", "overload", "property"}
 
 
 def _decorator_name(node: ast.expr) -> str:
@@ -18,24 +31,28 @@ def _decorator_name(node: ast.expr) -> str:
     return ""
 
 
+def _is_private(name: str) -> bool:
+    return name.startswith("_")
+
+
 def _is_exempt(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    if _is_private(node.name):
+        return True
     if node.name.startswith("__") and node.name.endswith("__"):
         return True
     decorators = {_decorator_name(item) for item in node.decorator_list}
     if decorators & _EXEMPT_DECORATORS:
         return True
-    if (
+    return (
         len(node.body) == 1
         and isinstance(node.body[0], ast.Expr)
         and isinstance(node.body[0].value, ast.Constant)
         and node.body[0].value.value is Ellipsis
-    ):
-        return True
-    return "property" in decorators and len(node.body) == 1 and isinstance(node.body[0], ast.Return)
+    )
 
 
 def violations(path: Path) -> list[str]:
-    """Return stable violations for modules/classes/top-level functions/methods."""
+    """Return stable violations for the required public surfaces only."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     errors: list[str] = []
     module_doc = ast.get_docstring(tree, clean=True)
@@ -45,6 +62,8 @@ def violations(path: Path) -> list[str]:
     def inspect_body(body: list[ast.stmt], *, owner: str | None = None) -> None:
         for node in body:
             if isinstance(node, ast.ClassDef):
+                if _is_private(node.name):
+                    continue
                 doc = ast.get_docstring(node, clean=True)
                 if not doc or len(doc.strip()) < 15:
                     errors.append(

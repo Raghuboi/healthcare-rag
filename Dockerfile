@@ -54,5 +54,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
     CMD ["/usr/local/bin/app-healthcheck.sh"]
 
 # Interactive CLI loop; compose sets stdin_open so the process stays up.
-# P009 replaces this entrypoint with the MCP/HTTP server.
 CMD ["healthcare-rag"]

@@ -82,10 +82,10 @@ COMPOSE ?= docker compose
 COMPOSE_GPU ?= docker compose -f compose.yaml -f compose.gpu.yaml
 MODELS_DIR ?= /home/raghuboi/ai-runtimes/onnx-models
 
-# Pinned source revision for the ONNX export (v18 model pin; the embedding
-# revision is byte-identical to current main in all model files). The
-# reranker (gte-multilingual-reranker-base) is downloaded by TEI at runtime
-# from its pinned revision; see compose.yaml.
+# Pinned source revision for the ONNX export; the embedding revision is
+# byte-identical to current main in all model files. The reranker
+# (gte-multilingual-reranker-base) is downloaded by TEI at runtime from its
+# pinned revision; see compose.yaml.
 EMBEDDING_HF_REVISION ?= c54f2e6e80b2d7b7de06f51cec4959f6b3e03418
 
 demo-models: ## one-time ONNX export of the pinned embedding model into MODELS_DIR (derived artifact, not committed)

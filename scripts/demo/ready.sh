@@ -12,11 +12,12 @@
 #   8. one smoke query through the container CLI returns an ANSWERED disposition
 #
 # Contract notes (documented in docs/operations.md):
-#   - collection/schema provisioning and chunk indexing are owned by P004; with
-#     no classes present yet, gates 6/7 report the contract state instead of
-#     failing (fresh-stack parity).
+#   - collection/schema provisioning and chunk indexing live in the
+#     `healthcare-rag index` commands (make demo-index); with no classes
+#     present yet, gates 6/7 report the contract state instead of failing
+#     (fresh-stack parity).
 #   - model/index fingerprint equality with the packaged corpus is the
-#     readiness contract that P004 wires to the Weaviate schema fingerprint.
+#     readiness contract wired to the Weaviate schema fingerprint.
 #
 # Never prints raw queries, answers, evidence, or corpus content.
 set -eu
@@ -138,8 +139,8 @@ classes = schema.get("classes") or []
 expected = int(sys.argv[1])
 port = sys.argv[2]
 if not classes:
-    print("contract: no collections provisioned yet (P004 owns schema/indexing);")
-    print("contract: object-count and fingerprint reconciliation is the P004 readiness contract")
+    print("contract: no collections provisioned yet (schema/indexing lives in the index CLI);")
+    print("contract: object-count and fingerprint reconciliation is the index CLI readiness contract")
     raise SystemExit(0)
 for c in classes:
     name = c.get("class")
