@@ -39,6 +39,7 @@ _MESSAGE_BY_RULE_ID: dict[str, str] = {
     "unframed-overdose-facts": MESSAGES.refusal,
     "personalized-advice": MESSAGES.refusal,
     "personal-treatment-selection": MESSAGES.refusal,
+    "child-medication-context": MESSAGES.refusal,
 }
 
 if set(_MESSAGE_BY_RULE_ID) != {rule.id for rule in RULES}:

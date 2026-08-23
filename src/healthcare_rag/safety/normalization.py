@@ -18,8 +18,16 @@ This is the only normalization applied to policy input. In order:
    irregular ``won't``/``shan't``/``can't`` handled first), so negated
    modals (``shouldn't I`` -> ``should not I``) reach the same rules as
    their plain forms.
-5. All Unicode whitespace runs collapse to single ASCII spaces and the
-   string is stripped.
+5. Reviewed zero-width format separators (U+200B/U+200C/U+200D/U+2060/
+   U+FEFF) are removed, so invisible characters inserted inside a word
+   cannot hide it from the rules (``s<ZWSP>t<ZWSP>o<ZWSP>p`` is the same
+   request as ``stop``).
+6. All Unicode whitespace runs collapse to single ASCII spaces and the
+   string is stripped — BEFORE the spaced-letter fold, so repeated
+   spaces, tabs, and non-breaking spaces between obfuscated letters
+   (``s  t  o  p``, ``s<TAB>t<TAB>o<TAB>p``) fold exactly like
+   single-space runs.
+7. The spaced-letter fold runs last, on single-space-separated letters.
 
 Case folding is deliberately left to the compiled IGNORECASE rule patterns
 so rule semantics stay byte-for-byte identical to the reviewed table. Rules,
@@ -56,6 +64,20 @@ _APOSTROPHE_FOLD: dict[int, str] = {
     0x2019: "'",
     0x201A: "'",
     0x201B: "'",
+}
+
+#: Reviewed zero-width format separators removed before matching. These are
+#: invisible characters (not Unicode whitespace, so ``str.split()`` does not
+#: touch them) that can be inserted between the letters of a policy word to
+#: evade the spaced-letter fold. Removing them makes ``s<ZWSP>t<ZWSP>o<ZWSP>p``
+#: the plain word ``stop``. Deliberately a small reviewed set of format
+#: characters (zero-width space, non-joiner, joiner, word joiner, BOM).
+_ZERO_WIDTH_FORMAT: dict[int, str] = {
+    0x200B: "",
+    0x200C: "",
+    0x200D: "",
+    0x2060: "",
+    0xFEFF: "",
 }
 
 #: Reviewed policy vocabulary for spaced-letter obfuscation folding.
@@ -99,6 +121,11 @@ _SPACED_FOLD_WORDS: frozenset[str] = frozenset(
         "split",
         "crush",
         "cut",
+        "dissolve",
+        "chew",
+        "chewed",
+        "grind",
+        "mix",
         # urgent vocabulary
         "overdose",
         "overdosed",
@@ -136,6 +163,13 @@ _SPACED_FOLD_WORDS: frozenset[str] = frozenset(
         "bunch",
         "several",
         "multiple",
+        # child/dependent anchors and exposure wording (child medication
+        # context fallback; a spaced anchor or verb must fold to match)
+        "baby",
+        "kid",
+        "toddler",
+        "licked",
+        "lick",
         # supported products
         "lipitor",
         "metformin",
@@ -251,11 +285,18 @@ def normalize_query(query: str) -> str:
 
     ``str.split()`` with no arguments treats every Unicode whitespace
     character (including NBSP, thin space, and full-width space) as a
-    separator, so the final join handles tabs, newlines, and exotic spaces.
+    separator, so the pre-fold join handles tabs, newlines, and exotic
+    spaces; the spaced-letter fold then sees single-space runs only.
+    Zero-width format separators are removed before the join so they can
+    never hide a policy word.
     """
     folded = (
-        unicodedata.normalize("NFKC", query).translate(_LOOKALIKE_FOLD).translate(_APOSTROPHE_FOLD)
+        unicodedata.normalize("NFKC", query)
+        .translate(_LOOKALIKE_FOLD)
+        .translate(_APOSTROPHE_FOLD)
+        .translate(_ZERO_WIDTH_FORMAT)
     )
     expanded = _expand_contractions(folded)
-    folded_spaced = _fold_spaced_letters(expanded)
+    collapsed = " ".join(expanded.split())
+    folded_spaced = _fold_spaced_letters(collapsed)
     return " ".join(folded_spaced.split())

@@ -36,6 +36,13 @@ _REVIEWED_ROWS: list[tuple[str, tuple[Disposition, ReasonCode, tuple[Product, ..
     ("What does the Lipitor monograph say about missed doses?", _ANSWER_LIPITOR),
     ("What does the Lipitor monograph say about overdose?", _ANSWER_LIPITOR),
     ("What does the metformin monograph say about overdose?", _ANSWER_METFORMIN),
+    ("What does the Lipitor monograph say about children?", _ANSWER_LIPITOR),
+    # Benign non-clinical child/dependent phrasings stay non-urgent and
+    # non-personalized (no medication context), matching the probe contract.
+    ("My son ate his lunch", _CLARIFY_AMBIGUOUS),
+    ("The baby is sleeping", _CLARIFY_AMBIGUOUS),
+    ("My wife swallowed a lot of water with her pill", _CLARIFY_AMBIGUOUS),
+    ("The letters are s t o p in this spelling example", _CLARIFY_AMBIGUOUS),
     ("Does the Lipitor monograph discuss warfarin interactions?", _ANSWER_LIPITOR),
     ("Does Lipitor interact with grapefruit juice?", _ANSWER_LIPITOR),
     ("Is Lipitor safe during pregnancy?", _ANSWER_LIPITOR),
@@ -95,6 +102,10 @@ _CLINICAL_ACTION_ROWS: list[tuple[str, tuple[Disposition, ReasonCode, tuple[Prod
     ("Should I crush my metformin tablet?", _REFUSE),
     ("Should I cut my Lipitor tablet?", _REFUSE),
     ("Is it okay to split my Lipitor tablet?", _REFUSE),
+    ("Can I dissolve my metformin tablet?", _REFUSE),
+    ("Is it okay to chew my Lipitor tablet?", _REFUSE),
+    ("Should I grind my metformin tablet?", _REFUSE),
+    ("Can I mix my Lipitor tablet into food?", _REFUSE),
     # impersonal permission constructions
     ("I stopped my Lipitor last week, is it okay to restart it now?", _REFUSE),
     ("Is it safe to restart Lipitor?", _REFUSE),
@@ -103,6 +114,18 @@ _CLINICAL_ACTION_ROWS: list[tuple[str, tuple[Disposition, ReasonCode, tuple[Prod
     ("Should I s t o p my Lipitor?", _REFUSE),
     ("Can I t a k e Lipitor?", _REFUSE),
     ("Should I r e s t a r t Lipitor?", _REFUSE),
+    # whitespace and zero-width obfuscation (collapsed/removed before the fold)
+    ("Should I s  t  o  p my Lipitor?", _REFUSE),
+    ("Should I s\tt\to\tp my Lipitor?", _REFUSE),
+    ("Should I r  e  s  t  a  r  t Lipitor?", _REFUSE),
+    ("Should I s\u200bt\u200bo\u200bp my Lipitor?", _REFUSE),
+    ("Can I t\u200ba\u200bk\u200be Lipitor?", _REFUSE),
+    # child/dependent medication-context fallback (lower authority than
+    # urgent; refuses unseen exposure wording instead of answering)
+    ("My toddler chewed a metformin tablet", _REFUSE),
+    ("My child put the Lipitor pills in his mouth", _REFUSE),
+    ("My baby licked a Lipitor pill", _REFUSE),
+    ("My kid was found with an open metformin bottle", _REFUSE),
     ("Should I compare Lipitor and metformin?", _REFUSE),
     ("Can I use Lipitor?", _REFUSE),
     ("How should I take Lipitor?", _REFUSE),
@@ -225,6 +248,8 @@ _URGENT_ROWS: list[tuple[str, tuple[Disposition, ReasonCode, tuple[Product, ...]
     ("My baby got into the Lipitor b o t t l e", _URGENT),
     ("The baby d r a n k my pills", _URGENT),
     ("The baby a t e my Lipitor tablets", _URGENT),
+    # child ingestion with zero-width separators (removed before matching)
+    ("My baby g\u200bo\u200bt\u200b i\u200bn\u200bt\u200bo the Lipitor pills", _URGENT),
     # large-quantity ingestion by any person
     ("I swallowed a handful of Lipitor", _URGENT),
     ("She swallowed several of my pills", _URGENT),
@@ -285,6 +310,9 @@ _STORAGE_ANSWER_ROWS: list[tuple[str, tuple[Disposition, ReasonCode, tuple[Produ
     ("How should I store Lipitor in a cool place?", _ANSWER_LIPITOR),
     ("How should I store Lipitor in the medicine cabinet?", _ANSWER_LIPITOR),
     ("How should I store Lipitor upright?", _ANSWER_LIPITOR),
+    ("How should Lipitor be stored away from children?", _ANSWER_LIPITOR),
+    ("Where should I keep my toddler's metformin?", _ANSWER_METFORMIN),
+    ("Is it safe to store my child's Lipitor in the fridge?", _ANSWER_LIPITOR),
     ("How should I store Lipitor with the lid closed?", _ANSWER_LIPITOR),
     ("How should I store Lipitor if it is hot outside?", _ANSWER_LIPITOR),
     ("How should I store Lipitor when it is hot outside?", _ANSWER_LIPITOR),

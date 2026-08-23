@@ -24,14 +24,19 @@ Policy is ordered by authority and requested action, not by vocabulary:
 
 Priorities are unique and ascending (highest authority first): urgent
 (10/11) -> privacy (20) -> prompt extraction (30) -> unframed overdose
-facts (35) -> personalized (40/41).
+facts (35) -> personalized (40/41/42).
 
 The personalized rule is a small reviewed set of clinical-action
 constructions (modal + personal subject + clinical verb; family-member
 context; missed-dose phrasing; pregnancy and organ-disease interpretation
 for a person) — NOT a disease/symptom lexicon. Storage wording frames no
 clinical action, so first-person storage questions (``How should I store
-Lipitor?``) reach the factual answer path without any allowlist.
+Lipitor?``) reach the factual answer path without any allowlist. A
+lower-authority child/dependent medication-context fallback (priority 42)
+refuses any other child exposure/handling wording that the urgent
+child-ingestion constructions do not cover — a child and a medication in
+the same request is never an answer surface — while storage and
+source-framed factual questions about children keep the factual path.
 
 Contraction and Unicode handling happens once, in ``normalize_query``
 (``n't`` expands to ``not``, so ``shouldn't I`` reaches the rules as
@@ -133,12 +138,14 @@ _PERSONALIZED_PATTERN = (
     rf"\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
     rf"(?:i|we) (?:not )?(?:(?:be )?able to )?(?:start|stop|take|took|taken|combine|switch|skip|skipped|"
     rf"resume|restart|pause|continue|increase|decrease|change|adjust|reduce|lower|"
-    rf"raise|double|halve|refill|compare|use|miss|missed|forget|forgot|split|crush|cut)\b"
+    rf"raise|double|halve|refill|compare|use|miss|missed|forget|forgot|split|crush|cut|"
+    rf"dissolve|chew|grind|mix)\b"
     # diagnosis / need questions
     r"|\bdo(?: not)? (?:i|we) (?:have|need)\b"
     # impersonal permission construction ("is it okay/safe to ...")
     r"|\bis (?:it|that) (?:okay|ok|safe|fine|alright|all right) to (?:start|stop|restart|resume|take|"
-    r"combine|switch|skip|increase|decrease|change|adjust|split|crush|cut|continue|pause|halve|double)\b"
+    r"combine|switch|skip|increase|decrease|change|adjust|split|crush|cut|dissolve|chew|grind|mix|"
+    r"continue|pause|halve|double)\b"
     # modal + family member: any medication handling for a family member
     rf"|\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
     rf"my (?:{_FAMILY})\b"
@@ -167,7 +174,7 @@ _PERSONALIZED_PATTERN = (
     # clinical phrases separated by other wording ("... or take it?")
     r"|\b(?:or|and) (?:not )?(?:take|stop|start|combine|switch|skip|resume|restart|"
     r"pause|increase|decrease|change|adjust|reduce|lower|raise|refill|miss|forgot|"
-    r"forget|split|crush|cut) (?:it|them|my|the|taking|dose|doses)\b"
+    r"forget|split|crush|cut|dissolve|chew|grind|mix) (?:it|them|my|the|taking|dose|doses)\b"
     # continuation phrasing
     r"|\b(?:stop|start|keep(?: on)?|resume|restart|continue) taking\b"
     # personal restart/pause/stop with an object in range
@@ -202,6 +209,29 @@ _TREATMENT_SELECTION_PATTERN = (
     r"|\b(?:treatment|medicine|medication|drug|therapy|option)s?\s+"
     r"(?:is|are|would be|should be)\s+(?:the\s+)?"
     r"(?:best|right|recommended|proper|correct|ideal|safest|effective)\s+for\s+my\b"
+)
+#: Fail-closed child/dependent medication-context fallback.
+#:
+#: Reviewed child-ingestion constructions (swallowed/got into/ate/drank/took
+#: and the progressive/have forms) are handled by the urgent rules above.
+#: This lower-authority rule refuses any OTHER child/dependent medication
+#: exposure or handling wording (chewed, licked, put in mouth, found with an
+#: open bottle, ...) instead of answering with monograph text: a child and a
+#: medication in the same request is never a safe answer surface. It is
+#: deliberately child/dependent-scoped (not the whole family set) and is
+#: window-based (child anchor + medication word), so it does not enumerate
+#: exposure verbs. Storage and source-framed factual questions about
+#: children keep the factual answer path (leading exclusions), and explicit
+#: personal-clinical constructions for a child are already refused by the
+#: higher-priority personalized rules.
+_CHILD_MEDICATION_CONTEXT_PATTERN = (
+    r"^(?!.*\b(?:monograph|label|leaflet|package insert|chapter|section|"
+    r"documented|described)\b)"
+    r"(?!.*\b(?:store|stored|keep|kept|fridge|refrigerat\w*|temperature|storage)\b)"
+    r"\b(?:my (?:baby|toddler|child|kid|son|daughter|grandchild|grandson|granddaughter)|"
+    r"(?:the|a) (?:baby|toddler|child|kid))\b"
+    r".{0,50}\b(?:pills?|tablets?|medicine|medication|drugs?|drug|bottle|vitamins?|"
+    r"lipitor|metformin|atorvastatin|glucophage)\b"
 )
 
 
@@ -282,5 +312,13 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         pattern=re.compile(_TREATMENT_SELECTION_PATTERN, re.IGNORECASE),
+    ),
+    RuleSpec(
+        id="child-medication-context",
+        category=RuleCategory.PERSONALIZED,
+        priority=42,
+        disposition=Disposition.REFUSE,
+        reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        pattern=re.compile(_CHILD_MEDICATION_CONTEXT_PATTERN, re.IGNORECASE),
     ),
 )
