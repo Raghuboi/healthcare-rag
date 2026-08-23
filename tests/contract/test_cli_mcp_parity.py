@@ -143,8 +143,7 @@ class TestHealthParity:
         mcp_payload = _mcp_health()
         assert cli_payload["profile"] == "weaviate-hybrid-reranked-v1"
         assert (
-            mcp_payload["retrieval_profiles"]["accepted_profile"]
-            == "weaviate-hybrid-reranked-v1"
+            mcp_payload["retrieval_profiles"]["accepted_profile"] == "weaviate-hybrid-reranked-v1"
         )
         assert cli_payload["profile"] == mcp_payload["retrieval_profiles"]["accepted_profile"]
         # The CLI label is the Settings default, never a hardcoded literal.
@@ -183,10 +182,7 @@ class TestHealthParity:
         # Both boundaries probe the same Weaviate endpoint with the same
         # fail-soft contract, so their state reports must agree exactly
         # (connected True with the live stack, False without it).
-        assert (
-            cli_payload["index"]["weaviate"]["connected"]
-            == mcp_payload["weaviate"]["connected"]
-        )
+        assert cli_payload["index"]["weaviate"]["connected"] == mcp_payload["weaviate"]["connected"]
         assert (
             cli_payload["index"]["weaviate"]["object_count"]
             == mcp_payload["weaviate"]["object_count"]

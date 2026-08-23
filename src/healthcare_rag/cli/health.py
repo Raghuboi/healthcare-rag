@@ -64,7 +64,11 @@ from healthcare_rag.domain.product_catalog import product_catalog
 from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.domain.strict import StrictModel
 from healthcare_rag.ingestion.manifest import ManifestError, load_manifest
-from healthcare_rag.ingestion.weaviate_index import TEIEmbedder, WeaviateIndexConfig, WeaviateIndexManager
+from healthcare_rag.ingestion.weaviate_index import (
+    TEIEmbedder,
+    WeaviateIndexConfig,
+    WeaviateIndexManager,
+)
 from healthcare_rag.settings import Settings
 
 #: Public health-schema version; mirrors the outcome-envelope convention
