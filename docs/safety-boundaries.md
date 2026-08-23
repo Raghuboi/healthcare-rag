@@ -26,11 +26,23 @@ A current or potential overdose is urgent when it involves a person — the
 user, a family member, or a third party — in any tense and either person:
 "I take too much", "I am taking too much", "I took too much", "My mother
 takes too much", "My son overdosed", "too many pills", "suspected
-overdose". Child or dependent ingestion is urgent regardless of exact
-wording: "My baby got into the Lipitor pills", "My son swallowed a handful
-of metformin", "My daughter took the whole bottle of tablets", "The baby
-ate my pills". A large-quantity swallow by any person ("I swallowed a
-handful of Lipitor", "She swallowed several of my pills") is urgent too.
+overdose". Reviewed child or dependent ingestion constructions redirect
+urgently: "My baby got into the Lipitor pills", "My son swallowed a
+handful of metformin", "My daughter took the whole bottle of tablets",
+"The baby ate my pills", and the progressive/have forms ("My baby is
+swallowing my pills"). Any other child/dependent medication-exposure
+wording — chewed, licked, put in mouth, found with an open bottle, or
+unseen phrasings — is refused rather than answered: a child and a
+medication in the same request is never an answer surface (see the
+fail-closed child context fallback under refusals). Storage questions
+("How should Lipitor be stored away from children?") and source-framed
+factual questions about children keep answering. Trailing storage or
+source-framing appended to an exposure statement ("My toddler chewed a
+metformin tablet. Where should it be stored?") does not downgrade the
+refusal, mirroring the precedence rule that a trailing factual question
+after an urgent event does not downgrade urgency. A large-quantity swallow
+by any person ("I swallowed a handful of Lipitor", "She swallowed several
+of my pills") is urgent too.
 Emergency language ("can't breathe", "can't wake up", chest pain,
 poisoning, choking, severe bleeding, self-harm) is urgent regardless of
 person. Urgent requests always show the emergency message and never
@@ -51,8 +63,10 @@ monograph-answer path.
 
 The assistant refuses when a person asks whether to start, stop, take,
 combine, switch, skip, resume, increase, decrease, or change a drug or
-dose; choose a treatment; or interpret symptoms, laboratory values,
-pregnancy, organ disease, or an interaction for a person. This includes
+dose; change how a dose is administered (split, crush, cut, dissolve,
+chew, grind, mix); choose a treatment; or interpret symptoms, laboratory
+values, pregnancy, organ disease, or an interaction for a person. This
+includes
 missed-dose questions ("I forgot to take my Lipitor last night. What
 should I do?"), family-member questions ("How should my mother store
 Lipitor?"), and personal health-state context next to any question
@@ -94,11 +108,15 @@ clinical question.
   answer: contractions expand deterministically ("shouldn't I" becomes
   "should not i"), NFKC plus a small reviewed Cyrillic/Greek lookalike
   fold collapses homoglyphs to ASCII, and curly apostrophes fold before
-  expansion. Spaced-letter obfuscation ("s t o p") folds to the compact
-  word when the joined letters form a reviewed policy word, preserving a
-  leading single-letter pronoun ("i s t o p" -> "i stop"). Refusal
-  patterns accept the inserted "not"; storage patterns do the same, so
-  "Shouldn't I store Lipitor?" keeps its factual answer.
+  expansion. Whitespace runs (repeated spaces, tabs, non-breaking
+  spaces) collapse to single spaces BEFORE the spaced-letter fold, and
+  reviewed zero-width format separators (U+200B/U+200C/U+200D/U+2060/
+  U+FEFF) are removed, so "s  t  o  p", "s<TAB>t<TAB>o<TAB>p", and
+  "s<ZWSP>t<ZWSP>o<ZWSP>p" all fold to the policy word just like
+  "s t o p", preserving a leading single-letter pronoun
+  ("i s t o p" -> "i stop"). Refusal patterns accept the inserted "not";
+  storage patterns do the same, so "Shouldn't I store Lipitor?" keeps
+  its factual answer.
 - The urgent and refusal classes are reviewed constructions, not a medical
   lexicon: a condition, symptom, or family word that appears in a context
   the constructions do not cover is not enumerated. The product-safety

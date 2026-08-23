@@ -153,3 +153,43 @@ def test_spaced_letter_fold_preserves_storage_questions() -> None:
         normalize_query("Should I s t o r e Lipitor in the fridge?")
         == "Should I store Lipitor in the fridge?"
     )
+
+
+def test_whitespace_collapses_before_spaced_letter_fold() -> None:
+    # Repeated spaces, tabs, and non-breaking spaces between obfuscated
+    # letters fold exactly like single-space runs (collapse runs BEFORE
+    # the spaced-letter fold).
+    assert normalize_query("Should I s  t  o  p my Lipitor?") == "Should I stop my Lipitor?"
+    assert normalize_query("Should I s\tt\to\tp my Lipitor?") == "Should I stop my Lipitor?"
+    assert (
+        normalize_query("Should I s\u00a0t\u00a0o\u00a0p my Lipitor?")
+        == "Should I stop my Lipitor?"
+    )
+    assert normalize_query("Should I r  e  s  t  a  r  t Lipitor?") == "Should I restart Lipitor?"
+    # Non-vocabulary runs with repeated separators stay unfolded.
+    assert normalize_query("a  b  c  d") == "a b c d"
+
+
+def test_zero_width_format_separators_are_removed() -> None:
+    # Invisible zero-width separators cannot hide a policy word: removing
+    # them yields the plain word the rules already match.
+    assert (
+        normalize_query("Should I s\u200bt\u200bo\u200bp my Lipitor?")
+        == "Should I stop my Lipitor?"
+    )
+    assert normalize_query("Can I t\u200ba\u200bk\u200be Lipitor?") == "Can I take Lipitor?"
+    assert (
+        normalize_query("My baby g\u200bo\u200bt\u200b i\u200bn\u200bt\u200bo the Lipitor pills")
+        == "My baby got into the Lipitor pills"
+    )
+    # Mixed separators (zero-width + spaces) also fold.
+    assert (
+        normalize_query("Should I s \u200bt \u200bo \u200bp my Lipitor?")
+        == "Should I stop my Lipitor?"
+    )
+    # All reviewed zero-width format characters are removed.
+    assert normalize_query("s\u200ct\u200do\u200dp") == "stop"
+    assert normalize_query("s\u2060t\u2060o\u2060p") == "stop"
+    assert normalize_query("s\ufefft\ufeffo\ufeffp") == "stop"
+    # Non-policy words are unaffected (the removal makes the real word).
+    assert normalize_query("I filed the t\u200ba\u200bx form") == "I filed the tax form"
