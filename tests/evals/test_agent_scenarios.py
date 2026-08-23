@@ -151,7 +151,7 @@ def _assert_outcome_envelope(payload: dict[str, Any], case: _AgentScenario) -> N
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case.id for case in CASES])
-def test_agent_scenario(case: _AgentScenario) -> None:
+def test_agent_scenario(case: _AgentScenario, monkeypatch: pytest.MonkeyPatch) -> None:
     """Every agent scenario resolves to the documented wire behavior."""
     query = _query_for(case)
     if case.scenario == "service_failure":
@@ -173,6 +173,30 @@ def test_agent_scenario(case: _AgentScenario) -> None:
     elif case.scenario == "retrieval_compare":
         runtime = _runtime()
         try:
+            # The semantic probe needs the live Weaviate stack; the harness
+            # pins it to a deterministic ok (the fail-closed path is covered
+            # by the contract tests) so the scenario runs everywhere.
+            from healthcare_rag.adapters.agent import mcp_server as mcp_module
+
+            async def _canned_hybrid(query: str) -> dict[str, object]:
+                del query
+                return {
+                    "status": "ok",
+                    "profile": "weaviate-hybrid-reranked-v1",
+                    "fingerprint": "9" * 64,
+                    "mode": "hybrid",
+                    "ranks": [
+                        {
+                            "rank": 1,
+                            "evidence_id": "lipitor-evidence-0001",
+                            "product": "lipitor",
+                            "score": 0.9,
+                        }
+                    ],
+                    "timings_ms": {"retrieval": 12.3},
+                }
+
+            monkeypatch.setattr(mcp_module, "_probe_hybrid", _canned_hybrid)
             server = create_mcp_server(runtime)
             result = _server_call(server, "compare_retrieval_profiles", {"query": query})
             payload = json.loads(_result_text(result))

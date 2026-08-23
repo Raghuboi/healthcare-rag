@@ -15,9 +15,10 @@
 #   malformed         - the tool rejects invalid input (protocol error)
 #   service_failure   - a failing retrieval dependency still produces a valid
 #                       abstain envelope (failure monotonicity at the boundary)
-#   retrieval_compare - the diagnostic comparison returns ranks for the
-#                       implemented profile and reports the semantic profile
-#                       as unavailable, with no medical answer
+#   retrieval_compare - the diagnostic comparison returns ranks for both
+#                       implemented profiles (lexical locally, semantic via
+#                       the live index) with no medical answer; the semantic
+#                       probe fails closed when the service is unreachable
 
 schema_version: "1.0"
 dataset_id: agent-scenarios-v1
@@ -115,5 +116,6 @@ cases:
           status: ok
           min_ranks: 1
         weaviate-hybrid-reranked-v1:
-          status: unavailable
-    notes: "Diagnostic returns evidence ranks and timings, never a medical answer."
+          status: ok
+          min_ranks: 1
+    notes: "Diagnostic returns evidence ranks and timings for both implemented profiles, never a medical answer."
