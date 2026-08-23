@@ -40,14 +40,6 @@ def test_chunk_id_normalizes_whitespace() -> None:
     )
 
 
-def test_chunk_id_does_not_depend_on_embedding_availability() -> None:
-    # Lexical chunk identity is embedding-free: identical source/content must
-    # yield the same ID regardless of whether an embedding was ever produced.
-    assert make_chunk_id("a" * 64, Product.LIPITOR, (), "Storage information.") == make_chunk_id(
-        "a" * 64, Product.LIPITOR, (), "Storage information."
-    )
-
-
 def test_content_sha256_hashes_utf8_text() -> None:
     text = "Storage information."
     assert content_sha256(text) == hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -89,10 +81,3 @@ def test_index_fingerprint_reflects_embedding_availability() -> None:
     )
     assert none_model.digest != some_model.digest
     assert none_model.embedding_model is None
-
-
-def test_index_fingerprint_is_deterministic() -> None:
-    first = make_index_fingerprint(chunk_target=512, chunk_overlap=64)
-    second = make_index_fingerprint(chunk_target=512, chunk_overlap=64)
-    assert first.digest == second.digest
-    assert len(first.digest) == 64

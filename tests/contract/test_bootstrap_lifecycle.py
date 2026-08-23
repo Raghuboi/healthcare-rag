@@ -86,7 +86,6 @@ async def test_runtime_close_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> N
 async def test_extractive_runtime_creates_no_generator() -> None:
     async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
         assert isinstance(runtime.service._generator, ExtractiveAnswerGenerator)
-        assert runtime.service is runtime.service
 
 
 @pytest.mark.asyncio

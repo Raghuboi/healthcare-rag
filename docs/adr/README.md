@@ -17,3 +17,11 @@ index first, then the record that covers the path you are about to change.
   consolidated (see 0004) and their history lives in git.
 - Changing a decision recorded in an ADR requires a new ADR and an update to
   this index; the recorded decision text itself is not edited retroactively.
+
+## Superseded notes
+
+- ADR-0002's decision text mentions "the default conversation store is a
+  no-op." The conversation port was subsequently removed entirely: the final
+  system retains no conversation state (see the README's state notes and
+  `docs/evaluation.md`). The decision's core — one fail-closed sequential
+  application flow — remains in force.

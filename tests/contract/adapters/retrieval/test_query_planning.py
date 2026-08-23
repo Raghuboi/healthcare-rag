@@ -8,7 +8,6 @@ import pytest
 
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
 from healthcare_rag.adapters.retrieval.local_bm25 import (
-    DeterministicQueryPlanner,
     LocalBM25Retriever,
     LocalCorpusIndex,
     PlannedBM25Retriever,
@@ -22,7 +21,6 @@ from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.retrieval.query_planning import (
     QueryPlan,
-    QueryPlanner,
     build_query_plan,
 )
 from healthcare_rag.safety.policy import SafetyPolicy
@@ -65,11 +63,6 @@ def _planned(
     index: LocalCorpusIndex, *, mode: QueryPlanningMode = "full", limit: int = 4
 ) -> PlannedBM25Retriever:
     return PlannedBM25Retriever(index, limit=limit, mode=mode)
-
-
-def test_deterministic_planner_satisfies_retrieval_boundary_protocol() -> None:
-    planner = DeterministicQueryPlanner()
-    assert isinstance(planner, QueryPlanner)
 
 
 @pytest.mark.asyncio

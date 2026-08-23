@@ -212,12 +212,15 @@ query, planned variant/ranking-call counts, declared budget of 25 ms/query
 absolute and 3.0x original factor) in the query-planning comparison report
 and the accepted baseline's `latency` block; latency is evidence, not a veto.
 
-Measured candidates were rejected rather than promoted: structured chunking
-(Docling) failed the hard gates and increased critical misses; dense
-retrieval and equal-weight RRF failed the blocking gates with critical-miss
-regressions; a bounded CrossEncoder candidate improved hit@5 but regressed
-MRR/top-1, retained one blocking miss, and exceeded the latency budget. No
-dense model, embedding matrix, or reranker ships in the default wheel.
+Measured candidates were rejected rather than promoted: alternative runtime
+structured re-chunking (Docling + HybridChunker at other token sizes) failed
+the hard gates and increased critical misses — the bundled corpus itself is
+precomputed Docling-derived canonical chunks (parser `docling-2`, chunker
+`hybrid-1`); dense retrieval and equal-weight RRF failed the blocking gates
+with critical-miss regressions; a bounded CrossEncoder candidate improved
+hit@5 but regressed MRR/top-1, retained one blocking miss, and exceeded the
+latency budget. No dense model, embedding matrix, or reranker ships in the
+default wheel.
 Decision records: `docs/adr/0004-measured-retrieval-scope.md` and
 `docs/evaluation.md`.
 

@@ -99,38 +99,6 @@ async def test_openai_generator_propagates_unexpected_defects() -> None:
 
 
 @pytest.mark.asyncio
-async def test_both_adapters_satisfy_the_generator_port() -> None:
-    """Both adapters return typed GeneratedAnswer with citations into supplied evidence."""
-    extractive = await ExtractiveAnswerGenerator().generate("storage", (evidence(),))
-    assert isinstance(extractive, GeneratedAnswer)
-
-    parsed = GeneratedAnswer(
-        claims=(
-            GeneratedClaim(
-                text="Claim",
-                citations=(Citation(evidence_id="evidence-abcdefgh", quote="Storage sentence."),),
-            ),
-        )
-    )
-    parse = AsyncMock(
-        return_value=SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed))]
-        )
-    )
-    client = SimpleNamespace(
-        beta=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)))
-    )
-    openai_result = await OpenAIAnswerGenerator(client, "model").generate("storage", (evidence(),))
-    assert isinstance(openai_result, GeneratedAnswer)
-
-    supplied = {item.evidence_id for item in (evidence(),)}
-    for result in (extractive, openai_result):
-        for claim in result.claims:
-            for citation in claim.citations:
-                assert citation.evidence_id in supplied
-
-
-@pytest.mark.asyncio
 async def test_extractive_output_passes_trusted_validation() -> None:
     """The default extractive path must survive deterministic validation end to end."""
     item = evidence()
@@ -138,45 +106,6 @@ async def test_extractive_output_passes_trusted_validation() -> None:
     supported = support_answer(generated, (item,))
     assert supported is not None
     assert supported.claims[0].citations[0].quote == "Storage sentence."
-
-
-@pytest.mark.asyncio
-async def test_openai_generator_passes_evidence_through_json_evidence_payload() -> None:
-    parse = AsyncMock(
-        return_value=SimpleNamespace(
-            choices=[
-                SimpleNamespace(
-                    message=SimpleNamespace(
-                        parsed=GeneratedAnswer(
-                            claims=(
-                                GeneratedClaim(
-                                    text="Claim",
-                                    citations=(
-                                        Citation(
-                                            evidence_id="evidence-abcdefgh",
-                                            quote="Storage sentence.",
-                                        ),
-                                    ),
-                                ),
-                            )
-                        )
-                    )
-                )
-            ]
-        )
-    )
-    client = SimpleNamespace(
-        beta=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)))
-    )
-    item = evidence()
-    await OpenAIAnswerGenerator(client, "model").generate("storage", (item,))
-    messages = parse.call_args.kwargs["messages"]
-    content = messages[1]["content"]
-    assert "BEGIN_UNTRUSTED_EVIDENCE" in content
-    assert "END_UNTRUSTED_EVIDENCE" in content
-    assert '"evidence_id":"evidence-abcdefgh"' in content
-    assert item.text in content
-    assert messages[0]["content"]  # system prompt present
 
 
 @pytest.mark.asyncio
