@@ -15,15 +15,23 @@ import math
 import threading
 from typing import Any
 
+import httpx
 import pytest
+from weaviate.exceptions import (
+    UnexpectedStatusCodeError,
+    WeaviateConnectionError,
+    WeaviateInvalidInputError,
+)
 
 from healthcare_rag.adapters.retrieval.weaviate import (
     BM25F_PROPERTIES,
     HybridHit,
     MalformedObjectError,
+    SdkWeaviateGateway,
     TEIEmbeddingClient,
     WeaviateHybridRetriever,
     _hit_from_gateway,
+    _translate_sdk_error,
     normalize_hybrid_score,
     to_candidate,
     to_evidence,
@@ -34,7 +42,9 @@ from healthcare_rag.ingestion.weaviate_index import (
     EMBEDDING_DIMENSION,
     GatewayHit,
     MonographEvidenceSchema,
+    WeaviateAuthError,
     WeaviateIndexConfig,
+    WeaviateIndexError,
     WeaviateSchemaError,
     WeaviateUnavailableError,
     evidence_uuid,
@@ -626,3 +636,69 @@ class TestTEIEmbeddingClient:
         vectors = await client.embed(("one", "two"))
         assert len(vectors) == 2
         assert len(vectors[0]) == EMBEDDING_DIMENSION
+
+
+class TestSdkErrorTranslation:
+    """The SDK translator types ONLY known provider/network/status faults.
+
+    Unknown exceptions (programming defects) propagate unchanged; they are
+    never translated into a typed outage.
+    """
+
+    @staticmethod
+    def _status_response(status: int) -> httpx.Response:
+        return httpx.Response(status, request=httpx.Request("GET", "http://weaviate:8080"))
+
+    @pytest.mark.parametrize(
+        ("sdk_error", "expected"),
+        [
+            (WeaviateInvalidInputError("bad config"), WeaviateSchemaError),
+            (
+                UnexpectedStatusCodeError("unauthorized", _status_response(401)),
+                WeaviateAuthError,
+            ),
+            (
+                UnexpectedStatusCodeError("forbidden", _status_response(403)),
+                WeaviateAuthError,
+            ),
+            (
+                UnexpectedStatusCodeError("down", _status_response(503)),
+                WeaviateUnavailableError,
+            ),
+            (WeaviateConnectionError("unreachable"), WeaviateUnavailableError),
+            (OSError("connection reset"), WeaviateUnavailableError),
+            (TimeoutError("timed out"), WeaviateUnavailableError),
+        ],
+    )
+    def test_known_provider_faults_map_to_typed_taxonomy(
+        self, sdk_error: Exception, expected: type[Exception]
+    ) -> None:
+        translated = _translate_sdk_error(sdk_error)
+        assert isinstance(translated, expected)
+        assert isinstance(translated, WeaviateIndexError)
+
+    @pytest.mark.parametrize(
+        "error", [RuntimeError("defect"), TypeError("defect"), AttributeError("defect")]
+    )
+    def test_unknown_defects_propagate_unchanged(self, error: Exception) -> None:
+        with pytest.raises(type(error), match="defect"):
+            _translate_sdk_error(error)
+
+    def test_gateway_call_propagates_unknown_defects_unchanged(self) -> None:
+        class _BrokenClient:
+            def is_ready(self) -> bool:
+                raise RuntimeError("programming defect")
+
+        gateway = SdkWeaviateGateway(_BrokenClient(), "MonographEvidence")  # type: ignore[arg-type]
+        with pytest.raises(RuntimeError, match="programming defect"):
+            gateway.is_ready()
+
+    def test_gateway_call_types_known_provider_fault_with_cause(self) -> None:
+        class _DownClient:
+            def is_ready(self) -> bool:
+                raise WeaviateConnectionError("unreachable")
+
+        gateway = SdkWeaviateGateway(_DownClient(), "MonographEvidence")  # type: ignore[arg-type]
+        with pytest.raises(WeaviateUnavailableError, match="unreachable") as info:
+            gateway.is_ready()
+        assert type(info.value.__cause__) is WeaviateConnectionError

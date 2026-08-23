@@ -13,6 +13,8 @@ stale index):
 - service unavailable / auth-status errors from the SDK are translated into
   the ingestion taxonomy (``WeaviateUnavailableError`` / ``WeaviateAuthError``)
   at the gateway boundary;
+- unknown exceptions (programming defects) propagate unchanged — they are
+  never translated into a typed outage;
 - a missing or schema-mismatched collection, or an object count that
   disagrees with the manifest, raises :class:`WeaviateSchemaError` at open
   time — a stale index is never served;
@@ -124,7 +126,16 @@ def _split_endpoint(url: str) -> tuple[str, int]:
 
 
 def _translate_sdk_error(error: Exception) -> WeaviateIndexError:
-    """Translate an SDK exception into the ingestion failure taxonomy."""
+    """Translate a known SDK/provider failure into the ingestion taxonomy.
+
+    Only the known provider/network/status exception classes are typed here:
+    client-side config rejection (``WeaviateInvalidInputError``), HTTP status
+    errors (``UnexpectedStatusCodeError``, auth on 401/403), SDK connection
+    failures (``WeaviateConnectionError`` / ``WeaviateBaseError``), and
+    network/timeout faults (``OSError`` / ``TimeoutError``). Any other
+    exception is a programming defect and propagates unchanged so it is never
+    misreported as an outage.
+    """
     if isinstance(error, WeaviateInvalidInputError):
         return WeaviateSchemaError("collection configuration was rejected by the client SDK")
     if isinstance(error, UnexpectedStatusCodeError):
@@ -134,14 +145,15 @@ def _translate_sdk_error(error: Exception) -> WeaviateIndexError:
         return WeaviateUnavailableError(f"weaviate returned status {status}")
     if isinstance(error, (WeaviateConnectionError, WeaviateBaseError, OSError, TimeoutError)):
         return WeaviateUnavailableError("weaviate service is unreachable")
-    return WeaviateUnavailableError("weaviate operation failed")
+    raise error
 
 
 class SdkWeaviateGateway:
     """SDK-backed implementation of the ``WeaviateGateway`` protocol.
 
-    Every SDK exception is translated into the ingestion typed taxonomy at
-    this boundary; callers never see the SDK exception surface.
+    Known SDK/network/status exceptions are translated into the ingestion
+    typed taxonomy at this boundary; unknown exceptions (programming defects)
+    propagate unchanged and are never reported as an outage.
     """
 
     def __init__(self, client: weaviate.WeaviateClient, collection: str) -> None:
