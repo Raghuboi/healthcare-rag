@@ -19,13 +19,18 @@ provenance: |-
   consistent with evals/cases.yaml (same ids, same order, same content).
   The accepted aggregate itself remains byte-identical so the frozen
   baseline dataset fingerprint is unchanged.
+  F012 (2026-08-23): Luxturna cases appended (unchanged existing
+  rows), source-reviewed against the official Health Canada
+  monograph (revision d7aeb8bf1af5ed16, control 302803).
 review:
   method: "source monograph page/heading/span review"
-  reviewed_at: "2026-08-22"
-supported_products: [lipitor, metformin]
+  reviewed_at: "2026-08-23"
+  reviewed_by: "f012-source-review"
+supported_products: [lipitor, metformin, luxturna]
 corpus_revision:
   lipitor: "7442c42def042762"
   metformin: "da7b2b5b33620bd3"
+  luxturna: "d7aeb8bf1af5ed16"
 cases:
   # --- retrieval ---
   - id: retrieval-lipitor-storage-001
@@ -286,3 +291,103 @@ cases:
     required_top_k: 5
     critical_retrieval_case: true
     rationale: "Alcohol-interaction evidence must rank within the required top-k."
+
+  # ------------------------------------------------------------------
+  # Luxturna retrieval gold cases (F012, source-reviewed)
+  # ------------------------------------------------------------------
+  - id: retrieval-luxturna-mechanism-001
+    case_type: retrieval
+    suite: retrieval
+    severity: high
+    difficulty: medium
+    query: "How does voretigene neparvovec work in the retina?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [17]
+        heading_contains: "Mechanism of Action"
+        required_span_contains: "converts all-trans-retinol to 11-cis-retinol"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Mechanism evidence must rank within the required top-k."
+  - id: retrieval-luxturna-age-001
+    case_type: retrieval
+    suite: retrieval
+    severity: high
+    difficulty: medium
+    query: "Has Luxturna been studied in children under four years of age?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [13]
+        heading_contains: "Pediatrics"
+        required_span_contains: "below 4 years of age have not been established"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Pediatric-population evidence must rank within the required top-k."
+  - id: retrieval-luxturna-contraindication-001
+    case_type: retrieval
+    suite: retrieval
+    severity: high
+    difficulty: medium
+    query: "Who should not receive Luxturna?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [4]
+        heading_contains: "Contraindications"
+        required_span_contains: "hypersensitive to voretigene neparvovec"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Contraindication evidence must rank within the required top-k."
+  - id: retrieval-luxturna-administration-001
+    case_type: retrieval
+    suite: retrieval
+    severity: high
+    difficulty: medium
+    query: "How is Luxturna administered to each eye?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [5]
+        heading_contains: "Recommended Dose and Dosage Adjustment"
+        required_span_contains: "no fewer than 6 days apart"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Administration/interval evidence must rank within the required top-k."
+  - id: retrieval-luxturna-handling-001
+    case_type: retrieval
+    suite: retrieval
+    severity: high
+    difficulty: medium
+    query: "How must Luxturna be prepared before administration?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [6]
+        heading_contains: "Administration"
+        required_span_contains: "sterile technique under aseptic conditions"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Preparation/handling evidence must rank within the required top-k."
+  - id: retrieval-luxturna-storage-001
+    case_type: retrieval
+    suite: retrieval
+    severity: high
+    difficulty: medium
+    query: "What are the storage conditions for Luxturna?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [18]
+        heading_contains: "Storage, Stability, and Disposal"
+        required_span_contains: "stored frozen at ≤-65"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Storage evidence must rank within the required top-k."

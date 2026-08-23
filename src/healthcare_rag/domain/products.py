@@ -25,3 +25,4 @@ class Product(StrEnum):
     # and changing it requires an evals-owned regeneration.
     LIPITOR = "lipitor"
     METFORMIN = "metformin"
+    LUXTURNA = "luxturna"

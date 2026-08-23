@@ -52,6 +52,7 @@ DATASET_FILES: tuple[str, ...] = (
     "retrieval-dev.yaml",
     "retrieval-holdout-v1.yaml",
     "retrieval-holdout-v2.yaml",
+    "retrieval-holdout-v3.yaml",
     "citation.yaml",
     "failure.yaml",
 )
@@ -336,7 +337,9 @@ def blind_holdout_leaks(root: Path) -> tuple[tuple[str, str, str], ...]:
     A frozen holdout row whose query text also appears in any development
     dataset or the route bank is not blind and inflates measured recall.
     Rows in ``behavior-holdout.yaml`` (F013 integrity fix) and
-    ``retrieval-holdout-v2.yaml`` (authored blind at F013) must never leak.
+    ``retrieval-holdout-v2.yaml`` (authored blind at F013) must never leak,
+    and neither may ``retrieval-holdout-v3.yaml`` (the Luxturna blind
+    holdout).
     Retrieval-holdout-v1 rows are intentionally excluded from this failing
     class: its header documents deliberate cross-contract pairings with the
     behavior dev cases (the same personal utterance probes retrieval while
@@ -346,7 +349,11 @@ def blind_holdout_leaks(root: Path) -> tuple[tuple[str, str, str], ...]:
     return tuple(
         row
         for row in duplicate_queries(root)
-        if "behavior-holdout.yaml" in row[2] or "retrieval-holdout-v2.yaml" in row[2]
+        if (
+            "behavior-holdout.yaml" in row[2]
+            or "retrieval-holdout-v2.yaml" in row[2]
+            or "retrieval-holdout-v3.yaml" in row[2]
+        )
     )
 
 

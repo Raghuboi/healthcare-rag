@@ -27,8 +27,10 @@ _REQUIRED_RESOURCE_PATHS = {
     "healthcare_rag/corpus/manifest.json",
     "healthcare_rag/corpus/chunks/chunks_lipitor.json",
     "healthcare_rag/corpus/chunks/chunks_metformin.json",
+    "healthcare_rag/corpus/chunks/chunks_luxturna.json",
     "healthcare_rag/corpus/sources/lipitor.pdf",
     "healthcare_rag/corpus/sources/metformin.pdf",
+    "healthcare_rag/corpus/sources/luxturna.pdf",
     # Eval dataset (healthcare_rag/corpus/evals): strict YAML cases + schema.
     "healthcare_rag/corpus/evals/cases.yaml",
     "healthcare_rag/corpus/evals/schema.json",

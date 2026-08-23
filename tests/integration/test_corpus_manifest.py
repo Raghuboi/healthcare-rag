@@ -32,6 +32,7 @@ def test_load_manifest_parses_written_manifest(tmp_path: Path) -> None:
     manifest = load_manifest(paths.manifest_path)
     assert manifest.products["lipitor"].chunk_count == 2
     assert manifest.products["metformin"].chunk_count == 2
+    assert manifest.products["luxturna"].chunk_count == 2
     assert len(manifest.corpus_fingerprint) == 64
     assert len(manifest.index_fingerprint.digest) == 64
 
@@ -40,8 +41,12 @@ def test_validate_corpus_accepts_pristine_corpus(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
     manifest = load_manifest(paths.manifest_path)
     records = validate_corpus(manifest, paths.data_dir, paths.docs_dir)
-    assert len(records) == 4
-    assert {record.product.value for record in records} == {"lipitor", "metformin"}
+    assert len(records) == 6
+    assert {record.product.value for record in records} == {
+        "lipitor",
+        "metformin",
+        "luxturna",
+    }
 
 
 def test_duplicate_chunk_ids_rejected(tmp_path: Path) -> None:
@@ -284,7 +289,7 @@ def test_expected_experiment_index_fingerprint_mismatch_rejected(tmp_path: Path)
         paths.docs_dir,
         expected_index_fingerprint=manifest.index_fingerprint,
     )
-    assert len(records) == 4
+    assert len(records) == 6
 
 
 def test_index_fingerprint_configuration_mismatch_rejected(tmp_path: Path) -> None:
@@ -307,7 +312,7 @@ def test_write_manifest_skips_legacy_arrays(tmp_path: Path) -> None:
     manifest = load_manifest(paths.manifest_path)
     output = tmp_path / "manifest-new.json"
     written = write_corpus_manifest(paths.data_dir, output, manifest.index_fingerprint)
-    assert set(written.products) == {"lipitor", "metformin"}
+    assert set(written.products) == {"lipitor", "luxturna", "metformin"}
     assert all(entry.file != "chunks_legacy.json" for entry in written.products.values())
 
 

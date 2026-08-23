@@ -93,6 +93,24 @@ PRODUCT_CATALOG: tuple[ProductCatalogEntry, ...] = (
         chunk_filename="chunks_metformin.json",
         weaviate_filter_value="metformin",
     ),
+    ProductCatalogEntry(
+        product_id=Product.LUXTURNA,
+        display_name="Luxturna",
+        generic_name="voretigene neparvovec",
+        aliases=("luxturna", "voretigene neparvovec"),
+        non_aliases=(
+            "retinitis pigmentosa",
+            "inherited retinal dystrophy",
+            "rpe65",
+            "gene therapy",
+            "blindness",
+        ),
+        source_filename="luxturna.pdf",
+        source_sha256=("d7aeb8bf1af5ed169ab0c48849500d7c2ea8adaa1bede1a83d98fab0cbc07d96"),
+        source_revision="d7aeb8bf1af5ed16",
+        chunk_filename="chunks_luxturna.json",
+        weaviate_filter_value="luxturna",
+    ),
 )
 
 

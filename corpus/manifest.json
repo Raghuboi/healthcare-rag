@@ -1,5 +1,5 @@
 {
-  "corpus_fingerprint": "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716",
+  "corpus_fingerprint": "5af14e8e648622bc0d406e4cd6f14a872f4778819e48cb4b1a99ad654e4ca09d",
   "index_fingerprint": {
     "chunk_overlap": 64,
     "chunk_target": 512,
@@ -17,6 +17,14 @@
       "parser_fingerprint": "docling-2",
       "source_revision": "7442c42def042762",
       "source_sha256": "7442c42def04276299a0a533f8626d11c76f2dfa00841b27a65300ddf036a382"
+    },
+    "luxturna": {
+      "chunk_count": 444,
+      "chunker_fingerprint": "hybrid-1",
+      "file": "chunks/chunks_luxturna.json",
+      "parser_fingerprint": "docling-2",
+      "source_revision": "d7aeb8bf1af5ed16",
+      "source_sha256": "d7aeb8bf1af5ed169ab0c48849500d7c2ea8adaa1bede1a83d98fab0cbc07d96"
     },
     "metformin": {
       "chunk_count": 54,
