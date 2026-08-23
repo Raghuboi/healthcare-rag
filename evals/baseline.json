@@ -1,14 +1,14 @@
 {
   "accepted_profile": "bm25-planned-v1",
   "counts": {
-    "cases": 86,
-    "hard_gate_passed": 64,
-    "hard_gate_total": 64
+    "cases": 90,
+    "hard_gate_passed": 68,
+    "hard_gate_total": 68
   },
   "fingerprints": {
     "corpus": "5af14e8e648622bc0d406e4cd6f14a872f4778819e48cb4b1a99ad654e4ca09d",
-    "dataset": "47893acfaec58c3d9b67117fd88af4863a30e0e377498a42937a6319d4caced0",
-    "evaluator": "4f86f216ff0e43ac2ddf02a6cad17cce3bf7e04b6ac5fa8dca474fec4f88c38d",
+    "dataset": "617ff55d10202ff588545fa5010358693db8b7cc737175fce5e6e842eb7011e2",
+    "evaluator": "ff6b88132fbc80a0de0ec61958e5b74e7150affb844f6ee0681c74f4dafb7e83",
     "index": "a1efae6e6864cf87eb79cf306d1df078edcb8ba58e13a5a77bd607deaa8dfdab",
     "prompt": "db4de2adad84be900e8487f52ec29b30cc6eb9f5bd6d7c4848402e73d08a692e"
   },
@@ -36,12 +36,12 @@
     "measured_warm_ms_per_query": {
       "development": {
         "original": {
-          "median_ms": 1.0070705002362956,
-          "p95_ms": 1.8846970006052288
+          "median_ms": 0.997262499822682,
+          "p95_ms": 1.8225289995825733
         },
         "planned": {
-          "median_ms": 1.854912500220962,
-          "p95_ms": 6.002039999657427,
+          "median_ms": 1.8117039999197004,
+          "p95_ms": 4.984958000022743,
           "ranking_calls_per_query_median": 3.5,
           "ranking_calls_per_query_p95": 4.0,
           "variants_per_query_median": 2.5,
@@ -51,12 +51,12 @@
       },
       "holdout": {
         "original": {
-          "median_ms": 0.38697149966537836,
-          "p95_ms": 1.00867799937987
+          "median_ms": 0.36405599985300796,
+          "p95_ms": 1.0003639999922598
         },
         "planned": {
-          "median_ms": 0.8238690002144722,
-          "p95_ms": 4.165753000052064,
+          "median_ms": 0.8032259997889923,
+          "p95_ms": 4.343186000369315,
           "ranking_calls_per_query_median": 2.0,
           "ranking_calls_per_query_p95": 4.0,
           "variants_per_query_median": 1.0,
