@@ -11,7 +11,6 @@ from healthcare_rag.retrieval.candidates import (
     CandidateHit,
     EmbeddingModelIdentity,
     FusedCandidate,
-    RerankedCandidate,
     RerankerModelIdentity,
     VectorIndexIdentity,
 )
@@ -105,35 +104,6 @@ def test_fused_candidate_rejects_non_positive_rank_and_non_finite_score() -> Non
                 fused_rank=1,
                 fused_score=score,
             )
-
-
-def test_reranked_candidate_accepts_valid_values() -> None:
-    reranked = RerankedCandidate(
-        evidence_id="evidence-0001",
-        source_rank=1,
-        rerank_score=2.0,
-        normalized_score=0.88,
-    )
-    assert reranked.rerank_score == 2.0
-    assert reranked.normalized_score == 0.88
-
-
-def test_reranked_candidate_rejects_invalid_ranks_and_scores() -> None:
-    with pytest.raises(ValidationError):
-        RerankedCandidate(
-            evidence_id="evidence-0001", source_rank=0, rerank_score=0.0, normalized_score=0.5
-        )
-    with pytest.raises(ValidationError):
-        RerankedCandidate(
-            evidence_id="evidence-0001",
-            source_rank=1,
-            rerank_score=math.nan,
-            normalized_score=0.5,
-        )
-    with pytest.raises(ValidationError):
-        RerankedCandidate(
-            evidence_id="evidence-0001", source_rank=1, rerank_score=1.0, normalized_score=1.5
-        )
 
 
 def test_embedding_model_identity_validates_revision_and_dimension() -> None:

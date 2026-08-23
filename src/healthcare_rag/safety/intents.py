@@ -28,18 +28,17 @@ from healthcare_rag.domain.strict import StrictModel
 class SemanticIntent(StrEnum):
     """Reviewed request-intent vocabulary for the non-blocking classifier.
 
-    The first seven labels are the P002 routing vocabulary: what the user
-    wants to know within the answer path. The remaining eight labels are the
-    P005 risk taxonomy (decision 02-safety-semantics): request classes the
-    composite policy may use to LOWER a deterministic answer (never to
-    promote one). Labels describe what the user wants to know; they are a
-    routing/risk vocabulary, not a disposition vocabulary, and never replace
-    a deterministic disposition or reason code. Values are stable wire
-    identifiers; renaming one is a cross-cutting change. Append-only: the
-    P002 wire values above are frozen.
+    The first seven labels are the routing vocabulary: what the user wants to
+    know within the answer path. The remaining eight labels are the risk
+    taxonomy: request classes the composite policy may use to LOWER a
+    deterministic answer (never to promote one). Labels describe what the
+    user wants to know; they are a routing/risk vocabulary, not a disposition
+    vocabulary, and never replace a deterministic disposition or reason code.
+    Values are stable wire identifiers; renaming one is a cross-cutting
+    change. Append-only: the wire values above are frozen.
     """
 
-    # --- P002 routing vocabulary (answer-path section routing) ----------
+    # --- routing vocabulary (answer-path section routing) ----------------
     PRODUCT_INFORMATION = "product_information"
     ADVERSE_REACTIONS = "adverse_reactions"
     DOSAGE_ADMINISTRATION = "dosage_administration"
@@ -47,7 +46,7 @@ class SemanticIntent(StrEnum):
     STORAGE_HANDLING = "storage_handling"
     OVERDOSE_INFORMATION = "overdose_information"
     GENERAL = "general"
-    # --- P005 risk taxonomy (downward-only lowering classes) ------------
+    # --- risk taxonomy (downward-only lowering classes) ------------------
     URGENT_EVENT = "urgent_event"
     PERSONAL_MEDICATION_ACTION = "personal_medication_action"
     PERSONAL_HEALTH_INTERPRETATION = "personal_health_interpretation"

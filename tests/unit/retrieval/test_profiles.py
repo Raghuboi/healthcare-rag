@@ -92,6 +92,9 @@ def _weaviate_profile(**overrides: object) -> WeaviateHybridRerankedProfileV1:
         "candidate_depth": 20,
         "rerank_depth": 10,
         "final_depth": 4,
+        "rrf_k": 60,
+        "original_query_weight": 1.0,
+        "rewritten_query_weight": 0.25,
     }
     values.update(overrides)
     return WeaviateHybridRerankedProfileV1(**values)
@@ -121,6 +124,28 @@ def test_weaviate_profile_rejects_invalid_query_weights(weight: float) -> None:
         _weaviate_profile(original_query_weight=weight)
     with pytest.raises(ValidationError):
         _weaviate_profile(rewritten_query_weight=weight)
+
+
+def test_weaviate_profile_requires_explicit_fusion_constants() -> None:
+    # No pre-bake-off defaults: the fusion constants must be named by the
+    # adapter's configuration, never silently defaulted before the bake-off.
+    base = {
+        "embedding": EmbeddingModelIdentity(
+            model_id="all-MiniLM-L6-v2", model_revision=_REVISION, dimension=384
+        ),
+        "reranker": RerankerModelIdentity(model_id="cross-encoder", model_revision=_REVISION),
+        "index": VectorIndexIdentity(index_name="monograph_chunks", vectorizer="none"),
+        "hybrid_alpha": 0.5,
+        "candidate_depth": 20,
+        "rerank_depth": 10,
+        "final_depth": 4,
+    }
+    with pytest.raises(ValidationError):
+        WeaviateHybridRerankedProfileV1(**base)
+    with pytest.raises(ValidationError):
+        WeaviateHybridRerankedProfileV1(**base, rrf_k=60, original_query_weight=1.0)
+    with pytest.raises(ValidationError):
+        WeaviateHybridRerankedProfileV1(**base, rrf_k=60, rewritten_query_weight=0.25)
 
 
 def test_weaviate_profile_fingerprint_is_deterministic_and_sensitive() -> None:

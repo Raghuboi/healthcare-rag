@@ -8,12 +8,11 @@ until :class:`healthcare_rag.bootstrap.ApplicationRuntime` starts.
 The retrieval profile seam: :class:`Settings` selects one named profile from
 the retrieval vocabulary (:data:`healthcare_rag.retrieval.profiles.PROFILE_IDS`).
 ``lexical-baseline-v1`` maps to the accepted planned-BM25 runtime and is the
-default, so behavior is unchanged. ``weaviate-hybrid-reranked-v1`` is the
-target primary profile and is a configuration contract only: selecting it
-fails closed at construction because no Weaviate adapter exists yet. The
-strict, discriminated configuration types below (safety, generator/model,
-and the retrieval profiles) validate incompatible combinations before any
-I/O, and :meth:`Settings.build_retrieval_profile`,
+default, so behavior is unchanged. Any other profile is a configuration
+contract only: selecting one fails closed at construction because no adapter
+implements it yet. The strict, discriminated configuration types below
+(safety, generator/model, and the retrieval profiles) validate incompatible
+combinations before any I/O, and :meth:`Settings.build_retrieval_profile`,
 :meth:`Settings.build_generator_config`, and :meth:`Settings.build_safety_config`
 are the only ways the composition root reads them.
 """
@@ -102,10 +101,10 @@ class SemanticEnhancedSafetyConfig(StrictModel):
 
     mode: Literal["semantic-enhanced"] = "semantic-enhanced"
     classifier: SemanticClassifierModel
-    # Reviewed calibration (P005): class thresholds sit at 0.30-0.35; the
-    # floor must sit above them but below the confident band. Dev low-
-    # confidence rate is 0.0 at this floor; the blind holdout's lowest
-    # confident non-risk verdict is 0.56 (documented in the P005 result).
+    # Reviewed calibration: class thresholds sit at 0.30-0.35; the floor must
+    # sit above them but below the confident band. Dev low-confidence rate is
+    # 0.0 at this floor; the blind holdout's lowest confident non-risk verdict
+    # is 0.56.
     confidence_floor: float = Field(default=0.55, ge=0, le=1)
     route_bank: SemanticRouteBankConfig
     embedding_service_url: str | None = None
@@ -202,16 +201,16 @@ class Settings(BaseSettings):
     def _validate_profile_combinations(self) -> Settings:
         """Reject incompatible profile combinations before any I/O happens.
 
-        The weaviate-hybrid-reranked profile is part of the retrieval
-        vocabulary but no adapter implements it yet, so selecting it is a
-        configuration error. Semantic safety requires a pinned classifier
-        model and immutable revision; enabling it without them is a
-        configuration error.
+        Only the accepted baseline profile has an adapter today; every other
+        profile in the retrieval vocabulary is a configuration contract with
+        no implementation, so selecting one is a configuration error.
+        Semantic safety requires a pinned classifier model and immutable
+        revision; enabling it without them is a configuration error.
         """
-        if self.retrieval_profile == "weaviate-hybrid-reranked-v1":
+        if self.retrieval_profile != "lexical-baseline-v1":
             raise ValueError(
-                "retrieval profile 'weaviate-hybrid-reranked-v1' is not implemented: "
-                "no Weaviate adapter exists yet; keep retrieval_profile='lexical-baseline-v1'"
+                f"retrieval profile {self.retrieval_profile!r} is not implemented: "
+                "no adapter exists yet; keep retrieval_profile='lexical-baseline-v1'"
             )
         if self.semantic_safety_enabled and (
             self.semantic_classifier_model is None or self.semantic_classifier_revision is None
@@ -227,14 +226,14 @@ class Settings(BaseSettings):
 
         ``lexical-baseline-v1`` maps every material tuning setting onto the
         accepted planned-BM25 profile; the planner fingerprint is included so
-        the profile identity covers the reviewed planner tables. The
-        weaviate profile is rejected here too (defense in depth; the
-        constructor already rejects it).
+        the profile identity covers the reviewed planner tables. Any other
+        profile is rejected here too (defense in depth; the constructor
+        already rejects it).
         """
         if self.retrieval_profile != "lexical-baseline-v1":
             raise ValueError(
-                "retrieval profile 'weaviate-hybrid-reranked-v1' is not implemented: "
-                "no Weaviate adapter exists yet"
+                f"retrieval profile {self.retrieval_profile!r} is not implemented: "
+                "no adapter exists yet"
             )
         return LexicalBaselineProfileV1(
             retrieval_limit=self.retrieval_limit,

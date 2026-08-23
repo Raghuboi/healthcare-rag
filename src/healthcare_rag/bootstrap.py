@@ -110,12 +110,12 @@ class ApplicationRuntime:
             # startup; the request path performs no file reads or index work.
             index = load_local_corpus(settings.data_dir, settings.docs_dir)
             retriever: Retriever
-            if profile.kind == "weaviate-hybrid-reranked-v1":
+            if profile.kind != "lexical-baseline-v1":
                 # Unreachable through Settings validation (no adapter exists
-                # yet); kept exhaustive so the seam fails closed if bypassed.
+                # for any other profile yet); kept exhaustive so the seam
+                # fails closed if bypassed.
                 raise ValueError(
-                    "retrieval profile 'weaviate-hybrid-reranked-v1' is not "
-                    "implemented: no Weaviate adapter exists yet"
+                    f"retrieval profile {profile.kind!r} is not implemented: no adapter exists yet"
                 )
             if profile.query_planning_mode == "none":
                 # Kill switch: the original-only retriever, exactly as before.

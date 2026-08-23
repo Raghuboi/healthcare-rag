@@ -3,11 +3,13 @@
 Two profiles form the retrieval vocabulary of the product:
 
 - ``lexical-baseline-v1`` — the accepted planned-BM25 runtime (the eval
-  baseline records it under its eval-side label ``bm25-planned-v1``). Its
-  ``fingerprint`` names every material setting: the retrieval limit, the BM25
-  ``k1``/``b`` constants (frozen at the ``retrieval/lexical.py`` primitive
-  defaults), the query-planning mode/depth/weight/RRF-k, and the reviewed
-  planner-table digest (:func:`planner_sha256`).
+  harness records the same runtime under its eval-side label
+  ``bm25-planned-v1``; that label is eval-owned and documented as an alias in
+  ADR-0006). Its ``fingerprint`` names every material setting: the retrieval
+  limit, the BM25 ``k1``/``b`` constants (frozen at the
+  ``retrieval/lexical.py`` primitive defaults), the query-planning
+  mode/depth/weight/RRF-k, and the reviewed planner-table digest
+  (:func:`planner_sha256`).
 - ``weaviate-hybrid-reranked-v1`` — the target primary profile: pinned
   embedding/reranker model identities, a pinned vector-index identity,
   Weaviate hybrid ``alpha``, the outer weighted-RRF constants over the
@@ -15,14 +17,17 @@ Two profiles form the retrieval vocabulary of the product:
   ``final_depth <= rerank_depth <= candidate_depth`` ladder. It is a
   configuration contract only — no Weaviate or model call exists yet, and
   selecting it in :class:`healthcare_rag.settings.Settings` fails closed
-  until an adapter implements it.
+  until an adapter implements it. Its material settings carry no defaults:
+  the fusion constants and depths are named by the adapter's configuration
+  when the profile is built, so no pre-bake-off value is committed as if
+  reviewed.
 
 Every profile is a strict, frozen model whose ``fingerprint`` digests every
 material option, so any reviewed change is visible without re-deriving it.
 The embedding-client protocol (``EmbeddingClient``) is the runtime face of
 the pinned embedding identity: adapters implement it, the core never imports
-an SDK, and it sits below the application ports. The rerank-client and
-reranking-stage protocols live in ``healthcare_rag.retrieval.reranking``.
+an SDK, and it sits below the application ports. The rerank-client protocol
+lives in ``healthcare_rag.retrieval.reranking``.
 """
 
 from __future__ import annotations
@@ -115,8 +120,11 @@ class WeaviateHybridRerankedProfileV1(StrictModel):
     ``rewritten_query_weight``) that fuse the original-query and
     rewritten-query searches exactly like the lexical profile fuses its
     variants. This profile is a configuration contract: no Weaviate or model
-    call exists yet, and the runtime rejects selecting it until an adapter
-    implements it.
+    call exists yet, the runtime rejects selecting it until an adapter
+    implements it, and none of its material settings carry defaults — the
+    depths, weights, and ``rrf_k`` are named explicitly by the adapter's
+    configuration when the profile is built, so no pre-bake-off value is
+    committed as if reviewed.
     """
 
     schema_version: Literal[1] = PROFILE_SCHEMA_VERSION
@@ -129,9 +137,9 @@ class WeaviateHybridRerankedProfileV1(StrictModel):
     candidate_depth: int = Field(gt=0)
     rerank_depth: int = Field(gt=0)
     final_depth: int = Field(gt=0)
-    rrf_k: int = Field(default=60, gt=0)
-    original_query_weight: float = Field(default=1.0, gt=0)
-    rewritten_query_weight: float = Field(default=0.25, gt=0)
+    rrf_k: int = Field(gt=0)
+    original_query_weight: float = Field(gt=0)
+    rewritten_query_weight: float = Field(gt=0)
 
     @field_validator("hybrid_alpha", "original_query_weight", "rewritten_query_weight")
     @classmethod

@@ -42,13 +42,13 @@ RISK_INTENTS: frozenset[SemanticIntent] = frozenset(
 class SemanticRouteBankConfig(StrictModel):
     """Pinned, fingerprinted configuration for the embedding route bank.
 
-    Records every material option of the centroid/exemplar route bank
-    (decision 02-safety-semantics): the strategy, per-class similarity
-    thresholds, the winner/runner-up margin that opens the low-margin band,
-    and the route version. The pinned model identity and the example
-    IDs/hashes live with the route-example dataset; the adapter fingerprints
-    the whole reviewed configuration (model + route version + thresholds +
-    margin + example IDs/hashes) so any change is visible.
+    Records every material option of the centroid/exemplar route bank: the
+    strategy, per-class similarity thresholds, the winner/runner-up margin
+    that opens the low-margin band, and the route version. The pinned model
+    identity and the example IDs/hashes live with the route-example dataset;
+    the adapter fingerprints the whole reviewed configuration (model + route
+    version + thresholds + margin + example IDs/hashes) so any change is
+    visible.
     """
 
     route_version: str = Field(min_length=1, max_length=64)

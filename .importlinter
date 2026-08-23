@@ -102,7 +102,7 @@ forbidden_modules =
     evals
     tests
     pydantic_settings
-# P005: the semantic safety adapters implement the safety protocols
+# The semantic safety adapters implement the safety protocols
 # (safety/semantic.py, safety/intents.py) and compose the deterministic
 # SafetyPolicy, so the named adapters/safety package is the single exception
 # to the adapters-never-safety direction. It still never imports settings,
@@ -137,7 +137,7 @@ forbidden_modules =
 # rejected experiments, so Docling/Transformers/PyTorch/NumPy/
 # sentence-transformers/huggingface-hub are banned repo-wide.
 #
-# P002 (ADR-0006) re-opens the semantic stack as the primary product and
+# ADR-0006 re-opens the semantic stack as the primary product and
 # reserves the future SDKs for their named adapters BEFORE any SDK is added:
 # `weaviate`/`weaviate_client` may only ever be imported by
 # adapters/retrieval/weaviate.py and `mcp` only by the MCP inbound adapter

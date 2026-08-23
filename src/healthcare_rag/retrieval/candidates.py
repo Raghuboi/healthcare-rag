@@ -1,13 +1,12 @@
 """Frozen retrieval candidate values shared by every retrieval stage.
 
-``CandidateHit``, ``FusedCandidate``, and ``RerankedCandidate`` are the
-candidate identity contracts of the semantic retrieval pipeline: one evidence
-ID ranked by one source, its weighted-RRF fusion, and its bounded reranking
-result. Every value is a strict, frozen Pydantic model so candidates from
-untrusted backends (Weaviate scores, reranker logits) fail closed at the
-trust boundary before they reach fusion or reranking arithmetic — non-finite
-scores, out-of-range normalized scores, and non-positive ranks are rejected
-at construction.
+``CandidateHit`` and ``FusedCandidate`` are the candidate identity contracts
+of the semantic retrieval pipeline: one evidence ID ranked by one source, and
+its weighted-RRF fusion. Every value is a strict, frozen Pydantic model so
+candidates from untrusted backends (Weaviate scores, reranker logits) fail
+closed at the trust boundary before they reach fusion or reranking arithmetic
+— non-finite scores, out-of-range normalized scores, and non-positive ranks
+are rejected at construction.
 
 ``CandidateSource`` labels the retrieval source that produced a candidate.
 Labels are source vocabularies, not providers: ``sparse`` covers any lexical
@@ -22,6 +21,10 @@ revision of every model and index a profile may reference; they are values
 here so both ``retrieval/profiles.py`` and the future adapters share one
 identity contract. Revisions are immutable commit-style digests
 (40-64 lowercase hex), so a model or index build is reproducible by identity.
+Reranked candidates are not a separate value: the reranking stage consumes
+:class:`RerankScore` values and writes the bounded diagnostic back onto the
+domain ``Evidence`` score (``retrieval/reranking.py``), so no duplicated
+candidate representation exists.
 """
 
 from __future__ import annotations
@@ -94,31 +97,6 @@ class FusedCandidate(StrictModel):
         """Reject non-finite fused scores before they reach reranking."""
         if not math.isfinite(value):
             raise ValueError("fused_score must be finite")
-        return value
-
-
-class RerankedCandidate(StrictModel):
-    """One bounded-input candidate and its finite reranker scores.
-
-    ``source_rank`` is the candidate's 1-based position in the bounded input
-    the reranker received; ``rerank_score`` is the reranker's native logit
-    and must be finite; ``normalized_score`` is the sigmoid-bounded ``[0, 1]``
-    diagnostic projection. Identity (``evidence_id``) and rank are validated
-    against the bounded input by ``apply_rerank_scores`` in
-    ``healthcare_rag.retrieval.reranking``, never trusted on their own.
-    """
-
-    evidence_id: str = Field(min_length=EVIDENCE_ID_MIN, max_length=EVIDENCE_ID_MAX)
-    source_rank: int = Field(ge=1)
-    rerank_score: float
-    normalized_score: float = Field(ge=0, le=1)
-
-    @field_validator("rerank_score")
-    @classmethod
-    def _finite_rerank_score(cls, value: float) -> float:
-        """Reject non-finite reranker logits before they reach any arithmetic."""
-        if not math.isfinite(value):
-            raise ValueError("rerank_score must be finite")
         return value
 
 

@@ -9,9 +9,7 @@ from pydantic import ValidationError
 
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
-from healthcare_rag.retrieval.candidates import FusedCandidate
 from healthcare_rag.retrieval.reranking import (
-    CandidateReranker,
     RerankClient,
     RerankScore,
     apply_rerank_scores,
@@ -26,15 +24,6 @@ def _evidence(evidence_id: str, score: float = 0.0) -> Evidence:
         page_numbers=(3,),
         text="Synthetic monograph text.",
         score=score,
-    )
-
-
-def _fused(evidence_id: str, rank: int) -> FusedCandidate:
-    return FusedCandidate(
-        evidence_id=evidence_id,
-        sources=("sparse", "dense"),
-        fused_rank=rank,
-        fused_score=0.016,
     )
 
 
@@ -132,18 +121,6 @@ def test_apply_rerank_scores_rejects_duplicate_candidates_and_bad_depth() -> Non
         apply_rerank_scores((), (), rerank_depth=0)
 
 
-class _NoopReranker:
-    """No-op CandidateReranker stand-in: identity scores in input order."""
-
-    async def rerank(
-        self, query: str, candidates: tuple[FusedCandidate, ...]
-    ) -> tuple[RerankScore, ...]:
-        return tuple(
-            RerankScore(evidence_id=item.evidence_id, source_rank=index, raw_score=0.0)
-            for index, item in enumerate(candidates, start=1)
-        )
-
-
 class _NoopRerankClient:
     """No-op RerankClient stand-in: one zero score per input text."""
 
@@ -151,14 +128,11 @@ class _NoopRerankClient:
         return tuple(0.0 for _ in texts)
 
 
-def test_reranker_protocols_accept_noop_fakes() -> None:
-    assert isinstance(_NoopReranker(), CandidateReranker)
+def test_rerank_client_protocol_accepts_a_noop_fake() -> None:
     assert isinstance(_NoopRerankClient(), RerankClient)
 
 
 @pytest.mark.asyncio
-async def test_noop_reranker_returns_identity_scores() -> None:
-    candidates = (_fused("evidence-0001", 1), _fused("evidence-0002", 2))
-    scores = await _NoopReranker().rerank("storage", candidates)
-    assert [item.evidence_id for item in scores] == ["evidence-0001", "evidence-0002"]
-    assert all(item.source_rank == index for index, item in enumerate(scores, start=1))
+async def test_noop_rerank_client_returns_one_score_per_text() -> None:
+    scores = await _NoopRerankClient().rerank("storage", ("one", "two", "three"))
+    assert scores == (0.0, 0.0, 0.0)

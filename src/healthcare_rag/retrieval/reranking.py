@@ -1,4 +1,4 @@
-"""Pure bounded reranking contracts: identity preservation and stage protocols.
+"""Pure bounded reranking contracts: identity preservation and the client boundary.
 
 A reranker receives a bounded tuple of existing candidates plus one finite
 score per bounded candidate and must return every input ID exactly once — no
@@ -12,12 +12,12 @@ reranker score; ``apply_rerank_scores`` applies the scores to a bounded
 prefix of the candidates and writes the sigmoid-bounded ``[0, 1]`` diagnostic
 score back to ``Evidence.score``.
 
-``CandidateReranker`` is the internal reranking-stage protocol below the
-application ports: it consumes fused candidates and returns one score per
-bounded candidate, which the stage validates through
-:func:`apply_rerank_scores`. ``RerankClient`` is the raw provider-client
-boundary (one finite score per input text, in order); the stage pairs those
-scores with candidate identities — the client's pairing is never trusted.
+``RerankClient`` is the raw provider-client boundary (one finite score per
+input text, in order); the reranking stage pairs those scores with candidate
+identities — the client's pairing is never trusted. There is deliberately no
+stage protocol: the stage is a concrete composition of
+:func:`apply_rerank_scores` over a client, written when the reranking
+adapter lands, so no interface exists before its implementation.
 """
 
 from __future__ import annotations
@@ -29,11 +29,7 @@ from pydantic import Field, field_validator
 
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.strict import StrictModel
-from healthcare_rag.retrieval.candidates import (
-    EVIDENCE_ID_MAX,
-    EVIDENCE_ID_MIN,
-    FusedCandidate,
-)
+from healthcare_rag.retrieval.candidates import EVIDENCE_ID_MAX, EVIDENCE_ID_MIN
 
 
 class RerankScore(StrictModel):
@@ -114,25 +110,6 @@ def apply_rerank_scores(
     ):
         raise ValueError("reranking failed candidate identity preservation")
     return output
-
-
-@runtime_checkable
-class CandidateReranker(Protocol):
-    """Internal learned-reranking stage boundary (below the application ports).
-
-    The stage receives the fused candidates of one retrieval and returns one
-    finite score per bounded candidate; identity preservation is enforced by
-    :func:`apply_rerank_scores`, never by the provider. The stage resolves
-    candidate evidence text through the startup index, and reranking runs
-    only after safety/product routing has approved the untouched original.
-    Provider faults map to the application error taxonomy by the adapter.
-    """
-
-    async def rerank(
-        self, query: str, candidates: tuple[FusedCandidate, ...]
-    ) -> tuple[RerankScore, ...]:
-        """Score every bounded candidate; identity-preserving and finite."""
-        ...
 
 
 @runtime_checkable
