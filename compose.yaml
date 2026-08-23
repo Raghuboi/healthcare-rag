@@ -1,0 +1,209 @@
+# First-class Docker Compose product stack for the healthcare-rag demo.
+#
+# Topology:
+#   weaviate              canonical object/index storage (HTTP 8080 + gRPC 50051)
+#   embedding-service     Qwen3-Embedding-0.6B via Hugging Face TEI (HTTP 8001)
+#   reranker-service      gte-multilingual-reranker-base via TEI (HTTP 8002)
+#   healthcare-rag-service  the packaged app wheel (no host port; exec-only)
+#   model-gateway         OPTIONAL OpenAI-compatible generation endpoint (profile:
+#                         `model-gateway`); required only for OpenAI-compatible
+#                         query rewrite / adjudication demos.
+#
+# All external ports bind to 127.0.0.1 only; nothing is exposed beyond the
+# local loopback. All images are pinned by tag AND digest; no :latest tags.
+# See docs/operations.md for the demo workflow and readiness contract.
+
+name: healthcare-rag-demo
+
+x-tei-healthcheck: &tei-healthcheck
+  test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/health >/dev/null || exit 1"]
+  interval: 15s
+  timeout: 5s
+  retries: 30
+  start_period: 180s
+
+x-model-cache: &model-cache
+  - type: volume
+    source: model-cache
+    target: /data
+
+services:
+  weaviate:
+    image: semitechnologies/weaviate:1.39.0@sha256:7660940e14fabb70429d6cd625600147aef8ed8aa576525baa22b4f00a4556b2
+    command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
+    environment:
+      # Anonymous access is acceptable ONLY because every published port binds
+      # to 127.0.0.1 (loopback). Never publish weaviate ports on 0.0.0.0.
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      # Bring-your-own-vectors: the application computes vectors (decision
+      # 04-weaviate-and-model-services); Weaviate never vectorizes.
+      ENABLE_MODULES: ""
+      DEFAULT_VECTORIZER_MODULE: "none"
+      # Fail closed: no implicit class creation; P004 provisions the schema.
+      AUTOSCHEMA_ENABLED: "false"
+      CLUSTER_HOSTNAME: "node1"
+      QUERY_DEFAULTS_LIMIT: "25"
+      DISABLE_TELEMETRY: "true"
+      LOG_LEVEL: "warning"
+      DISK_USE_WARNING_PERCENT: "80"
+      DISK_USE_READONLY_PERCENT: "95"
+    ports:
+      - "127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}:8080"
+      - "127.0.0.1:${WEAVIATE_GRPC_PORT:-50051}:50051"
+    volumes:
+      - weaviate-data:/var/lib/weaviate
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --no-verbose --tries=1 --spider http://127.0.0.1:8080/v1/.well-known/ready >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2g
+
+  embedding-service:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07
+    command:
+      - --model-id
+      - Qwen/Qwen3-Embedding-0.6B
+      - --revision
+      - 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+      - --port
+      - "80"
+      - --max-batch-tokens
+      - "4096"
+      - --max-concurrent-requests
+      - "32"
+    environment:
+      # Optional: set HF_TOKEN in .env for gated models (not required here).
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes: *model-cache
+    ports:
+      - "127.0.0.1:${EMBEDDING_PORT:-8001}:80"
+    healthcheck: *tei-healthcheck
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          # float32 CPU warmup spikes past 4g (observed cgroup OOM kill);
+          # 8g covers the max-sequence warmup forward pass.
+          memory: 8g
+
+  reranker-service:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07
+    command:
+      - --model-id
+      - Alibaba-NLP/gte-multilingual-reranker-base
+      - --revision
+      - 8215cf04918ba6f7b6a62bb44238ce2953d8831c
+      # Task is auto-detected by TEI from the model config (no --task flag
+      # in TEI >= 1.9); this model is a cross-encoder, served on /rerank.
+      - --port
+      - "80"
+      - --max-batch-tokens
+      - "4096"
+      - --max-concurrent-requests
+      - "32"
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes: *model-cache
+    ports:
+      - "127.0.0.1:${RERANKER_PORT:-8002}:80"
+    healthcheck: *tei-healthcheck
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          # float32 CPU warmup spikes past 4g (observed cgroup OOM kill);
+          # 8g covers the max-sequence warmup forward pass.
+          memory: 8g
+
+  healthcare-rag-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: healthcare-rag:0.2.0
+    environment:
+      # Current runtime: deterministic policy + lexical-baseline-v1. The
+      # weaviate-hybrid-reranked-v1 profile and the service endpoints below
+      # are the documented contract for P004/P008; Settings ignores unknown
+      # variables today (extra="ignore"), so they are inert until consumed.
+      GENERATOR: extractive
+      RETRIEVAL_PROFILE: lexical-baseline-v1
+      WEAVIATE_HTTP_URL: http://weaviate:8080
+      WEAVIATE_GRPC_URL: weaviate:50051
+      EMBEDDING_BASE_URL: http://embedding-service:80
+      RERANKER_BASE_URL: http://reranker-service:80
+    # The app ships no long-running server until P009 (MCP/HTTP). The CLI
+    # interactive loop is the service process; stdin_open keeps its stdin pipe
+    # open so input() blocks instead of hitting EOF. Query the app with:
+    #   docker compose exec -T healthcare-rag-service healthcare-rag "<query>"
+    stdin_open: true
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/app-healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      weaviate:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512m
+
+  model-gateway:
+    # Optional: OpenAI-compatible generation endpoint for query rewrite /
+    # adjudication demos. Heavy (~10 GB image, needs a GPU in practice).
+    # Enable with:  docker compose --profile model-gateway up -d
+    profiles: ["model-gateway"]
+    image: vllm/vllm-openai:v0.27.1
+    command:
+      - --model
+      - ${MODEL_GATEWAY_MODEL:-Qwen/Qwen3-0.6B-Instruct}
+      - --served-model-name
+      - model-gateway
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --max-model-len
+      - "8192"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - model-cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 300s
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+        limits:
+          cpus: "8.0"
+          memory: 16g
+
+volumes:
+  weaviate-data:
+    name: healthcare-rag-demo-weaviate-data
+  model-cache:
+    name: healthcare-rag-demo-model-cache

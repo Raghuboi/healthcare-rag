@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept compare-query-planning secret-scan package-smoke mutation-probes check-fast check release-check audit
+.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept compare-query-planning secret-scan package-smoke mutation-probes check-fast check release-check audit demo-up demo-up-gpu demo-index demo-ready demo-down demo-reset demo-logs
 
 sync:
 	uv sync --locked
@@ -69,3 +69,32 @@ release-check: check package-smoke
 
 audit:
 	uv run pip-audit
+
+# ---------------------------------------------------------------------------
+# Demo stack: first-class Docker Compose product stack (docs/operations.md).
+# CPU is the default profile; GPU overrides via compose.gpu.yaml. All images
+# are pinned by tag AND digest; every external port binds to 127.0.0.1.
+# ---------------------------------------------------------------------------
+COMPOSE ?= docker compose
+COMPOSE_GPU ?= docker compose -f compose.yaml -f compose.gpu.yaml
+
+demo-up: ## start the CPU demo stack and wait for readiness
+	$(COMPOSE) up -d --wait --wait-timeout 1200
+
+demo-up-gpu: ## start the GPU demo stack and wait for readiness
+	$(COMPOSE_GPU) up -d --wait --wait-timeout 1200
+
+demo-index: ## verify corpus/index state inside the running stack (fail-closed)
+	./scripts/demo/index.sh
+
+demo-ready: ## full fail-closed readiness gate (services, models, Weaviate, corpus, smoke)
+	./scripts/demo/ready.sh
+
+demo-down: ## stop the demo stack (keep named volumes)
+	$(COMPOSE) down
+
+demo-reset: ## stop the demo stack and delete named volumes (full reset)
+	$(COMPOSE) down -v --remove-orphans
+
+demo-logs: ## tail logs from all demo services
+	$(COMPOSE) logs -f --tail=100

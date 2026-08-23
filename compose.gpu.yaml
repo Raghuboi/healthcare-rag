@@ -1,0 +1,62 @@
+# GPU override for the demo stack: swap the TEI CPU images for the pinned CUDA
+# builds and give the model services GPU access. Use:
+#
+#   docker compose -f compose.yaml -f compose.gpu.yaml up -d --wait
+#   make demo-up-gpu
+#
+# Expected hardware: any recent NVIDIA GPU with >= 8 GB VRAM (validated on
+# RTX 3090 / 4090). The CUDA image is digest-pinned to the same TEI 1.9.3
+# release as the CPU image.
+
+services:
+  embedding-service:
+    image: ghcr.io/huggingface/text-embeddings-inference:1.9.3@sha256:536efce2a0dc0acd0336d683ef1b81fcf900f76c8fb850e25a6d48a54a97df91
+    command:
+      - --model-id
+      - Qwen/Qwen3-Embedding-0.6B
+      - --revision
+      - 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+      - --port
+      - "80"
+      - --dtype
+      - float16
+      - --max-batch-tokens
+      - "4096"
+      - --max-concurrent-requests
+      - "64"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+        limits:
+          cpus: "4.0"
+          memory: 8g
+
+  reranker-service:
+    image: ghcr.io/huggingface/text-embeddings-inference:1.9.3@sha256:536efce2a0dc0acd0336d683ef1b81fcf900f76c8fb850e25a6d48a54a97df91
+    command:
+      - --model-id
+      - Alibaba-NLP/gte-multilingual-reranker-base
+      - --revision
+      - 8215cf04918ba6f7b6a62bb44238ce2953d8831c
+      - --port
+      - "80"
+      - --dtype
+      - float16
+      - --max-batch-tokens
+      - "4096"
+      - --max-concurrent-requests
+      - "64"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+        limits:
+          cpus: "4.0"
+          memory: 8g
