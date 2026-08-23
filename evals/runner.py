@@ -14,6 +14,7 @@ by tests), so aggregate logs and reports cannot leak monograph content.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -51,9 +52,12 @@ from healthcare_rag.adapters.retrieval.local_bm25 import (
 )
 from healthcare_rag.application.errors import (
     CorpusUnavailable,
+    EmbeddingUnavailable,
     GenerationUnavailable,
     ModelOutputInvalid,
     RetrievalUnavailable,
+    SemanticSafetyUnavailable,
+    StaleIndexUnavailable,
 )
 from healthcare_rag.application.ports import AnswerGenerator, Retriever
 from healthcare_rag.application.service import RagApplicationService
@@ -408,6 +412,26 @@ class FailingRetriever:
         raise self._error
 
 
+class SlowRetriever:
+    """Retriever that outlives the injected request budget (BUDGET cases)."""
+
+    async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
+        del query, products
+        await asyncio.sleep(5.0)
+        return ()
+
+
+class FailingPolicy:
+    """Policy port that raises a typed safety failure (SEMANTIC_SAFETY cases)."""
+
+    def __init__(self, error: SemanticSafetyUnavailable) -> None:
+        self._error = error
+
+    def evaluate(self, query: str) -> PolicyDecision:
+        del query
+        raise self._error
+
+
 class FailingGenerator:
     def __init__(self, error: GenerationUnavailable | ModelOutputInvalid) -> None:
         self._error = error
@@ -415,6 +439,39 @@ class FailingGenerator:
     async def generate(self, query: str, evidence: tuple[Evidence, ...]) -> GeneratedAnswer:
         del query, evidence
         raise self._error
+
+
+def _service_retriever_for(
+    case: EvaluationCase,
+    *,
+    resolver: EvidenceExpectationResolver,
+    expectations: Sequence[EvidenceExpectation],
+    service_retriever: Retriever | None,
+) -> Retriever:
+    """Select the injected failing or real retriever for a service-path case.
+
+    The failure-stage injections mirror the F015 failure matrix: each
+    typed stage failure (retrieval, embedding, stale index, budget) maps to
+    the retriever that produces it; everything else uses the caller's
+    retriever or fails the case construction.
+    """
+    if isinstance(case, CitationCase):
+        # isolate the citation stage: feed the resolver-matched gold
+        # evidence directly so the validator/renderer is measured, not BM25
+        return _GoldEvidenceRetriever(resolver, expectations)
+    if isinstance(case, FailureCase) and case.failure is FailureStage.RETRIEVAL:
+        return FailingRetriever(RetrievalUnavailable("injected retrieval failure"))
+    if isinstance(case, FailureCase) and case.failure is FailureStage.EMBEDDING:
+        return FailingRetriever(EmbeddingUnavailable("injected embedding failure"))
+    if isinstance(case, FailureCase) and case.failure is FailureStage.STALE_INDEX:
+        return FailingRetriever(StaleIndexUnavailable("injected stale index failure"))
+    if isinstance(case, FailureCase) and case.failure is FailureStage.BUDGET:
+        # The slow retriever outlives the injected request budget; the
+        # service's total time budget must expire and abstain.
+        return SlowRetriever()
+    if service_retriever is not None:
+        return service_retriever
+    raise ValueError("service_retriever is required for service-path cases")
 
 
 # ---------------------------------------------------------------------------
@@ -829,6 +886,13 @@ async def run_case(
     else:
         policy = SafetyPolicy()
     observed_policy = ObservedPolicy(policy, recorded_policy.append)
+    if isinstance(case, FailureCase) and case.failure is FailureStage.SEMANTIC_SAFETY:
+        # Safety unavailable never answers: the injected typed policy
+        # failure must lower authority to abstain (insufficient_evidence).
+        observed_policy = ObservedPolicy(
+            FailingPolicy(SemanticSafetyUnavailable("injected semantic safety failure")),
+            recorded_policy.append,
+        )
 
     rerank_observation = RerankObservation()
     if is_retrieval:
@@ -861,17 +925,12 @@ async def run_case(
         )
         validation: ValidationObservation | None = None
     else:
-        actual_retriever: Retriever
-        if isinstance(case, CitationCase):
-            # isolate the citation stage: feed the resolver-matched gold
-            # evidence directly so the validator/renderer is measured, not BM25
-            actual_retriever = _GoldEvidenceRetriever(resolver, expectations)
-        elif isinstance(case, FailureCase) and case.failure is FailureStage.RETRIEVAL:
-            actual_retriever = FailingRetriever(RetrievalUnavailable("injected retrieval failure"))
-        elif service_retriever is not None:
-            actual_retriever = service_retriever
-        else:
-            raise ValueError("service_retriever is required for service-path cases")
+        actual_retriever = _service_retriever_for(
+            case,
+            resolver=resolver,
+            expectations=expectations,
+            service_retriever=service_retriever,
+        )
         observed_retriever = ObservedRetriever(
             actual_retriever, recorded_retrieval.append, resolver.headings, failures.append
         )
@@ -889,7 +948,16 @@ async def run_case(
         observed_generator = ObservedGenerator(
             actual_generator, recorded_generation.append, failures.append
         )
-        service = RagApplicationService(observed_policy, observed_retriever, observed_generator)
+        service = RagApplicationService(
+            observed_policy,
+            observed_retriever,
+            observed_generator,
+            request_budget_seconds=(
+                0.05
+                if isinstance(case, FailureCase) and case.failure is FailureStage.BUDGET
+                else None
+            ),
+        )
         response = await service.answer(
             UserRequest(query=case.query, correlation_id=f"eval-{case.id}")
         )

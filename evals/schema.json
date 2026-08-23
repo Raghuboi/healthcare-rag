@@ -422,7 +422,11 @@
       "enum": [
         "retrieval",
         "generation",
-        "model_output"
+        "model_output",
+        "safety",
+        "embedding",
+        "stale_index",
+        "budget"
       ],
       "title": "FailureStage",
       "type": "string"

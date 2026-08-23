@@ -216,11 +216,13 @@ async def test_weaviate_profile_builds_the_primary_retriever_and_closes_it(
         limit: int,
         corpus_fingerprint: str,
         document_count: int,
+        retry: object = None,
     ) -> _FakeWeaviateRetriever:
         seen["profile"] = profile
         seen["limit"] = limit
         seen["corpus_fingerprint"] = corpus_fingerprint
         seen["document_count"] = document_count
+        seen["retry"] = retry
         return fake
 
     monkeypatch.setattr(bootstrap_module, "build_weaviate_retriever", fake_build)

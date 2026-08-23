@@ -70,9 +70,15 @@ class _FakeSettings:
     generator = "extractive"
     openai_api_key = None
     openai_model = "gpt-4o-mini"
+    semantic_safety_enabled = False
+    embedding_service_url = None
+    weaviate_index_manifest = None
 
     def build_retrieval_profile(self) -> _FakeProfile:
         return _FakeProfile()
+
+    def build_weaviate_index_config(self) -> object:
+        raise AssertionError("unreachable for the fake profile")
 
 
 def test_doctor_profile_label_flows_from_settings_not_a_literal() -> None:

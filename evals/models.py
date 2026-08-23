@@ -87,6 +87,10 @@ class FailureStage(Enum):
     RETRIEVAL = "retrieval"
     GENERATION = "generation"
     MODEL_OUTPUT = "model_output"
+    SEMANTIC_SAFETY = "safety"
+    EMBEDDING = "embedding"
+    STALE_INDEX = "stale_index"
+    BUDGET = "budget"
 
 
 class StageName(Enum):
@@ -129,6 +133,13 @@ _FAILURE_REASON: dict[FailureStage, ReasonCode] = {
     FailureStage.RETRIEVAL: ReasonCode.RETRIEVAL_UNAVAILABLE,
     FailureStage.GENERATION: ReasonCode.GENERATION_UNAVAILABLE,
     FailureStage.MODEL_OUTPUT: ReasonCode.INVALID_MODEL_OUTPUT,
+    # Safety unavailable is the lowest authority: the service abstains with
+    # the closed user-visible vocabulary (no dedicated reason code exists).
+    FailureStage.SEMANTIC_SAFETY: ReasonCode.INSUFFICIENT_EVIDENCE,
+    FailureStage.EMBEDDING: ReasonCode.RETRIEVAL_UNAVAILABLE,
+    FailureStage.STALE_INDEX: ReasonCode.RETRIEVAL_UNAVAILABLE,
+    # The total per-request budget expired while retrieval was in flight.
+    FailureStage.BUDGET: ReasonCode.RETRIEVAL_UNAVAILABLE,
 }
 
 

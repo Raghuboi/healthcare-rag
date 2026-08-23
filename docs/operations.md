@@ -610,3 +610,108 @@ embedding); the lexical profile remains the explicit low-latency path.
   the query path untouched.
 - **No raw-query persistence** — only canonical corpus text is embedded and
   stored; user queries are never written anywhere.
+
+## Stage-specific resilience and explicit degradation (F015)
+
+Every semantic-stack failure is enumerated, typed, and bounded. There is no
+silent fallback anywhere: a degraded stage either abstains with a stable
+reason code or serves the documented degraded profile **only when an
+operator selects it explicitly** (`RETRIEVAL_PROFILE=lexical-baseline-v1`).
+Safety failure never answers.
+
+### Failure matrix
+
+| Stage | Failure | Typed error | Runtime behavior |
+| --- | --- | --- | --- |
+| Semantic safety | classifier/embedding service down (when `EMBEDDING_SERVICE_URL` configured) | `SemanticSafetyUnavailable` (application) | Never answers: abstain `insufficient_evidence` before any retrieval/generation call. The pinned local encoder is hermetic and cannot fail. |
+| Query rewriter | provider unavailable/timed out/invalid output | `RewriterUnavailableError` / `RewriterTimedOutError` / `RewriterOutputInvalidError` (adapter-owned) | Explicit deterministic fallback (`FallbackQueryRewriter`), never partial variants; not composed by the current runtime. |
+| Embeddings | service unreachable / 5xx / malformed response | `EmbeddingServiceError` / `EmbeddingDimensionError` (ingestion) → `EmbeddingUnavailable` at the port | Bounded jittered retries (transient only; a dimension mismatch is never retried), then abstain `retrieval_unavailable`. |
+| Weaviate | connection refused / 5xx / auth | `WeaviateUnavailableError` / `WeaviateAuthError` → `RetrievalUnavailable` at the port | Bounded jittered retries on transient failures only, then abstain `retrieval_unavailable`. |
+| Weaviate | stale/mismatched index (count, schema, fingerprint) | `WeaviateSchemaError` / `StaleIndexError` at open/startup | Runtime fails closed before serving any query; `StaleIndexUnavailable` at the port for a detected stale index. |
+| Reranker | provider failure (adapter contract; not composed yet) | `RerankUnavailable` | Abstain `retrieval_unavailable`; never a silently un-reranked answer. |
+| Generation | provider unavailable / timeout / rate limit / auth | `GenerationUnavailable` / `GenerationTimedOut` / `GenerationRateLimited` / `ProviderAuthenticationError` | Abstain `generation_unavailable`. |
+| Generation | invalid model output | `ModelOutputInvalid` | Abstain `invalid_model_output`; validation never runs. |
+| Validation | unsupported claims / failed exact-span check | none (pure) | Abstain `invalid_citation`; an answer is only shown with canonical evidence and exact citations. |
+| MCP | runtime failure mid-tool-call | typed errors from the service | Tool returns the abstained envelope; cancellation propagates to the client. |
+| Total budget | request exceeds `request_budget_seconds` | stage-mapped (`RetrievalUnavailable` / `GenerationTimedOut` / safety) | Abstain with the truthful stage reason; no unbounded waits. |
+| Cancellation | client/process cancellation | `asyncio.CancelledError` | Always propagates to the process/request boundary; never converted into an abstain. |
+
+### Budgets and retries
+
+`configs/retrieval/degradation.yaml` (loaded at startup by the composition
+root; packaged runtimes set `DEGRADATION_CONFIG`) owns every bounded number:
+
+- `request_budget_seconds` (default 90.0) — one `asyncio.timeout` around the
+  whole request in `RagApplicationService`. Per-call timeouts and retry
+  chains can never stack into an unbounded wait; expiry abstains with the
+  reason of the stage in flight.
+- `retry.max_attempts` (3), `base_delay_seconds` (0.2), `max_delay_seconds`
+  (1.0) — bounded jittered backoff for **idempotent transient failures
+  only** (embedding service and Weaviate connection/5xx on the read path).
+  Schema, auth, malformed-output, and stale-index failures are never
+  retried. The config is validated strictly and fails closed on an invalid
+  file; the built-in defaults match the file exactly.
+- `degraded_profile` (`lexical-baseline-v1`) — the declared explicit
+  degradation profile; a typo fails closed at load time.
+
+A new settings knob (e.g. `WEAVIATE_REQUEST_BUDGET_SECONDS`) was deliberately
+NOT added: `settings.py` is frozen for this wave and the degradation config
+is the reviewed home of these numbers.
+
+### Diagnostics: profile and degraded stages
+
+The versioned health payload (`schema_version: "1.0"`, additive extension)
+now carries a `degradation` block:
+
+| Field | Meaning | Source |
+| --- | --- | --- |
+| `degradation.profile` | the active retrieval profile (same as top-level `profile`) | `Settings().retrieval_profile` |
+| `degradation.degraded_stages` | stages the ACTIVE runtime depends on whose bounded live probe failed (`weaviate`, `embedding`, `semantic_safety`) | fail-soft `GET /health` + Weaviate readiness probes (2 s timeout, never raise) |
+| `degradation.note` | fixed, reviewed context string | constant |
+
+The semantic-safety stage is reported degraded only when
+`EMBEDDING_SERVICE_URL` is configured and that service is down (the pinned
+local encoder is hermetic). The reranker service is not composed by the
+runtime and is covered by `make demo-ready`, not this block. Per-request
+degradation is visible in the outcome envelope (reason code) and in the
+content-free `request_degraded correlation_id=… stage=… failure=…` log
+line.
+
+### Recovery (rehearsed against the live stack, 2026-08-23)
+
+Exact commands; no manual database edits anywhere.
+
+```bash
+# 1) Diagnose first: which stage is degraded?
+healthcare-rag doctor --format json          # look at readiness + degradation
+healthcare-rag service smoke --format json   # disposition/reason/timing
+
+# 2) One service down (embedding, reranker, or weaviate):
+docker compose ps                            # confirm which container is unhealthy
+docker compose start embedding-service       # or: reranker-service / weaviate
+make demo-ready                              # full fail-closed readiness gate
+
+# 3) Stale index (object count/schema/fingerprint drift):
+make demo-index                              # build + reconcile + health (fail-closed)
+# Repair a drifted/tampered index:
+make demo-reset && make demo-up && make demo-index
+
+# 4) Explicit degradation (operator choice, never automatic):
+RETRIEVAL_PROFILE=lexical-baseline-v1 healthcare-rag doctor --format json
+#   -> profile: "lexical-baseline-v1" confirms the switch; semantic stages abstain.
+
+# 5) Budget/retry tuning (reviewed bounds only):
+#   edit configs/retrieval/degradation.yaml, then restart the app service:
+docker compose restart healthcare-rag-service
+```
+
+Chaos-verified behaviors (captured 2026-08-23 against the live stack):
+stopping `embedding-service` or `weaviate` makes queries abstain with
+`retrieval_unavailable` (bounded retries, then typed failure); restarting
+the container and waiting for its healthcheck restores answers without any
+manual step; deleting one index object makes a count-pinned `open()` fail
+closed with `WeaviateSchemaError` (restored by the idempotent UUID upsert);
+a manifest whose corpus fingerprint disagrees fails closed at composition;
+a 20-request concurrent storm against a stopped Weaviate completes with 20
+abstentions inside the request budget — no circuit breaker is needed. See
+`tests/integration/test_resilience_live.py` (run with `WEAVIATE_LIVE_TESTS=1`).

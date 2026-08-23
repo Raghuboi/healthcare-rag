@@ -26,6 +26,11 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
+from healthcare_rag.adapters.retrieval.degradation import (
+    DegradationConfig,
+    RetryBudget,
+    load_degradation_config,
+)
 from healthcare_rag.adapters.retrieval.local_bm25 import (
     DeterministicQueryPlanner,
     LocalBM25Retriever,
@@ -93,6 +98,7 @@ async def build_weaviate_retriever(
     gateway: WeaviateGateway | None = None,
     embedder: TEIEmbedder | None = None,
     schema: MonographEvidenceSchema | None = None,
+    retry: RetryBudget | None = None,
 ) -> WeaviateHybridRetriever:
     """Build and open the primary Weaviate hybrid retriever (fail closed).
 
@@ -136,6 +142,7 @@ async def build_weaviate_retriever(
         embedder=embedder,
         schema=schema,
         expected_object_count=expected,
+        retry=retry,
     )
     try:
         await asyncio.to_thread(retriever.open)
@@ -164,6 +171,7 @@ class ApplicationRuntime:
         self._owned_generator: OwnedOpenAIGenerator | None = None
         self._owned_retriever: WeaviateHybridRetriever | None = None
         self._service: RagApplicationService | None = None
+        self._degradation: DegradationConfig | None = None
         self._closed = False
 
     @property
@@ -172,6 +180,18 @@ class ApplicationRuntime:
         if self._closed or self._service is None:
             raise RuntimeError("ApplicationRuntime has not been started")
         return self._service
+
+    @property
+    def degradation(self) -> DegradationConfig:
+        """The validated degradation configuration (budgets + declared profile).
+
+        Available after :meth:`start`; raises before start or after close,
+        exactly like :attr:`service`. Content-free by contract: budgets and
+        profile ids only, never queries or evidence.
+        """
+        if self._closed or self._degradation is None:
+            raise RuntimeError("ApplicationRuntime has not been started")
+        return self._degradation
 
     async def start(self) -> None:
         """Build the immutable application graph; idempotent.
@@ -192,10 +212,39 @@ class ApplicationRuntime:
             return
         try:
             settings = self._settings
+            # The degradation configuration (budgets + declared degraded
+            # profile) is validated once at startup; an invalid config
+            # fails closed before any provider client is created.
+            degradation = load_degradation_config()
+            self._degradation = degradation
             profile = settings.build_retrieval_profile()
             # Build the immutable canonical corpus index exactly once at
             # startup; the request path performs no file reads or index work.
             index = load_local_corpus(settings.data_dir, settings.docs_dir)
+            # The generator decision (including provider configuration
+            # validation) is made BEFORE the retriever opens: a configuration
+            # error (unknown generator, missing API key, missing provider
+            # SDK) must fail without any network I/O, so diagnostics and
+            # tests stay meaningful even while the semantic stack is down or
+            # drifted. On a later failure the owned generator is still
+            # closed exactly once by :meth:`close`.
+            generator: AnswerGenerator
+            if self._borrowed_generator is not None and settings.generator == "openai":
+                # Borrowed generator overrides construction; its client
+                # remains caller-owned and is never closed here.
+                generator = self._borrowed_generator
+            else:
+                generator_config = settings.build_generator_config()
+                if generator_config.kind == "openai":
+                    owned = create_owned_generator(generator_config.api_key, generator_config.model)
+                    self._owned_generator = owned
+                    generator = owned.generator
+                else:
+                    if self._borrowed_generator is not None:
+                        raise ValueError(
+                            "a borrowed generator is only supported when GENERATOR=openai"
+                        )
+                    generator = ExtractiveAnswerGenerator()
             retriever: Retriever
             if isinstance(profile, WeaviateHybridRerankedProfileV1):
                 owned_retriever = await build_weaviate_retriever(
@@ -204,6 +253,7 @@ class ApplicationRuntime:
                     limit=profile.retrieval_limit,
                     corpus_fingerprint=index.corpus_fingerprint,
                     document_count=len(index.documents),
+                    retry=degradation.retry,
                 )
                 self._owned_retriever = owned_retriever
                 retriever = owned_retriever
@@ -226,23 +276,6 @@ class ApplicationRuntime:
                 # vocabulary); kept exhaustive so the seam fails closed if
                 # bypassed.
                 raise ValueError(f"retrieval profile {profile.kind!r} is not implemented")
-            generator: AnswerGenerator
-            if self._borrowed_generator is not None and settings.generator == "openai":
-                # Borrowed generator overrides construction; its client
-                # remains caller-owned and is never closed here.
-                generator = self._borrowed_generator
-            else:
-                generator_config = settings.build_generator_config()
-                if generator_config.kind == "openai":
-                    owned = create_owned_generator(generator_config.api_key, generator_config.model)
-                    self._owned_generator = owned
-                    generator = owned.generator
-                else:
-                    if self._borrowed_generator is not None:
-                        raise ValueError(
-                            "a borrowed generator is only supported when GENERATOR=openai"
-                        )
-                    generator = ExtractiveAnswerGenerator()
             policy: PolicyEvaluator
             if settings.semantic_safety_enabled:
                 safety_config = settings.build_safety_config()
@@ -253,7 +286,12 @@ class ApplicationRuntime:
                 )
             else:
                 policy = SafetyPolicy()
-            self._service = RagApplicationService(policy, retriever, generator)
+            self._service = RagApplicationService(
+                policy,
+                retriever,
+                generator,
+                request_budget_seconds=degradation.request_budget_seconds,
+            )
         except BaseException:
             await self.close()
             raise

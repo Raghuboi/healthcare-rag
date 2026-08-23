@@ -53,7 +53,11 @@ from typing import Protocol
 
 from mcp.server import MCPServer
 
-from healthcare_rag.adapters.retrieval.weaviate import WeaviateHybridRetriever, build_gateway
+from healthcare_rag.adapters.retrieval.weaviate import (
+    WeaviateHybridRetriever,
+    build_gateway,
+    probe_http_health,
+)
 from healthcare_rag.domain.outcome_envelope import (
     SCHEMA_VERSION,
     serialize_outcome,
@@ -250,6 +254,52 @@ def _probe_weaviate() -> dict[str, object]:
     }
 
 
+def _probe_embedding() -> bool:
+    """Bounded fail-soft embedding-service probe (``/health``)."""
+    config = _weaviate_config()
+    return probe_http_health(config.embedding_base_url, timeout=2.0)
+
+
+def _semantic_safety_degraded() -> bool:
+    """True when the semantic classifier depends on a down embedding service.
+
+    Mirrors the CLI doctor derivation from the environment (the adapter
+    never imports Settings): the classifier is hermetic unless
+    ``EMBEDDING_SERVICE_URL`` is configured; only then can it degrade, and
+    it fails closed to the lowest authority (abstain) — it never answers.
+    """
+    if os.environ.get("SEMANTIC_SAFETY_ENABLED", "true") == "false":
+        return False
+    embedding_service_url = os.environ.get("EMBEDDING_SERVICE_URL")
+    if not embedding_service_url:
+        return False
+    return not probe_http_health(embedding_service_url, timeout=2.0)
+
+
+def _degradation(weaviate: dict[str, object]) -> dict[str, object]:
+    """Explicit degradation state: accepted profile + degraded stages.
+
+    ``weaviate`` is the already-probed state so the health tool probes the
+    service once; every probe is bounded and fail-soft.
+    """
+    stages: list[str] = []
+    if not weaviate["connected"]:
+        stages.append("weaviate")
+    if not _probe_embedding():
+        stages.append("embedding")
+    if _semantic_safety_degraded():
+        stages.append("semantic_safety")
+    return {
+        "profile": _ACCEPTED_PROFILE_ID,
+        "degraded_stages": stages,
+        "note": (
+            "explicit degradation only: the runtime never switches profiles "
+            "by itself; a degraded semantic stage abstains with a stable "
+            "reason code and never answers"
+        ),
+    }
+
+
 def create_mcp_server(
     runtime: RuntimeLike, *, enable_compare_profiles: bool | None = None
 ) -> MCPServer:
@@ -299,6 +349,7 @@ def create_mcp_server(
         fingerprints, Weaviate connectivity, and model readiness.
         """
         profile = _hybrid_profile()
+        weaviate = _probe_weaviate()
         return {
             "status": "ok",
             "schema_version": SCHEMA_VERSION,
@@ -315,7 +366,8 @@ def create_mcp_server(
                     "comparison and degraded profile"
                 ),
             },
-            "weaviate": _probe_weaviate(),
+            "weaviate": weaviate,
+            "degradation": _degradation(weaviate),
             "model": {
                 "status": "ready",
                 "note": "the configured generator started successfully with the runtime",
