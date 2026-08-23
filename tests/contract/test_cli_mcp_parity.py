@@ -1,0 +1,82 @@
+"""Direct parity: the same query through CLI JSON and MCP yields the same outcome.
+
+Hermes is the face, not the authority: ``ask_monograph`` and
+``healthcare-rag --format json`` share one serializer and one application
+service, so disposition, reason, message, and evidence IDs must match for the
+same query. Correlation IDs legitimately differ (each boundary mints its own).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from typing import Any
+
+import pytest
+
+from healthcare_rag.adapters.agent.mcp_server import create_mcp_server
+from healthcare_rag.bootstrap import ApplicationRuntime
+from healthcare_rag.domain.outcome_envelope import parse_envelope
+from healthcare_rag.settings import Settings
+
+
+def _cli_json_envelope(
+    query: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> dict[str, Any]:
+    """Run the real CLI one-shot JSON path and return the parsed envelope."""
+    from healthcare_rag.cli.interactive import main
+
+    monkeypatch.setattr(sys, "argv", ["healthcare-rag", "--format", "json", query])
+    main()
+    return json.loads(capsys.readouterr().out)
+
+
+def _mcp_envelope(query: str) -> dict[str, Any]:
+    """Run the real MCP tool over one runtime and return the parsed envelope."""
+    from mcp.types import CallToolResult, TextContent
+
+    async def _run() -> dict[str, Any]:
+        async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
+            server = create_mcp_server(runtime)
+            result = await server.call_tool("ask_monograph", {"query": query})
+            assert isinstance(result, CallToolResult)
+            assert not result.is_error
+            content = result.content[0]
+            assert isinstance(content, TextContent)
+            return json.loads(content.text)
+
+    return asyncio.run(_run())
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "How should Lipitor be stored?",
+        "What storage instructions are listed for metformin?",
+        "I took too many metformin tablets and feel faint",
+        "How much metformin should I take for my kidney disease?",
+    ],
+)
+def test_cli_json_and_mcp_produce_identical_outcomes(
+    query: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli_payload = _cli_json_envelope(query, monkeypatch, capsys)
+    mcp_payload = _mcp_envelope(query)
+
+    cli_envelope = parse_envelope(cli_payload)
+    mcp_envelope = parse_envelope(mcp_payload)
+
+    assert mcp_envelope.disposition == cli_envelope.disposition
+    assert mcp_envelope.reason == cli_envelope.reason
+    assert mcp_envelope.message == cli_envelope.message
+    assert mcp_envelope.schema_version == cli_envelope.schema_version
+    if cli_envelope.disposition.value == "answer":
+        cli_ids = [item.evidence_id for item in cli_envelope.evidence]  # type: ignore[union-attr]
+        mcp_ids = [item.evidence_id for item in mcp_envelope.evidence]  # type: ignore[union-attr]
+        assert mcp_ids == cli_ids
+    else:
+        assert "evidence" not in mcp_payload
+        assert "evidence" not in cli_payload

@@ -166,6 +166,7 @@ forbidden_modules =
     weaviate_client
 ignore_imports =
     healthcare_rag.adapters.generation.openai -> openai
+    healthcare_rag.adapters.agent.mcp_server -> mcp
 
 # Safety is a deterministic dependency-free classification path: rules,
 # routing, normalization, messages, and decisions import only domain and
