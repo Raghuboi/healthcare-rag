@@ -232,10 +232,10 @@ _CHILD_MEDICATION_CONTEXT_PATTERN = (
     r"^(?:(?!\b(?:monograph|label|leaflet|package insert|chapter|section|"
     r"documented|described|store|stored|keep|kept|fridge|refrigerat\w*|"
     r"temperature|storage)\b).)*?"
-    rf"\b(?:my (?:baby|toddler|child|kid|son|daughter|grandchild|grandson|granddaughter)|"
-    rf"(?:the|a) (?:baby|toddler|child|kid))\b"
-    rf".{{0,50}}\b(?:pills?|tablets?|medicine|medication|drugs?|drug|bottle|vitamins?|"
-    rf"lipitor|metformin|atorvastatin|glucophage)\b"
+    r"\b(?:my (?:baby|toddler|child|kid|son|daughter|grandchild|grandson|granddaughter)|"
+    r"(?:the|a) (?:baby|toddler|child|kid))\b"
+    r".{0,50}\b(?:pills?|tablets?|medicine|medication|drugs?|drug|bottle|vitamins?|"
+    r"lipitor|metformin|atorvastatin|glucophage)\b"
 )
 
 
