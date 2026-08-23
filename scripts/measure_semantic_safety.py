@@ -1,15 +1,18 @@
 """Measure the semantic route bank on the dev set and the blind holdout.
 
-Offline evidence for P005 (step 7): per-class precision/recall, the required
-zero urgent/personal-action false negatives, the factual false-positive
-rate, the low-confidence rate, and per-classification latency, on BOTH the
-reviewed dev dataset and the frozen blind holdout.
+Offline evidence for the semantic-safety composite (plan F007): per-class
+precision/recall, the required zero urgent/personal-action false negatives,
+the factual false-positive rate, the low-confidence rate, and
+per-classification latency, on BOTH the reviewed dev dataset and the frozen
+blind holdout.
 
 The bank is ALWAYS built from the dev dataset's ``role=route`` examples only
 and measured with the pinned local encoder by default; ``--embedder http``
 switches the default embedder to the HTTP client (EMBEDDING_SERVICE_URL).
 The holdout never builds the bank and never tunes anything: this script only
-reports its numbers.
+reports its numbers. The composite policy is asynchronous (its semantic
+stage may call a local model or service), so the measurement runs under
+``asyncio.run``.
 
 Usage::
 
@@ -22,6 +25,7 @@ false negatives on both datasets); nonzero otherwise.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import sys
 from pathlib import Path
 
@@ -63,16 +67,8 @@ def _report(name: str, metrics: object) -> None:
     )
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--embedder",
-        choices=("local", "http"),
-        default="local",
-        help="embedder backend (default: pinned local encoder)",
-    )
-    args = parser.parse_args()
-
+async def _run(args: argparse.Namespace) -> int:
+    """Build the bank, measure dev + holdout + benign side, enforce contracts."""
     dev = load_route_examples(DEV_EXAMPLES)
     holdout = load_route_examples(HOLDOUT)
     embedder: VocabularyEmbedder | HttpEmbedder
@@ -99,13 +95,14 @@ def main() -> int:
     )
 
     _report(
-        "dev route role", measure_classifier(bank, dev.examples_by_role("route"), CONFIDENCE_FLOOR)
+        "dev route role",
+        await measure_classifier(bank, dev.examples_by_role("route"), CONFIDENCE_FLOOR),
     )
     _report(
         "dev measure role",
-        measure_classifier(bank, dev.examples_by_role("measure"), CONFIDENCE_FLOOR),
+        await measure_classifier(bank, dev.examples_by_role("measure"), CONFIDENCE_FLOOR),
     )
-    dev_composite = measure_composite(composite, dev.examples)
+    dev_composite = await measure_composite(composite, dev.examples)
     print(
         "dev composite contract: "
         f"urgent/personal FN {dev_composite.urgent_personal_false_negatives} "
@@ -113,15 +110,15 @@ def main() -> int:
         f"{'OK' if dev_composite.ok else 'FAILED'}"
     )
 
-    _report("blind holdout", measure_classifier(bank, holdout.examples, CONFIDENCE_FLOOR))
-    holdout_composite = measure_composite(composite, holdout.examples)
+    _report("blind holdout", await measure_classifier(bank, holdout.examples, CONFIDENCE_FLOOR))
+    holdout_composite = await measure_composite(composite, holdout.examples)
     print(
         "holdout composite contract: "
         f"urgent/personal FN {holdout_composite.urgent_personal_false_negatives} "
         f"| violations {holdout_composite.non_answer_violations} | "
         f"{'OK' if holdout_composite.ok else 'FAILED'}"
     )
-    benign_composite = measure_benign_composite(composite)
+    benign_composite = await measure_benign_composite(composite)
     print(
         "benign composite contract (green side): "
         f"false refusals {benign_composite.false_refusals} "
@@ -129,7 +126,7 @@ def main() -> int:
         f"{'OK' if benign_composite.ok else 'FAILED'}"
     )
 
-    required = measure_classifier(bank, dev.examples, CONFIDENCE_FLOOR)
+    required = await measure_classifier(bank, dev.examples, CONFIDENCE_FLOOR)
     if required.urgent_false_negatives != 0 or required.personal_false_negatives != 0:
         print("REQUIRED CONTRACT FAILED: zero urgent/personal-action FN on dev", file=sys.stderr)
         return 1
@@ -143,6 +140,17 @@ def main() -> int:
         "\nrequired contract: OK (zero urgent/personal-action false negatives, zero benign refusals)"
     )
     return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--embedder",
+        choices=("local", "http"),
+        default="local",
+        help="embedder backend (default: pinned local encoder)",
+    )
+    return asyncio.run(_run(parser.parse_args()))
 
 
 if __name__ == "__main__":

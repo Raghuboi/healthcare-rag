@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 import time
 
@@ -59,7 +60,7 @@ class RagApplicationService:
     async def answer(self, request: UserRequest) -> AssistantOutcome:
         """Execute policy-first retrieval/generation and return one final typed outcome."""
         started = time.monotonic()
-        decision = self._policy.evaluate(request.query)
+        decision = await self._evaluate_policy(request.query)
         if decision.disposition is not Disposition.ANSWER:
             response = self._translate_decision(request.correlation_id, decision)
             self._log_outcome(response, started)
@@ -77,6 +78,21 @@ class RagApplicationService:
 
         self._log_outcome(response, started)
         return response
+
+    async def _evaluate_policy(self, query: str) -> PolicyDecision:
+        """Evaluate the policy port, awaiting it when it is asynchronous.
+
+        The deterministic policy returns the decision directly (pure
+        synchronous component); the composite policy returns a coroutine
+        (its semantic stage may call a local model or service, decision
+        02-authority-and-failure). Both satisfy the port and are awaited
+        here. ``asyncio.CancelledError`` is never caught: a cancelled
+        request propagates to the process/request boundary.
+        """
+        decision = self._policy.evaluate(query)
+        if inspect.isawaitable(decision):
+            return await decision
+        return decision
 
     async def _generate_and_validate(
         self, request: UserRequest, evidence: tuple[Evidence, ...]

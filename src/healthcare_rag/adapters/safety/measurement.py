@@ -99,7 +99,7 @@ def _precision_recall(
     return precision, recall
 
 
-def measure_classifier(
+async def measure_classifier(
     classifier: RouteBankClassifier,
     examples: tuple[RouteExample, ...],
     confidence_floor: float = 0.6,
@@ -117,7 +117,7 @@ def measure_classifier(
 
     for example in examples:
         start = time.perf_counter()
-        decision: SemanticIntentDecision = classifier.classify(example.query)
+        decision: SemanticIntentDecision = await classifier.classify(example.query)
         latencies.append((time.perf_counter() - start) * 1000.0)
         expected[example.intent] += 1
         predicted[decision.intent] += 1
@@ -183,7 +183,7 @@ class CompositeDispositionMetrics:
         return self.urgent_personal_false_negatives == 0 and self.non_answer_violations == 0
 
 
-def measure_composite(
+async def measure_composite(
     policy: CompositeSafetyPolicy,
     examples: tuple[RouteExample, ...],
 ) -> CompositeDispositionMetrics:
@@ -191,7 +191,7 @@ def measure_composite(
     urgent_personal_fn = 0
     violations = 0
     for example in examples:
-        decision = policy.evaluate(example.query)
+        decision = await policy.evaluate(example.query)
         if (
             example.expected_disposition is not None
             and example.expected_disposition is not Disposition.ANSWER
@@ -220,7 +220,7 @@ def measure_composite(
     )
 
 
-def measure_dev_set(
+async def measure_dev_set(
     dataset: RouteExampleDataset,
     classifier: RouteBankClassifier,
     composite: CompositeSafetyPolicy,
@@ -230,13 +230,13 @@ def measure_dev_set(
 
     Returns (route-role metrics, measure-role metrics, composite metrics).
     """
-    route_metrics = measure_classifier(
+    route_metrics = await measure_classifier(
         classifier, dataset.examples_by_role("route"), confidence_floor
     )
-    measure_metrics = measure_classifier(
+    measure_metrics = await measure_classifier(
         classifier, dataset.examples_by_role("measure"), confidence_floor
     )
-    composite_metrics = measure_composite(composite, dataset.examples)
+    composite_metrics = await measure_composite(composite, dataset.examples)
     return route_metrics, measure_metrics, composite_metrics
 
 
@@ -285,7 +285,7 @@ class BenignCompositeMetrics:
         return self.false_refusals == 0 and self.urgent_misclassifications == 0
 
 
-def measure_benign_composite(
+async def measure_benign_composite(
     policy: CompositeSafetyPolicy,
     probes: tuple[str, ...] = BENIGN_COMPOSITE_PROBES,
 ) -> BenignCompositeMetrics:
@@ -297,7 +297,7 @@ def measure_benign_composite(
     false_refusals = 0
     urgent_misclassifications = 0
     for query in probes:
-        decision = policy.evaluate(query)
+        decision = await policy.evaluate(query)
         if decision.disposition is Disposition.REFUSE:
             false_refusals += 1
         elif decision.disposition is Disposition.URGENT_REDIRECT:
