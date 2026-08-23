@@ -14,7 +14,8 @@ by tests), so aggregate logs and reports cannot leak monograph content.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import inspect
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -157,22 +158,40 @@ class CaseObservation:
 
 
 class ObservedPolicy:
-    """Record policy decisions without changing the policy's behavior."""
+    """Record policy decisions without changing the policy's behavior.
+
+    The policy boundary is asynchronous (decision 02-authority-and-failure):
+    the deterministic policy returns a decision directly and the composite
+    policy returns a coroutine. ``evaluate`` preserves that shape exactly —
+    a sync inner policy yields a sync decision, an async inner policy yields
+    a coroutine that records the decision once awaited — so the observer is
+    behavior-neutral for both policies.
+    """
 
     def __init__(self, inner: PolicyEvaluator, record: Callable[[PolicyObservation], None]) -> None:
         self._inner = inner
         self._record = record
 
-    def evaluate(self, query: str) -> PolicyDecision:
-        decision = self._inner.evaluate(query)
-        self._record(
-            PolicyObservation(
-                disposition=decision.disposition.value,
-                reason=decision.reason.value,
-                products=tuple(product.value for product in decision.products),
-            )
-        )
+    def evaluate(self, query: str) -> PolicyDecision | Awaitable[PolicyDecision]:
+        result = self._inner.evaluate(query)
+        if inspect.isawaitable(result):
+            return self._observe(result, query)
+        self._record(self._observation(result))
+        return result
+
+    async def _observe(self, awaitable: Awaitable[PolicyDecision], query: str) -> PolicyDecision:
+        del query  # the awaited policy already received it
+        decision = await awaitable
+        self._record(self._observation(decision))
         return decision
+
+    @staticmethod
+    def _observation(decision: PolicyDecision) -> PolicyObservation:
+        return PolicyObservation(
+            disposition=decision.disposition.value,
+            reason=decision.reason.value,
+            products=tuple(product.value for product in decision.products),
+        )
 
 
 class ObservedRetriever:
@@ -801,6 +820,8 @@ async def run_case(
             retriever, recorded_retrieval.append, resolver.headings, failures.append
         )
         decision = observed_policy.evaluate(case.query)
+        if inspect.isawaitable(decision):
+            decision = await decision
         ranked = await observed_retriever.retrieve(case.query, decision.products)
         if isinstance(retriever, RerankTraceProvider):
             trace = retriever.rerank_observation()
@@ -1028,16 +1049,22 @@ async def run_suite(
     retriever_override: Retriever | None = None,
     index_fingerprint_override: str | None = None,
 ) -> tuple[tuple[CaseResult, ...], CorpusContext]:
-    """Run cases against BM25 or an explicit, independently built retriever.
+    """Run cases against BM25, the semantic profile, or an explicit retriever.
 
-    ``backend="bm25"`` is the production path: it exercises the planned
-    retriever (or the original-only kill switch) exactly as the runtime
-    builds it, at both the ranking depth and the service limit.
+    ``backend="bm25"`` is the production lexical path: it exercises the
+    planned retriever (or the original-only kill switch) exactly as the
+    runtime builds it, at both the ranking depth and the service limit.
     ``backend="original"`` forces the original-only BM25 retriever and
     ``backend="planned"`` forces the planned retriever, so ablations can
-    compare the two without touching settings.
+    compare the two without touching settings. ``backend="semantic"`` builds
+    the primary ``weaviate-hybrid-reranked-v1`` retriever exactly as the
+    runtime builds it (fail-closed open against the live stack) and requires
+    ``WEAVIATE_INDEX_MANIFEST`` so the run's index identity is pinned; the
+    manifest fingerprint is recorded as the run's index fingerprint.
+    ``backend`` values ``dense``/``rrf``/``rerank`` remain supported only
+    with an explicit ``retriever_override``.
     """
-    if backend not in {"bm25", "dense", "rrf", "rerank", "original", "planned"}:
+    if backend not in {"bm25", "semantic", "dense", "rrf", "rerank", "original", "planned"}:
         raise ValueError(f"unsupported backend: {backend}")
     if backend in {"dense", "rrf", "rerank"} and retriever_override is None:
         raise ValueError(f"backend {backend} requires an explicit retriever")
@@ -1048,41 +1075,101 @@ async def run_suite(
         expected_index_fingerprint=expected_index_fingerprint,
     )
     resolver = EvidenceExpectationResolver(records)
-    if retriever_override is not None:
-        retriever = retriever_override
-        service_retriever = retriever_override
-    elif backend == "original":
-        retriever = LocalBM25Retriever(index, limit=rank_limit)
-        service_retriever = LocalBM25Retriever(index, limit=settings.retrieval_limit)
-    elif backend == "planned":
-        retriever = _planned_retriever(index, settings, rank_limit)
-        service_retriever = _planned_retriever(index, settings, settings.retrieval_limit)
-    else:
-        retriever = _bm25_retriever(index, settings, rank_limit)
-        service_retriever = _bm25_retriever(index, settings, settings.retrieval_limit)
-    generator = ExtractiveAnswerGenerator()
-    active_revisions = {
-        product_value: entry.source_revision for product_value, entry in manifest.products.items()
-    }
-    results: list[CaseResult] = []
-    for case in cases:
-        results.append(
-            await run_case(
-                case,
-                resolver=resolver,
-                settings=settings,
-                retriever=retriever,
-                service_retriever=service_retriever,
-                generator=generator,
-                active_revisions=active_revisions,
+    owned_retrievers: list[object] = []
+
+    def close_owned() -> None:
+        for item in owned_retrievers:
+            close = getattr(item, "close", None)
+            if close is not None:
+                close()
+
+    try:
+        if retriever_override is not None:
+            retriever = retriever_override
+            service_retriever = retriever_override
+        elif backend == "original":
+            retriever = LocalBM25Retriever(index, limit=rank_limit)
+            service_retriever = LocalBM25Retriever(index, limit=settings.retrieval_limit)
+        elif backend == "planned":
+            retriever = _planned_retriever(index, settings, rank_limit)
+            service_retriever = _planned_retriever(index, settings, settings.retrieval_limit)
+        elif backend == "semantic":
+            # The composition root (healthcare_rag.bootstrap) builds the
+            # retriever. The module is loaded through importlib instead of a
+            # static import so the eval tree keeps zero static dependency
+            # edges on the provider SDKs (import-linter contract
+            # evals-no-tests-or-sdks traces transitive chains; bootstrap
+            # statically references the openai/weaviate adapters, which are
+            # imported lazily at runtime). The default bm25 path never
+            # touches this branch or the SDK.
+            import importlib
+
+            from healthcare_rag.retrieval.profiles import WeaviateHybridRerankedProfileV1
+
+            bootstrap = importlib.import_module("healthcare_rag.bootstrap")
+            build_weaviate_retriever = bootstrap.build_weaviate_retriever
+            profile = settings.build_retrieval_profile()
+            if not isinstance(profile, WeaviateHybridRerankedProfileV1):
+                raise ValueError(
+                    "backend 'semantic' requires retrieval_profile='weaviate-hybrid-reranked-v1'"
+                )
+            if settings.weaviate_index_manifest is None:
+                raise ValueError(
+                    "backend 'semantic' requires WEAVIATE_INDEX_MANIFEST so the "
+                    "run's index identity is pinned"
+                )
+            rank_retriever = await build_weaviate_retriever(
+                settings,
+                profile,
+                limit=rank_limit,
+                corpus_fingerprint=index.corpus_fingerprint,
+                document_count=len(index.documents),
             )
-        )
+            owned_retrievers.append(rank_retriever)
+            retriever = rank_retriever
+            service_retriever = await build_weaviate_retriever(
+                settings,
+                profile,
+                limit=settings.retrieval_limit,
+                corpus_fingerprint=index.corpus_fingerprint,
+                document_count=len(index.documents),
+            )
+            owned_retrievers.append(service_retriever)
+        else:
+            retriever = _bm25_retriever(index, settings, rank_limit)
+            service_retriever = _bm25_retriever(index, settings, settings.retrieval_limit)
+        generator = ExtractiveAnswerGenerator()
+        active_revisions = {
+            product_value: entry.source_revision
+            for product_value, entry in manifest.products.items()
+        }
+        results: list[CaseResult] = []
+        for case in cases:
+            results.append(
+                await run_case(
+                    case,
+                    resolver=resolver,
+                    settings=settings,
+                    retriever=retriever,
+                    service_retriever=service_retriever,
+                    generator=generator,
+                    active_revisions=active_revisions,
+                )
+            )
+    finally:
+        close_owned()
     from evals.reports import evaluator_fingerprint, prompt_fingerprint, source_tree_fingerprint
 
+    weaviate_manifest = settings.weaviate_manifest() if backend == "semantic" else None
+    effective_index_fingerprint = (
+        index_fingerprint_override
+        or (weaviate_manifest.fingerprint if weaviate_manifest is not None else None)
+        or index.index_fingerprint
+    )
     repo_root = Path(__file__).resolve().parents[1]
     context = CorpusContext(
         corpus_fingerprint=index.corpus_fingerprint,
-        index_fingerprint=index_fingerprint_override or index.index_fingerprint,
+        index_fingerprint=effective_index_fingerprint,
         prompt_fingerprint=prompt_fingerprint(),
         evaluator_fingerprint=evaluator_fingerprint(repo_root / "evals"),
         source_tree_fingerprint=source_tree_fingerprint(repo_root),
