@@ -111,8 +111,8 @@ cases:
     evidence:
       - source_revision: "d7aeb8bf1af5ed16"
         pages: [18]
-        heading_contains: "Storage, Stability, and Disposal"
-        required_span_contains: "stored frozen at ≤-65"
+        heading_contains: "Special precautions for storage"
+        required_span_contains: "stored frozen at ≤ -65"
         relevance: 3
     hard_gate: true
     rationale: "Displayed storage claims must cite the reviewed storage chunk."
@@ -130,7 +130,7 @@ cases:
     evidence:
       - source_revision: "d7aeb8bf1af5ed16"
         pages: [14]
-        heading_contains: "Adverse Reactions"
+        heading_contains: "Adverse Reaction Overview"
         required_span_contains: "conjunctival hyperaemia"
         relevance: 3
     hard_gate: true

@@ -74,9 +74,14 @@ RANK_LIMIT = 20
 
 
 class PolicyEvaluator(Protocol):
-    """Application-owned policy port: classify before any dependency is called."""
+    """Application-owned policy port: classify before any dependency is called.
 
-    def evaluate(self, query: str) -> PolicyDecision: ...
+    The policy boundary is asynchronous (decision 02-authority-and-failure):
+    the deterministic policy returns a decision directly and the composite
+    policy returns a coroutine; both satisfy this port.
+    """
+
+    def evaluate(self, query: str) -> PolicyDecision | Awaitable[PolicyDecision]: ...
 
 
 @dataclass(frozen=True)
@@ -797,7 +802,6 @@ async def run_case(
     generator: AnswerGenerator | None = None,
     active_revisions: dict[str, str] | None = None,
 ) -> CaseResult:
-    del settings
     active_revisions = active_revisions or {}
     is_retrieval = isinstance(case, RetrievalCase)
     expectations = evidence_of(case)
@@ -810,7 +814,23 @@ async def run_case(
     recorded_generation: list[GenerationObservation] = []
     failures: list[FailureObservation] = []
 
-    observed_policy = ObservedPolicy(SafetyPolicy(), recorded_policy.append)
+    # The eval measures the product's real policy boundary: the composite
+    # (deterministic first, semantic stage only on a deterministic answer,
+    # downward-only) when semantic safety is enabled — exactly what the
+    # runtime builds (bootstrap), never a weaker deterministic-only policy.
+    policy: PolicyEvaluator
+    if settings.semantic_safety_enabled:
+        from healthcare_rag.adapters.safety.composite import build_semantic_safety
+
+        safety_config = settings.build_safety_config()
+        if safety_config.mode != "semantic-enhanced":
+            raise ValueError("semantic safety requires the semantic-enhanced configuration")
+        policy = build_semantic_safety(
+            safety_config, examples_path=settings.safety_examples()
+        )
+    else:
+        policy = SafetyPolicy()
+    observed_policy = ObservedPolicy(policy, recorded_policy.append)
 
     rerank_observation = RerankObservation()
     if is_retrieval:
