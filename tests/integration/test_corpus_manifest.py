@@ -289,7 +289,7 @@ def test_expected_experiment_index_fingerprint_mismatch_rejected(tmp_path: Path)
         paths.docs_dir,
         expected_index_fingerprint=manifest.index_fingerprint,
     )
-    assert len(records) == 4
+    assert len(records) == 6
 
 
 def test_index_fingerprint_configuration_mismatch_rejected(tmp_path: Path) -> None:
@@ -312,7 +312,7 @@ def test_write_manifest_skips_legacy_arrays(tmp_path: Path) -> None:
     manifest = load_manifest(paths.manifest_path)
     output = tmp_path / "manifest-new.json"
     written = write_corpus_manifest(paths.data_dir, output, manifest.index_fingerprint)
-    assert set(written.products) == {"lipitor", "metformin"}
+    assert set(written.products) == {"lipitor", "luxturna", "metformin"}
     assert all(entry.file != "chunks_legacy.json" for entry in written.products.values())
 
 

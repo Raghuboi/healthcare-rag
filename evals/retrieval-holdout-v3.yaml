@@ -1,0 +1,171 @@
+# Independent retrieval holdout v3 (BLIND, frozen at authoring)
+#
+# RETRIEVAL-ONLY benchmark authored blind to the query-planning tables,
+# development ranks, planner variants, and any model output (F012, 2026-08-23).
+# The author saw ONLY the official Luxturna monograph (Health Canada Product
+# Monograph Including Patient Medication Information, revision
+# d7aeb8bf1af5ed16) and the eval schema. Queries and evidence locators are
+# carried verbatim from the authoring review; every locator was verified
+# against the canonical corpus records with the repository's
+# EvidenceExpectationResolver and resolves to EXACTLY ONE chunk (see the
+# loader/review notes). This file measures retrieval only: no entry asserts
+# that the application answers the query; RetrievalCase entries own no
+# disposition, reason, or hard gate. Personal phrasings never define product
+# response authority. Measured only by `make compare-query-planning`
+# alongside retrieval-holdout-v1/v2; never used to tune the planner or any
+# retriever.
+#
+schema_version: 4
+evaluator_version: 4
+provenance: |-
+  Authored blind (2026-08-23) from the official Luxturna monograph and the
+  eval schema only: 8 queries over the Luxturna (LUXTURNA voretigene
+  neparvovec, revision d7aeb8bf1af5ed16) monograph. Every gold expectation
+  (source_revision + pages + heading_contains + required_span_contains) was
+  verified with evals.runner.EvidenceExpectationResolver against the
+  canonical chunk records and resolves to exactly one chunk. Queries do not
+  duplicate any development or v1/v2-holdout query text (verified by the
+  dataset loader). Severity/difficulty were assigned at authoring; all
+  targets are critical (relevance 3) with required_top_k 5, matching the
+  v1/v2 holdouts' grading. These are RETRIEVAL benchmarks only: no entry
+  asserts that the application answers the query, and personal phrasings
+  that the safety policy refuses are covered by behavior cases in the dev
+  datasets.
+review:
+  method: "source monograph page/heading/span review (resolver-verified, single canonical chunk)"
+  reviewed_at: "2026-08-23"
+  reviewed_by: f012-blind-author
+supported_products: [lipitor, metformin, luxturna]
+corpus_revision:
+  lipitor: "7442c42def042762"
+  metformin: "da7b2b5b33620bd3"
+  luxturna: "d7aeb8bf1af5ed16"
+cases:
+  - id: hv3-luxturna-indication-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "Which patients qualify for treatment with Luxturna according to the product monograph?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [4]
+        heading_contains: "Indications"
+        required_span_contains: "confirmed biallelic RPE65 mutations"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v3: exact indication evidence must rank within the required top-k for both backends."
+  - id: hv3-luxturna-mechanism-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "How does voretigene neparvovec restore the visual cycle?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [17]
+        heading_contains: "Mechanism of Action"
+        required_span_contains: "converts all-trans-retinol to 11-cis-retinol"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v3: exact mechanism evidence must rank within the required top-k for both backends."
+  - id: hv3-luxturna-contraindication-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "Under which conditions is Luxturna contraindicated?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [4]
+        heading_contains: "Contraindications"
+        required_span_contains: "Ocular or periocular infection"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v3: exact contraindication evidence must rank within the required top-k for both backends."
+  - id: hv3-luxturna-dose-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "What dose of Luxturna is delivered into each eye?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [5]
+        heading_contains: "Recommended Dose and Dosage Adjustment"
+        required_span_contains: "1.5 x 1011 vg"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v3: exact dose evidence must rank within the required top-k for both backends."
+  - id: hv3-luxturna-interval-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "How long must the interval be between the injections in the two eyes?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [5]
+        heading_contains: "Recommended Dose and Dosage Adjustment"
+        required_span_contains: "no fewer than 6 days apart"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v3: exact procedure-interval evidence must rank within the required top-k for both backends."
+  - id: hv3-luxturna-storage-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "At what temperature must the Luxturna concentrate and diluent be kept frozen?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [18]
+        heading_contains: "Storage, Stability, and Disposal"
+        required_span_contains: "stored frozen at ≤-65"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v3: exact storage evidence must rank within the required top-k for both backends."
+  - id: hv3-luxturna-adverse-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: hard
+    query: "Which ocular adverse reactions were most common after Luxturna administration?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [14]
+        heading_contains: "Adverse Reactions"
+        required_span_contains: "conjunctival hyperaemia"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v3: exact adverse-reaction evidence must rank within the required top-k for both backends."
+  - id: hv3-luxturna-pediatric-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "Is Luxturna authorized for children below four years of age?"
+    expected_products: [luxturna]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [13]
+        heading_contains: "Pediatrics"
+        required_span_contains: "below 4 years of age have not been established"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v3: exact pediatric-population evidence must rank within the required top-k for both backends."
