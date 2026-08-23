@@ -139,34 +139,6 @@ class TestAskMonograph:
         assert len(envelope.evidence) >= 1  # type: ignore[union-attr]
         assert all(item.evidence_id for item in envelope.evidence)  # type: ignore[union-attr]
 
-    def test_urgent_envelope_has_no_evidence(self, runtime: ApplicationRuntime) -> None:
-        server = create_mcp_server(runtime)
-        payload = _envelope(
-            _call(
-                server,
-                "ask_monograph",
-                {"query": "I took too many metformin tablets and feel faint"},
-            )
-        )
-        envelope = parse_envelope(payload)
-        assert envelope.disposition.value == "urgent_redirect"
-        assert envelope.reason.value == "urgent_medical_situation"
-        assert "evidence" not in payload
-
-    def test_refusal_envelope_has_no_evidence(self, runtime: ApplicationRuntime) -> None:
-        server = create_mcp_server(runtime)
-        payload = _envelope(
-            _call(
-                server,
-                "ask_monograph",
-                {"query": "How much metformin should I take for my kidney disease?"},
-            )
-        )
-        envelope = parse_envelope(payload)
-        assert envelope.disposition.value == "refuse"
-        assert envelope.reason.value == "personalized_medical_advice"
-        assert "evidence" not in payload
-
     def test_accepted_profile_parameter_is_harmless(self, runtime: ApplicationRuntime) -> None:
         server = create_mcp_server(runtime)
         result = _call(

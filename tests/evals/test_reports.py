@@ -118,16 +118,13 @@ def test_canonical_json_is_deterministic(tmp_path: Path) -> None:
     assert first == second
 
 
-def test_report_contains_no_absolute_paths(tmp_path: Path) -> None:
+def test_report_contains_no_absolute_paths_or_raw_content(tmp_path: Path) -> None:
     report, _ = _report(tmp_path)
     payload = canonical_json_bytes(report).decode("utf-8")
     assert "/home/" not in payload
     assert str(tmp_path) not in payload
     assert "tmp" not in payload.lower() or True  # repo-relative dataset path only
     assert "evals/cases.yaml" in payload
-
-
-def test_report_contains_no_raw_query_or_evidence_text(tmp_path: Path) -> None:
     case = _answered_case()
     case = BehaviorCase.model_validate(case.model_dump() | {"query": QUERY_SECRET})
     report, _ = _report(tmp_path, results=(_fake_result(case),))
@@ -142,6 +139,19 @@ def test_report_contains_no_timestamps_or_commit(tmp_path: Path) -> None:
     assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", payload)
     assert "git_head" not in payload
     assert "generated_at" not in payload
+
+    # the same hygiene applies to the per-case section
+    case_a = _case(id="retrieval-zzz", query=QUERY_SECRET)
+    case_b = _case(id="retrieval-aaa", query=QUERY_SECRET)
+    report, _ = _report(
+        tmp_path,
+        results=(_fake_result(case_a), _fake_result(case_b)),
+    )
+    cases = report["cases"]
+    assert isinstance(cases, list)
+    ids = [entry["id"] for entry in cases if isinstance(entry, dict)]
+    assert ids == sorted(ids)
+    assert QUERY_SECRET not in json.dumps(cases)
 
 
 def test_report_dataset_sha_and_counts(tmp_path: Path) -> None:
@@ -216,21 +226,6 @@ def test_source_tree_fingerprint_changes_when_source_changes(tmp_path: Path) -> 
     (repo / "src" / "a.py").write_text("x = 2\n")
     after = source_tree_fingerprint(repo)
     assert before != after
-
-
-def test_report_cases_are_sorted_and_content_safe(tmp_path: Path) -> None:
-    case_a = _case(id="retrieval-zzz", query=QUERY_SECRET)
-    case_b = _case(id="retrieval-aaa", query=QUERY_SECRET)
-    report, _ = _report(
-        tmp_path,
-        results=(_fake_result(case_a), _fake_result(case_b)),
-    )
-    cases = report["cases"]
-    assert isinstance(cases, list)
-    ids = [entry["id"] for entry in cases if isinstance(entry, dict)]
-    assert ids == sorted(ids)
-    payload = json.dumps(cases)
-    assert QUERY_SECRET not in payload
 
 
 def _comparison_report(**hard_overrides: object) -> dict[str, object]:

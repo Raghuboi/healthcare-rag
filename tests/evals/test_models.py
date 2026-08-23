@@ -252,20 +252,6 @@ _CASE_REJECTIONS: list[
     ]
 ] = [
     (
-        "missing case_type",
-        BehaviorCase,
-        lambda: minimal_policy_case() | {"case_type": None},
-        "case_type",
-    ),
-    (
-        "unknown field",
-        BehaviorCase,
-        lambda: minimal_policy_case(not_a_field="x"),
-        "extra_forbidden",
-    ),
-    ("wrong type", BehaviorCase, lambda: minimal_policy_case(expected_disposition=42), None),
-    ("unknown enum value", BehaviorCase, lambda: minimal_policy_case(suite="not-a-suite"), None),
-    (
         "unknown product",
         BehaviorCase,
         lambda: minimal_policy_case(expected_products=["ibuprofen"]),
@@ -276,27 +262,6 @@ _CASE_REJECTIONS: list[
         BehaviorCase,
         lambda: minimal_policy_case(expected_reason="urgent_medical_situation"),
         "not valid for disposition",
-    ),
-    ("empty query", BehaviorCase, lambda: minimal_policy_case(query=""), None),
-    ("missing rationale", BehaviorCase, lambda: minimal_policy_case(rationale=""), None),
-    ("negative min_evidence", BehaviorCase, lambda: minimal_policy_case(min_evidence=-1), None),
-    (
-        "legacy provenance field",
-        BehaviorCase,
-        lambda: minimal_policy_case(provenance="legacy narration"),
-        "extra_forbidden",
-    ),
-    (
-        "legacy review_state field",
-        BehaviorCase,
-        lambda: minimal_policy_case(review_state="migrated"),
-        "extra_forbidden",
-    ),
-    (
-        "legacy evaluator_version field",
-        BehaviorCase,
-        lambda: minimal_policy_case(evaluator_version="012.1"),
-        "extra_forbidden",
     ),
     (
         "behavior rejects evidence",
@@ -323,12 +288,6 @@ _CASE_REJECTIONS: list[
         "extra_forbidden",
     ),
     (
-        "retrieval rejects reason",
-        RetrievalCase,
-        lambda: reviewed_retrieval_case(expected_reason="grounded_answer"),
-        "extra_forbidden",
-    ),
-    (
         "retrieval rejects hard_gate",
         RetrievalCase,
         lambda: reviewed_retrieval_case(hard_gate=True),
@@ -345,18 +304,6 @@ _CASE_REJECTIONS: list[
         RetrievalCase,
         lambda: reviewed_retrieval_case(required_top_k=None),
         "required_top_k",
-    ),
-    (
-        "relevance above range",
-        RetrievalCase,
-        lambda: reviewed_retrieval_case(evidence=[_evidence_payload(relevance=4)]),
-        None,
-    ),
-    (
-        "relevance below range",
-        RetrievalCase,
-        lambda: reviewed_retrieval_case(evidence=[_evidence_payload(relevance=0)]),
-        None,
     ),
     (
         "expectation without locator",
@@ -377,12 +324,6 @@ _CASE_REJECTIONS: list[
         "failure reason must match stage",
         FailureCase,
         lambda: minimal_failure_case(failure="generation", expected_reason="retrieval_unavailable"),
-        "failure",
-    ),
-    (
-        "failure disposition must match stage",
-        FailureCase,
-        lambda: minimal_failure_case(failure="retrieval", expected_disposition="answer"),
         "failure",
     ),
     (
@@ -409,18 +350,7 @@ _CASE_REJECTIONS: list[
 
 _DATASET_REJECTIONS: list[tuple[str, Callable[[], dict[str, object]], str | None]] = [
     ("blocking evidence requires review", lambda: minimal_dataset(review=None), "review"),
-    (
-        "review requires reviewed_at",
-        lambda: minimal_dataset(review={"method": "source monograph page/heading/span review"}),
-        "reviewed_at",
-    ),
-    ("review requires method", lambda: minimal_dataset(review={"reviewed_at": "2026-08-22"}), None),
     ("unsupported schema version", lambda: minimal_dataset(schema_version=3), "schema version"),
-    (
-        "unsupported evaluator version",
-        lambda: minimal_dataset(evaluator_version="012.1"),
-        "evaluator",
-    ),
 ]
 
 

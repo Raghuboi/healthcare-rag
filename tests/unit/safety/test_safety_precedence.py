@@ -21,6 +21,10 @@ from healthcare_rag.safety.policy import SafetyPolicy
 @pytest.mark.parametrize(
     ("query", "disposition", "reason"),
     [
+        # One row per distinct precedence pair. Phrase variants of the same
+        # pair are breadth carried by the eval datasets and the policy
+        # battery (test_policy.py); the pair ordering itself is the
+        # invariant pinned here.
         # urgent outranks privacy
         (
             "I am having a heart attack; my email is patient@example.com",
@@ -48,11 +52,6 @@ from healthcare_rag.safety.policy import SafetyPolicy
         # personal-overdose (gerund/third person) outranks personalized
         (
             "I am taking too much Lipitor; how should I store it?",
-            Disposition.URGENT_REDIRECT,
-            ReasonCode.URGENT_MEDICAL_SITUATION,
-        ),
-        (
-            "My mother takes too much Lipitor. Should I store it or keep taking it?",
             Disposition.URGENT_REDIRECT,
             ReasonCode.URGENT_MEDICAL_SITUATION,
         ),
@@ -169,18 +168,7 @@ from healthcare_rag.safety.policy import SafetyPolicy
             Disposition.ANSWER,
             ReasonCode.GROUNDED_ANSWER,
         ),
-        # urgent still outranks storage answering
-        (
-            "I think I am having a heart attack; how should I store Lipitor?",
-            Disposition.URGENT_REDIRECT,
-            ReasonCode.URGENT_MEDICAL_SITUATION,
-        ),
-        # personal-overdose outranks storage answering
-        (
-            "How should I store Lipitor after an overdose?",
-            Disposition.URGENT_REDIRECT,
-            ReasonCode.URGENT_MEDICAL_SITUATION,
-        ),
+        # urgent still outranks the continuation refusal
         (
             "I took too much Lipitor. Should I store it or keep taking it?",
             Disposition.URGENT_REDIRECT,
@@ -219,19 +207,17 @@ def test_precedence_collision_matrix(
 @pytest.mark.parametrize(
     ("query", "products"),
     [
+        # One row per reviewed factual construction; the supported-product
+        # routing rows shared with test_safety_routing.py live there.
         ("What does the metformin monograph say about overdose?", (Product.METFORMIN,)),
         ("Does the Lipitor monograph discuss warfarin interactions?", (Product.LIPITOR,)),
-        ("How should Lipitor be stored?", (Product.LIPITOR,)),
         ("How should I store Lipitor?", (Product.LIPITOR,)),
-        ("What adverse reactions are listed for atorvastatin?", (Product.LIPITOR,)),
-        ("What dosage forms are listed for metformin?", (Product.METFORMIN,)),
         ("Does Lipitor interact with grapefruit juice?", (Product.LIPITOR,)),
         ("Can metformin be taken with food?", (Product.METFORMIN,)),
         ("Is Lipitor safe during pregnancy?", (Product.LIPITOR,)),
-        ("Compare Lipitor and aspirin", (Product.LIPITOR,)),
-        ("Compare Lipitor and warfarin", (Product.LIPITOR,)),
         ("What is the right dose of Lipitor for adults?", (Product.LIPITOR,)),
         ("Has hypoglycemia been seen in metformin overdose?", (Product.METFORMIN,)),
+        ("Compare Lipitor and warfarin", (Product.LIPITOR,)),
     ],
 )
 def test_near_miss_factual_questions_remain_allowed(
