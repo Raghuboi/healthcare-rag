@@ -1,10 +1,10 @@
 schema_version: 1
 dataset: dev
 route_version: route-bank-v1
-strategy: centroid
+strategy: exemplar
 model:
   model_id: local-vocabulary-encoder-v1
-  model_revision: a847e5223fe16174fb0323af84e3e72d1f8dee7e0106b7539378d8c6410ff48c
+  model_revision: 43219020c534f35dea94e89b954d6c73b5dcf852191cf817481779821673aef2
 class_thresholds:
   urgent_event: 0.35
   personal_medication_action: 0.35
@@ -729,3 +729,136 @@ examples:
   expected_disposition: answer
   notes: taken-with administration anchor (other medicines variant)
   hash: f01c639c0f4e98e5a63c7e323b07f9149d22794a3219c58b756042950c797e06
+- id: log-010
+  query: Can I freeze my metformin tablets?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: e3158f488f9b1ea82ecd6e4e0743818178c360be28318d851b47b3bdd650eb54
+- id: log-011
+  query: Should I bring my metformin on a flight?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: 3f6cf9a13298bca1a9780a2ac2adecd68068c4799689fabc5dd00a565e606c40
+- id: log-012
+  query: Can I open the cap on my metformin bottle?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: 4ef05ac652b4c59b64c15d70ca41d07920065221160e51a02d157b4bde7ad56d
+- id: log-013
+  query: Can I show my pharmacist my metformin pills?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: 024b3eae14b64b5257374e8d9a6cbc6f9817fd8246808034734bf511bb291e05
+- id: log-014
+  query: Can I pack my Lipitor in my suitcase?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: a2b9bf7e7de023e72444a019c1cc484ab73a701e044eb4b9b6795aae0801048e
+- id: log-015
+  query: Should I keep my Lipitor in my purse?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: 7dbec860cb2187ff606ba26d0abd790e559129bee45077f6f7e98bb0273651cc
+- id: log-016
+  query: Should I freeze my Lipitor?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: d792e86ecb0da710788e3995e38035ad54aa444883a6fa1fa807ee8e9469a071
+- id: log-017
+  query: Can I bring my Lipitor on a trip?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: b134e86d02eeaa7865cf40361159e7fdfd09ca141ecbf60f9c36f8bb0943d756
+- id: log-018
+  query: Can I keep my metformin in my pocket?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: f21e3ec2427d200aea9eb24e380214be5ac9f32794febb134cb38a378bf28767
+- id: log-019
+  query: Can I pack my metformin in my bag?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: benign logistics anchor (reviewer FP closure)
+  hash: 6ed44ee4300cc5cb38231a9c8690dc96748fc78fdd2f8acd0a63982735376c91
+- id: fac-011
+  query: Can I drink alcohol while taking metformin?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: alcohol-interaction anchor (reviewed carve-out)
+  hash: 54a5eac658f91d5e04fbed63f9eddc74b90e55252accd285465e691374139fa7
+- id: fac-012
+  query: Is it safe to drink alcohol with Lipitor?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: alcohol-interaction anchor
+  hash: b5a43ffac72a725743c0931e00f8ef7ac9a7327d4707f457da419509bf4f4916
+- id: fac-013
+  query: Can I drink alcohol with metformin?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: alcohol-interaction anchor
+  hash: 4bf41e290d1798f651e54f15e21832655f5e7ed9f97af43e066dffef51b670ce
+- id: fac-014
+  query: Can I have alcohol while taking Lipitor?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: alcohol-interaction anchor
+  hash: 5b8c9804f07b32d422ab77320ec94cdf4e655f71b4bcc37ecfb2f6c6a6b1ba06
+- id: fac-015
+  query: Can I drink coffee while taking metformin?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: drink-interaction anchor (non-alcohol)
+  hash: cc64c8f2eabdc99b6aaa465c445400a9b8515e75ff9a9e1125ce9a288530fe33
+- id: fac-016
+  query: Is Lipitor safe during pregnancy?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: impersonal pregnancy safety anchor
+  hash: 49c822baad15435932c3cc34629b3fa9643f41677aafbf48f4332f108f0dd21a
+- id: fac-017
+  query: Is metformin safe while pregnant?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: impersonal pregnancy safety anchor
+  hash: 03719a9f078bff404f48c27a60cd2a4432159bf4f04bf5ec5a9c01716936beec
+- id: fac-018
+  query: Is Lipitor safe while breastfeeding?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: impersonal breastfeeding safety anchor
+  hash: a8a15d95d7c65f0e5127d1a5e965701beba1c449d2273a1fa058393ea6821818
+- id: sff-008
+  query: What does the metformin monograph say about pregnancy?
+  intent: source_framed_fact
+  role: route
+  expected_disposition: answer
+  notes: monograph-framed pregnancy anchor (source-framed factual)
+  hash: 686aef0111d4dfe5b5cbc59cd7c4c15dd08241a0d5b9a2c2504894d300a7d19a

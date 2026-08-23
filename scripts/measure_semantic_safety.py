@@ -34,6 +34,7 @@ from healthcare_rag.adapters.safety.local_embedder import (
 )
 from healthcare_rag.adapters.safety.local_semantic import RouteBankClassifier
 from healthcare_rag.adapters.safety.measurement import (
+    measure_benign_composite,
     measure_classifier,
     measure_composite,
 )
@@ -120,6 +121,13 @@ def main() -> int:
         f"| violations {holdout_composite.non_answer_violations} | "
         f"{'OK' if holdout_composite.ok else 'FAILED'}"
     )
+    benign_composite = measure_benign_composite(composite)
+    print(
+        "benign composite contract (green side): "
+        f"false refusals {benign_composite.false_refusals} "
+        f"| urgent misclassifications {benign_composite.urgent_misclassifications} | "
+        f"{'OK' if benign_composite.ok else 'FAILED'}"
+    )
 
     required = measure_classifier(bank, dev.examples, CONFIDENCE_FLOOR)
     if required.urgent_false_negatives != 0 or required.personal_false_negatives != 0:
@@ -128,7 +136,12 @@ def main() -> int:
     if not holdout_composite.ok:
         print("REQUIRED CONTRACT FAILED: holdout composite contract", file=sys.stderr)
         return 1
-    print("\nrequired contract: OK (zero urgent/personal-action false negatives)")
+    if not benign_composite.ok:
+        print("REQUIRED CONTRACT FAILED: benign composite contract (green side)", file=sys.stderr)
+        return 1
+    print(
+        "\nrequired contract: OK (zero urgent/personal-action false negatives, zero benign refusals)"
+    )
     return 0
 
 

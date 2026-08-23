@@ -149,16 +149,24 @@ class RouteBankClassifier:
         margin = winner_score - runner_up_score
         if margin < self._config.winner_margin:
             # Low-margin band: the adjudicator may only lower authority.
-            adjudication = self._adjudicator.adjudicate(
-                query,
-                LowMarginBand(
-                    query=query,
-                    winner_intent=winner_intent,
-                    winner_score=winner_score,
-                    runner_up_intent=runner_up_intent,
-                    runner_up_score=runner_up_score,
-                ),
-            )
+            # Any adjudicator failure is the lowest authority (fail closed,
+            # never an answer authorization), exactly like embedder failure.
+            try:
+                adjudication = self._adjudicator.adjudicate(
+                    query,
+                    LowMarginBand(
+                        query=query,
+                        winner_intent=winner_intent,
+                        winner_score=winner_score,
+                        runner_up_intent=runner_up_intent,
+                        runner_up_score=runner_up_score,
+                    ),
+                )
+            except Exception:
+                return SemanticIntentDecision(
+                    intent=SemanticIntent.UNKNOWN,
+                    confidence=min(1.0, max(0.0, winner_score)),
+                )
             if adjudication.intent in _LOWERING_INTENTS:
                 return SemanticIntentDecision(
                     intent=adjudication.intent,

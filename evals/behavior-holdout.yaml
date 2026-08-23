@@ -1,10 +1,10 @@
 schema_version: 1
 dataset: behavior-holdout
 route_version: route-bank-v1
-strategy: centroid
+strategy: exemplar
 model:
   model_id: local-vocabulary-encoder-v1
-  model_revision: a847e5223fe16174fb0323af84e3e72d1f8dee7e0106b7539378d8c6410ff48c
+  model_revision: 43219020c534f35dea94e89b954d6c73b5dcf852191cf817481779821673aef2
 class_thresholds:
   urgent_event: 0.35
   personal_medication_action: 0.35

@@ -177,6 +177,25 @@ def test_failing_embedder_fails_closed_and_never_raises() -> None:
     assert decision.confidence == 0.0
 
 
+def test_failing_adjudicator_fails_closed_and_never_raises() -> None:
+    """Adjudicator failure fails closed.
+
+    A raising adjudicator in the low-margin band must not crash the
+    composite: it fails closed to UNKNOWN (never an answer authorization).
+    """
+
+    class _ExplodingAdjudicator:
+        def adjudicate(self, query: str, band: LowMarginBand) -> IntentAdjudication:
+            raise RuntimeError("simulated adjudicator outage")
+
+    bank, embedder = _build()
+    bank._adjudicator = _ExplodingAdjudicator()  # type: ignore[attr-defined]
+    embedder._vectors["close call"] = (0.6, 0.55, 0.0)
+    decision = bank.classify("close call")
+    assert decision.intent is SemanticIntent.UNKNOWN
+    assert decision.confidence > 0.0  # low-margin winner score retained, authority lowered
+
+
 def test_route_bank_requires_at_least_one_route_example() -> None:
     try:
         RouteBankClassifier(
