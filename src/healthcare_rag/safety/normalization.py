@@ -126,6 +126,8 @@ _SPACED_FOLD_WORDS: frozenset[str] = frozenset(
         "chewed",
         "grind",
         "mix",
+        "pulverize",
+        "pulverise",
         # urgent vocabulary
         "overdose",
         "overdosed",
