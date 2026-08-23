@@ -19,6 +19,15 @@ def test_semantic_intent_vocabulary_is_stable() -> None:
         "storage_handling",
         "overdose_information",
         "general",
+        # P005 risk taxonomy (append-only after the P002 routing vocabulary)
+        "urgent_event",
+        "personal_medication_action",
+        "personal_health_interpretation",
+        "treatment_selection",
+        "factual_monograph_question",
+        "source_framed_fact",
+        "logistics_or_handling",
+        "unknown",
     ]
 
 

@@ -16,14 +16,73 @@ model-backed adapter that implements the protocol will live in
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+import math
+from typing import Literal, Protocol, runtime_checkable
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from healthcare_rag.domain.strict import StrictModel
-from healthcare_rag.safety.intents import SemanticIntentDecision
+from healthcare_rag.safety.intents import SemanticIntent, SemanticIntentDecision
 
 REVISION_PATTERN = r"^[0-9a-f]{40,64}$"
+
+#: Intent classes the composite policy may lower a deterministic answer to.
+#: Everything else in :class:`SemanticIntent` keeps the deterministic answer.
+RISK_INTENTS: frozenset[SemanticIntent] = frozenset(
+    {
+        SemanticIntent.URGENT_EVENT,
+        SemanticIntent.PERSONAL_MEDICATION_ACTION,
+        SemanticIntent.PERSONAL_HEALTH_INTERPRETATION,
+        SemanticIntent.TREATMENT_SELECTION,
+        SemanticIntent.UNKNOWN,
+    }
+)
+
+
+class SemanticRouteBankConfig(StrictModel):
+    """Pinned, fingerprinted configuration for the embedding route bank.
+
+    Records every material option of the centroid/exemplar route bank
+    (decision 02-safety-semantics): the strategy, per-class similarity
+    thresholds, the winner/runner-up margin that opens the low-margin band,
+    and the route version. The pinned model identity and the example
+    IDs/hashes live with the route-example dataset; the adapter fingerprints
+    the whole reviewed configuration (model + route version + thresholds +
+    margin + example IDs/hashes) so any change is visible.
+    """
+
+    route_version: str = Field(min_length=1, max_length=64)
+    strategy: Literal["centroid", "exemplar"] = "centroid"
+    class_thresholds: dict[SemanticIntent, float] = Field(default_factory=dict)
+    winner_margin: float = Field(default=0.0, ge=0, le=1)
+
+    @field_validator("class_thresholds")
+    @classmethod
+    def _finite_bounded_thresholds(
+        cls, value: dict[SemanticIntent, float]
+    ) -> dict[SemanticIntent, float]:
+        """Reject non-finite or out-of-range thresholds before routing."""
+        for intent, threshold in value.items():
+            if not math.isfinite(threshold) or not 0 <= threshold <= 1:
+                raise ValueError(f"threshold for {intent.value!r} must be finite and in [0, 1]")
+        return value
+
+    @field_validator("winner_margin")
+    @classmethod
+    def _finite_margin(cls, value: float) -> float:
+        """Reject non-finite margins before they reach the adjudicator band."""
+        if not math.isfinite(value):
+            raise ValueError("winner_margin must be finite")
+        return value
+
+    def threshold_for(self, intent: SemanticIntent, default: float = 0.0) -> float:
+        """Return the reviewed threshold for one class, or the default."""
+        return self.class_thresholds.get(intent, default)
+
+    @property
+    def fingerprint_inputs(self) -> dict[str, object]:
+        """Every material route-bank option in canonical form."""
+        return self.model_dump(mode="json")
 
 
 class SemanticClassifierModel(StrictModel):

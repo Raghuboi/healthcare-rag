@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from healthcare_rag.retrieval.profiles import LexicalBaselineProfileV1
+from healthcare_rag.safety.intents import SemanticIntent
 from healthcare_rag.safety.semantic import SemanticClassifierModel
 from healthcare_rag.settings import (
     DeterministicSafetyConfig,
@@ -24,7 +25,7 @@ def test_default_settings_select_the_lexical_baseline_profile() -> None:
     settings = Settings()
     assert settings.retrieval_profile == "lexical-baseline-v1"
     assert settings.semantic_safety_enabled is False
-    assert settings.semantic_confidence_floor == 0.6
+    assert settings.semantic_confidence_floor == 0.55
 
 
 def test_weaviate_profile_selection_fails_closed_at_construction() -> None:
@@ -85,12 +86,20 @@ def test_build_safety_config_discriminates_on_mode() -> None:
         semantic_classifier_model="semantic-intent-v1",
         semantic_classifier_revision=_REVISION,
         semantic_confidence_floor=0.8,
+        semantic_route_version="route-bank-v1",
+        semantic_winner_margin=0.05,
+        semantic_class_thresholds={"personal_medication_action": 0.4},
     ).build_safety_config()
     assert isinstance(enhanced, SemanticEnhancedSafetyConfig)
     assert enhanced.classifier == SemanticClassifierModel(
         model_id="semantic-intent-v1", model_revision=_REVISION
     )
     assert enhanced.confidence_floor == 0.8
+    assert enhanced.route_bank.route_version == "route-bank-v1"
+    assert enhanced.route_bank.strategy == "centroid"
+    assert enhanced.route_bank.winner_margin == 0.05
+    assert enhanced.route_bank.class_thresholds == {SemanticIntent.PERSONAL_MEDICATION_ACTION: 0.4}
+    assert enhanced.embedding_service_url is None
 
 
 def test_semantic_confidence_floor_is_finite_and_bounded() -> None:

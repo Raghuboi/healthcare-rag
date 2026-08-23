@@ -34,7 +34,11 @@ from healthcare_rag.retrieval.profiles import (
     ProfileId,
     RetrievalProfile,
 )
-from healthcare_rag.safety.semantic import SemanticClassifierModel
+from healthcare_rag.safety.intents import SemanticIntent
+from healthcare_rag.safety.semantic import (
+    SemanticClassifierModel,
+    SemanticRouteBankConfig,
+)
 
 
 def _corpus_path(kind: str) -> Path:
@@ -88,12 +92,23 @@ class SemanticEnhancedSafetyConfig(StrictModel):
 
     The classifier is pinned to an immutable model revision and a bounded
     confidence floor; the classifier itself is never the blocking authority
-    (see ``safety/semantic.py``).
+    (see ``safety/semantic.py``). ``route_bank`` carries the reviewed
+    centroid/exemplar configuration (per-class thresholds, winner margin,
+    route version) and ``embedding_service_url`` points the adapter's HTTP
+    embedder at the pinned encoder; both are configuration contracts only —
+    the composite policy is built by the ``adapters/safety`` factory, never
+    by the deterministic policy.
     """
 
     mode: Literal["semantic-enhanced"] = "semantic-enhanced"
     classifier: SemanticClassifierModel
-    confidence_floor: float = Field(default=0.6, ge=0, le=1)
+    # Reviewed calibration (P005): class thresholds sit at 0.30-0.35; the
+    # floor must sit above them but below the confident band. Dev low-
+    # confidence rate is 0.0 at this floor; the blind holdout's lowest
+    # confident non-risk verdict is 0.56 (documented in the P005 result).
+    confidence_floor: float = Field(default=0.55, ge=0, le=1)
+    route_bank: SemanticRouteBankConfig
+    embedding_service_url: str | None = None
 
     @field_validator("confidence_floor")
     @classmethod
@@ -149,7 +164,12 @@ class Settings(BaseSettings):
     semantic_safety_enabled: bool = False
     semantic_classifier_model: str | None = None
     semantic_classifier_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{40,64}$")
-    semantic_confidence_floor: float = Field(default=0.6, ge=0, le=1)
+    semantic_confidence_floor: float = Field(default=0.55, ge=0, le=1)
+    semantic_route_version: str = "route-bank-v1"
+    semantic_strategy: Literal["centroid", "exemplar"] = "centroid"
+    semantic_winner_margin: float = Field(default=0.05, ge=0, le=1)
+    semantic_class_thresholds: dict[str, float] | None = None
+    embedding_service_url: str | None = None
 
     @field_validator("query_planning_variant_weight", "semantic_confidence_floor")
     @classmethod
@@ -157,6 +177,25 @@ class Settings(BaseSettings):
         """Reject non-finite weights before they reach fusion or policy arithmetic."""
         if not math.isfinite(value):
             raise ValueError("weights must be finite")
+        return value
+
+    @field_validator("semantic_winner_margin")
+    @classmethod
+    def _finite_margin(cls, value: float) -> float:
+        """Reject non-finite margins before they reach the adjudicator band."""
+        if not math.isfinite(value):
+            raise ValueError("semantic_winner_margin must be finite")
+        return value
+
+    @field_validator("semantic_class_thresholds")
+    @classmethod
+    def _finite_bounded_thresholds(cls, value: dict[str, float] | None) -> dict[str, float] | None:
+        """Reject non-finite or out-of-range per-class thresholds."""
+        if value is None:
+            return None
+        for intent, threshold in value.items():
+            if not math.isfinite(threshold) or not 0 <= threshold <= 1:
+                raise ValueError(f"threshold for {intent!r} must be finite and in [0, 1]")
         return value
 
     @model_validator(mode="after")
@@ -225,8 +264,9 @@ class Settings(BaseSettings):
 
         Deterministic-only is the current runtime; the semantic-enhanced
         variant requires the pinned classifier the constructor already
-        validated. This method is the only way the composition root reads
-        the safety mode.
+        validated, plus the reviewed route-bank options (per-class
+        thresholds, winner margin, route version). This method is the only
+        way the composition root reads the safety mode.
         """
         model = self.semantic_classifier_model
         revision = self.semantic_classifier_revision
@@ -237,7 +277,18 @@ class Settings(BaseSettings):
                 "SEMANTIC_SAFETY_ENABLED requires SEMANTIC_CLASSIFIER_MODEL and "
                 "SEMANTIC_CLASSIFIER_REVISION (pinned immutable revision)"
             )
+        thresholds = {
+            SemanticIntent(intent): threshold
+            for intent, threshold in (self.semantic_class_thresholds or {}).items()
+        }
         return SemanticEnhancedSafetyConfig(
             classifier=SemanticClassifierModel(model_id=model, model_revision=revision),
             confidence_floor=self.semantic_confidence_floor,
+            route_bank=SemanticRouteBankConfig(
+                route_version=self.semantic_route_version,
+                strategy=self.semantic_strategy,
+                class_thresholds=thresholds,
+                winner_margin=self.semantic_winner_margin,
+            ),
+            embedding_service_url=self.embedding_service_url,
         )
