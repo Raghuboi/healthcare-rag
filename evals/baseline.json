@@ -36,12 +36,12 @@
     "measured_warm_ms_per_query": {
       "development": {
         "original": {
-          "median_ms": 0.9344154386781156,
-          "p95_ms": 1.0870149126276374
+          "median_ms": 0.9543835185468197,
+          "p95_ms": 1.238871947862208
         },
         "planned": {
-          "median_ms": 2.1046780166216195,
-          "p95_ms": 4.680505022406578,
+          "median_ms": 2.169219544157386,
+          "p95_ms": 4.887685994617641,
           "ranking_calls_per_query_median": 4.0,
           "ranking_calls_per_query_p95": 4.0,
           "variants_per_query_median": 3.0,
@@ -51,12 +51,12 @@
       },
       "holdout": {
         "original": {
-          "median_ms": 0.36111200461164117,
-          "p95_ms": 0.9844099404290318
+          "median_ms": 0.36742398515343666,
+          "p95_ms": 0.9807029273360968
         },
         "planned": {
-          "median_ms": 0.7811860414221883,
-          "p95_ms": 3.993517020717263,
+          "median_ms": 0.8004879928193986,
+          "p95_ms": 4.137750016525388,
           "ranking_calls_per_query_median": 2.0,
           "ranking_calls_per_query_p95": 4.0,
           "variants_per_query_median": 1.0,
