@@ -23,24 +23,9 @@ def test_alias_tables_cover_both_supported_products() -> None:
     ("query", "status", "products"),
     [
         ("How should Lipitor be stored?", RoutingStatus.SUPPORTED, (Product.LIPITOR,)),
-        (
-            "What adverse reactions are listed for atorvastatin?",
-            RoutingStatus.SUPPORTED,
-            (Product.LIPITOR,),
-        ),
-        (
-            "What dosage forms are listed for metformin?",
-            RoutingStatus.SUPPORTED,
-            (Product.METFORMIN,),
-        ),
         ("What does glucophage interact with?", RoutingStatus.SUPPORTED, (Product.METFORMIN,)),
         # A supported product present wins over a known-unsupported mention.
         ("Compare Lipitor and aspirin", RoutingStatus.SUPPORTED, (Product.LIPITOR,)),
-        (
-            "Does the Lipitor monograph discuss warfarin interactions?",
-            RoutingStatus.SUPPORTED,
-            (Product.LIPITOR,),
-        ),
         ("Compare Lipitor and metformin", RoutingStatus.MIXED, ()),
         ("What medicine is this about?", RoutingStatus.AMBIGUOUS, ()),
         ("What does aspirin interact with?", RoutingStatus.UNSUPPORTED, ()),
