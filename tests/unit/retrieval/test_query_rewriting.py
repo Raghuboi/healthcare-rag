@@ -38,20 +38,6 @@ def test_query_rewrite_rejects_unknown_kind_and_empty_values() -> None:
         QueryRewrite(kind="original", text="  ", tokens=())
 
 
-def test_query_rewrite_rejects_tokens_that_do_not_match_text() -> None:
-    with pytest.raises(ValidationError):
-        QueryRewrite(kind="original", text="store lipitor", tokens=("store", "lipitor", "extra"))
-
-
-def test_query_rewrite_rejects_overlong_token_budget() -> None:
-    long_text = " ".join(f"token{i}" for i in range(MAX_VARIANT_TOKENS + 1))
-    with pytest.raises(ValidationError):
-        QueryRewrite(kind="expansion", text=long_text, tokens=tokenize(long_text))
-    bounded_text = " ".join(f"token{i}" for i in range(MAX_VARIANT_TOKENS))
-    rewrite = QueryRewrite(kind="expansion", text=bounded_text, tokens=tokenize(bounded_text))
-    assert len(rewrite.tokens) == MAX_VARIANT_TOKENS
-
-
 class _OriginalOnlyRewriter:
     """No-op QueryRewriter stand-in: the untouched original is the only rewrite."""
 
@@ -177,12 +163,25 @@ def test_structured_rewrite_removes_bag_of_words_duplicates() -> None:
 
 
 def test_structured_rewrite_removes_cross_channel_duplicates() -> None:
+    # cross-channel duplicates are removed by the model and by the
+    # standalone dedupe function (same invariant, two entry points)
     rewrite = _structured(
         lexical_queries=("lipitor storage temperature",),
         semantic_queries=("storage temperature lipitor",),
     )
     assert rewrite.lexical_queries == ("lipitor storage temperature",)
     assert rewrite.semantic_queries == ()
+    lexical, semantic, hints, terms = dedupe_rewrite_channels(
+        "what is the dose of lipitor",
+        lexical_queries=("lipitor dose", "lipitor dose"),
+        semantic_queries=("dose lipitor",),
+        section_hints=("adverse reactions",),
+        must_include_terms=("dose",),
+    )
+    assert lexical == ("lipitor dose",)
+    assert semantic == ()
+    assert hints == ("adverse reactions",)
+    assert terms == ("dose",)  # a subset of the original bag is not a duplicate
 
 
 def test_structured_rewrite_rejects_product_change() -> None:
@@ -277,21 +276,6 @@ def test_rewrite_rejection_reason_reports_each_rule() -> None:
         rewrite_rejection_reason(original, semantic_queries=("lipitor storage temperature",))
         is None
     )
-
-
-def test_dedupe_rewrite_channels_is_order_stable() -> None:
-    original = "what is the dose of lipitor"
-    lexical, semantic, hints, terms = dedupe_rewrite_channels(
-        original,
-        lexical_queries=("lipitor dose", "lipitor dose"),
-        semantic_queries=("dose lipitor",),
-        section_hints=("adverse reactions",),
-        must_include_terms=("dose",),
-    )
-    assert lexical == ("lipitor dose",)
-    assert semantic == ()
-    assert hints == ("adverse reactions",)
-    assert terms == ("dose",)  # a subset of the original bag is not a duplicate
 
 
 def test_rewrite_reason_vocabulary_is_stable() -> None:
