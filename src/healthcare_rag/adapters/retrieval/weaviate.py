@@ -533,8 +533,9 @@ class WeaviateHybridRetriever:
     readiness contract (connection, schema identity, object count vs the
     manifest) and must complete before any query. Every query embeds the
     query text through the pinned embedding identity, runs a hybrid search
-    with the requested product filter, and maps hits to validated evidence
-    with finite scores and explain diagnostics.
+    with the requested product filter and BM25F property set, drops
+    candidates below the bounded vector threshold, and maps surviving hits
+    to validated evidence with finite scores and explain diagnostics.
     """
 
     def __init__(
@@ -547,6 +548,8 @@ class WeaviateHybridRetriever:
         rrf_k: int = RRF_K,
         original_query_weight: float = ORIGINAL_WEIGHT,
         rewritten_query_weight: float = VARIANT_WEIGHT,
+        vector_threshold: float = 0.0,
+        query_properties: Sequence[str] = BM25F_PROPERTIES,
         planner: QueryPlanner | None = None,
         gateway: WeaviateGateway | None = None,
         embedder: TEIEmbedder | None = None,
@@ -568,6 +571,14 @@ class WeaviateHybridRetriever:
                 or float(weight) <= 0
             ):
                 raise ValueError("query weights must be positive finite numbers")
+        if (
+            not isinstance(vector_threshold, (int, float))
+            or not math.isfinite(float(vector_threshold))
+            or not 0 <= float(vector_threshold) <= 1
+        ):
+            raise ValueError("vector_threshold must be a finite value in [0, 1]")
+        if not query_properties:
+            raise ValueError("query_properties must not be empty")
         self._config = config
         self._alpha = float(alpha)
         self._retrieval_limit = retrieval_limit
@@ -575,6 +586,8 @@ class WeaviateHybridRetriever:
         self._rrf_k = rrf_k
         self._original_weight = float(original_query_weight)
         self._rewritten_weight = float(rewritten_query_weight)
+        self._vector_threshold = float(vector_threshold)
+        self._query_properties = tuple(query_properties)
         self._planner = planner
         self._expected_object_count = expected_object_count
         self._schema = schema if schema is not None else MonographEvidenceSchema()
@@ -655,25 +668,41 @@ class WeaviateHybridRetriever:
                 alpha=self._alpha,
                 limit=limit if limit is not None else self._candidate_depth,
                 products=products,
-                query_properties=BM25F_PROPERTIES,
+                query_properties=self._query_properties,
             )
         except WeaviateIndexError as error:
             raise RetrievalUnavailable("hybrid search failed") from error
         return tuple(_hit_from_gateway(hit, rank) for rank, hit in enumerate(hits, start=1))
+
+    def _survives_threshold(self, hits: Sequence[HybridHit]) -> tuple[HybridHit, ...]:
+        """Drop candidates whose bounded score sits below the vector threshold.
+
+        The threshold prunes weak dense/hybrid matches BEFORE fusion; with
+        the default ``0.0`` every finite hit survives. Dropped candidates
+        never reach the fused list, so a weak tail cannot crowd out a
+        stronger list.
+        """
+        if self._vector_threshold <= 0.0:
+            return tuple(hits)
+        return tuple(hit for hit in hits if hit.normalized_score >= self._vector_threshold)
 
     async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
         """Rank evidence with hybrid search (optionally variant-fused)."""
         if not products:
             return ()
         try:
-            rankings: list[tuple[HybridHit, ...]] = [await self.search_hybrid(query, products)]
+            rankings: list[tuple[HybridHit, ...]] = [
+                self._survives_threshold(await self.search_hybrid(query, products))
+            ]
             if self._planner is not None:
                 plan = self._planner.plan(query)
                 for variant in plan.variants:
                     variant_text = " ".join(variant.tokens)
                     rankings.append(
-                        await self.search_hybrid(
-                            variant_text, products, limit=self._candidate_depth
+                        self._survives_threshold(
+                            await self.search_hybrid(
+                                variant_text, products, limit=self._candidate_depth
+                            )
                         )
                     )
             if len(rankings) == 1:

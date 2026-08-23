@@ -62,13 +62,21 @@ class SemanticSafetyConfiguration(Protocol):
     satisfies this protocol structurally; the adapter never imports settings
     (import-linter adapters-direction contract), so this boundary is what
     keeps the factory typed without coupling the adapter to the composition
-    root.
+    root. Members are read-only properties so pydantic's frozen model fields
+    (read-only under the pydantic mypy plugin) match structurally.
     """
 
-    classifier: SemanticClassifierModel
-    confidence_floor: float
-    route_bank: SemanticRouteBankConfig
-    embedding_service_url: str | None
+    @property
+    def classifier(self) -> SemanticClassifierModel: ...
+
+    @property
+    def confidence_floor(self) -> float: ...
+
+    @property
+    def route_bank(self) -> SemanticRouteBankConfig: ...
+
+    @property
+    def embedding_service_url(self) -> str | None: ...
 
 
 class CompositeSafetyPolicy:

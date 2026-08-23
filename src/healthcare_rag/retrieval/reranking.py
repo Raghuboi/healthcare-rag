@@ -31,6 +31,13 @@ from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.strict import StrictModel
 from healthcare_rag.retrieval.candidates import EVIDENCE_ID_MAX, EVIDENCE_ID_MIN
 
+#: Pinned reranker identity served by the compose stack (compose.yaml
+#: ``reranker-service``; TEI cross-encoder). The revision is the immutable
+#: HF revision the service pins; the profile references this identity so the
+#: rerank stage (finalized by the follow-up rerank work) is reproducible.
+RERANKER_MODEL_ID = "Alibaba-NLP/gte-multilingual-reranker-base"
+RERANKER_MODEL_REVISION = "8215cf04918ba6f7b6a62bb44238ce2953d8831c"
+
 
 class RerankScore(StrictModel):
     """One bounded-input candidate and its finite raw reranker score.

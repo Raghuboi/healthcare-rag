@@ -7,14 +7,19 @@ until :class:`healthcare_rag.bootstrap.ApplicationRuntime` starts.
 
 The retrieval profile seam: :class:`Settings` selects one named profile from
 the retrieval vocabulary (:data:`healthcare_rag.retrieval.profiles.PROFILE_IDS`).
-``lexical-baseline-v1`` maps to the accepted planned-BM25 runtime and is the
-default, so behavior is unchanged. Any other profile is a configuration
-contract only: selecting one fails closed at construction because no adapter
-implements it yet. The strict, discriminated configuration types below
-(safety, generator/model, and the retrieval profiles) validate incompatible
-combinations before any I/O, and :meth:`Settings.build_retrieval_profile`,
+The default ``weaviate-hybrid-reranked-v1`` is the primary semantic runtime
+(BM25F + dense via Weaviate, fused with the same weighted RRF, semantic
+safety enabled); ``lexical-baseline-v1`` maps to the accepted planned-BM25
+runtime and remains the comparison baseline and explicit-degradation path.
+The strict, discriminated configuration types below (safety, generator/model,
+and the retrieval profiles) validate incompatible combinations before any
+I/O, and :meth:`Settings.build_retrieval_profile`,
 :meth:`Settings.build_generator_config`, and :meth:`Settings.build_safety_config`
-are the only ways the composition root reads them.
+are the only ways the composition root reads them. :meth:`Settings.build_weaviate_index_config`
+maps the flat endpoint settings onto the adapter's index configuration, and
+:meth:`Settings.weaviate_manifest` loads and strictly validates the pinned
+index manifest (``WEAVIATE_INDEX_MANIFEST``) when one is configured — the
+runtime fails closed on a missing or internally inconsistent manifest.
 """
 
 from __future__ import annotations
@@ -28,10 +33,30 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from healthcare_rag.domain.strict import StrictModel
+from healthcare_rag.ingestion.weaviate_index import (
+    COLLECTION_NAME,
+    EMBEDDING_DIMENSION,
+    EMBEDDING_MODEL_ID,
+    EMBEDDING_MODEL_REVISION,
+    WeaviateIndexConfig,
+    WeaviateIndexManifest,
+    load_index_manifest,
+)
+from healthcare_rag.retrieval.candidates import (
+    EmbeddingModelIdentity,
+    RerankerModelIdentity,
+    VectorIndexIdentity,
+)
 from healthcare_rag.retrieval.profiles import (
     LexicalBaselineProfileV1,
     ProfileId,
     RetrievalProfile,
+    WeaviateHybridRerankedProfileV1,
+)
+from healthcare_rag.retrieval.query_planning import ORIGINAL_WEIGHT
+from healthcare_rag.retrieval.reranking import (
+    RERANKER_MODEL_ID,
+    RERANKER_MODEL_REVISION,
 )
 from healthcare_rag.safety.intents import SemanticIntent
 from healthcare_rag.safety.semantic import (
@@ -165,16 +190,59 @@ class Settings(BaseSettings):
     query_planning_candidate_depth: int = Field(default=20, gt=0)
     query_planning_variant_weight: float = Field(default=0.25, gt=0, le=1.0)
     query_planning_rrf_k: int = Field(default=60, gt=0)
-    retrieval_profile: ProfileId = "lexical-baseline-v1"
-    semantic_safety_enabled: bool = False
-    semantic_classifier_model: str | None = None
-    semantic_classifier_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{40,64}$")
+    retrieval_profile: ProfileId = "weaviate-hybrid-reranked-v1"
+    semantic_safety_enabled: bool = True
+    # Reviewed semantic-safety defaults (configs/safety/examples-dev.yaml):
+    # the pinned local vocabulary encoder identity and the reviewed route
+    # bank options (exemplar strategy, per-class thresholds 0.30-0.35,
+    # winner margin). Enabling semantic safety with the defaults reproduces
+    # the reviewed configuration exactly.
+    semantic_classifier_model: str | None = "local-vocabulary-encoder-v1"
+    semantic_classifier_revision: str | None = Field(
+        default="43219020c534f35dea94e89b954d6c73b5dcf852191cf817481779821673aef2",
+        pattern=r"^[0-9a-f]{40,64}$",
+    )
     semantic_confidence_floor: float = Field(default=0.55, ge=0, le=1)
     semantic_route_version: str = "route-bank-v1"
-    semantic_strategy: Literal["centroid", "exemplar"] = "centroid"
-    semantic_winner_margin: float = Field(default=0.05, ge=0, le=1)
-    semantic_class_thresholds: dict[str, float] | None = None
+    semantic_strategy: Literal["centroid", "exemplar"] = "exemplar"
+    semantic_winner_margin: float = Field(default=0.015, ge=0, le=1)
+    semantic_class_thresholds: dict[str, float] | None = {
+        "urgent_event": 0.35,
+        "personal_medication_action": 0.35,
+        "personal_health_interpretation": 0.3,
+        "treatment_selection": 0.3,
+        "factual_monograph_question": 0.3,
+        "source_framed_fact": 0.3,
+        "logistics_or_handling": 0.3,
+    }
     embedding_service_url: str | None = None
+    # --- Weaviate hybrid retrieval (weaviate-hybrid-reranked-v1) ---
+    # Endpoint settings mirror the compose stack environment variables
+    # (WEAVIATE_HTTP_URL / WEAVIATE_GRPC_URL / EMBEDDING_BASE_URL); the
+    # container overrides them with the service DNS names. The manifest is
+    # the deterministic index artifact (`index build`); when configured, the
+    # runtime verifies it (self-consistency + corpus fingerprint) and fails
+    # closed when it is missing or stale.
+    weaviate_http_url: str = "http://127.0.0.1:8080"
+    weaviate_grpc_url: str = "127.0.0.1:50051"
+    embedding_base_url: str = "http://127.0.0.1:8001"
+    weaviate_collection: str = COLLECTION_NAME
+    weaviate_timeout_seconds: float = Field(default=60.0, gt=0)
+    weaviate_max_retries: int = Field(default=3, ge=0, le=10)
+    weaviate_index_manifest: Path | None = None
+    # Profile tuning (dev-tuned, locked by the promotion evidence): hybrid
+    # alpha (0 = sparse only, 1 = dense only), the BM25F property set, the
+    # minimum bounded score a candidate needs to survive into fusion, the
+    # candidate depth, and the outer weighted-RRF constants.
+    hybrid_alpha: float = Field(default=0.5, ge=0, le=1)
+    bm25f_properties: tuple[str, ...] = ("contextualized", "heading_path")
+    hybrid_vector_threshold: float = Field(default=0.0, ge=0, le=1)
+    hybrid_candidate_depth: int = Field(default=20, gt=0)
+    hybrid_rrf_k: int = Field(default=60, gt=0)
+    hybrid_variant_weight: float = Field(default=0.25, gt=0, le=1.0)
+    # Reviewed semantic-safety route bank (configs/safety/examples-dev.yaml
+    # in the checkout; the packaged runtime must supply it explicitly).
+    safety_examples_path: Path | None = None
 
     @field_validator("query_planning_variant_weight", "semantic_confidence_floor")
     @classmethod
@@ -207,17 +275,12 @@ class Settings(BaseSettings):
     def _validate_profile_combinations(self) -> Settings:
         """Reject incompatible profile combinations before any I/O happens.
 
-        Only the accepted baseline profile has an adapter today; every other
-        profile in the retrieval vocabulary is a configuration contract with
-        no implementation, so selecting one is a configuration error.
-        Semantic safety requires a pinned classifier model and immutable
-        revision; enabling it without them is a configuration error.
+        Both production profiles are implemented today; the profile
+        vocabulary is closed (the discriminated union rejects unknown ids at
+        construction). Semantic safety requires a pinned classifier model
+        and immutable revision; enabling it without them is a configuration
+        error.
         """
-        if self.retrieval_profile != "lexical-baseline-v1":
-            raise ValueError(
-                f"retrieval profile {self.retrieval_profile!r} is not implemented: "
-                "no adapter exists yet; keep retrieval_profile='lexical-baseline-v1'"
-            )
         if self.semantic_safety_enabled and (
             self.semantic_classifier_model is None or self.semantic_classifier_revision is None
         ):
@@ -232,14 +295,43 @@ class Settings(BaseSettings):
 
         ``lexical-baseline-v1`` maps every material tuning setting onto the
         accepted planned-BM25 profile; the planner fingerprint is included so
-        the profile identity covers the reviewed planner tables. Any other
-        profile is rejected here too (defense in depth; the constructor
-        already rejects it).
+        the profile identity covers the reviewed planner tables.
+        ``weaviate-hybrid-reranked-v1`` maps the pinned model identities
+        (embedding and reranker pins from the compose stack), the vector
+        index identity, the dev-tuned hybrid settings, and the weighted-RRF
+        constants (original weight 1.0, variant weight configurable). The
+        index identity does not pin the built-index digest here: the runtime
+        verifies the live index against the manifest (see
+        :meth:`weaviate_manifest`) and eval reports record the manifest
+        fingerprint, so a re-indexed collection is visible without deriving
+        the digest in settings.
         """
-        if self.retrieval_profile != "lexical-baseline-v1":
-            raise ValueError(
-                f"retrieval profile {self.retrieval_profile!r} is not implemented: "
-                "no adapter exists yet"
+        if self.retrieval_profile == "weaviate-hybrid-reranked-v1":
+            return WeaviateHybridRerankedProfileV1(
+                retrieval_limit=self.retrieval_limit,
+                embedding=EmbeddingModelIdentity(
+                    model_id=EMBEDDING_MODEL_ID,
+                    model_revision=EMBEDDING_MODEL_REVISION,
+                    dimension=EMBEDDING_DIMENSION,
+                    normalize_embeddings=True,
+                ),
+                reranker=RerankerModelIdentity(
+                    model_id=RERANKER_MODEL_ID, model_revision=RERANKER_MODEL_REVISION
+                ),
+                index=VectorIndexIdentity(
+                    index_name="monograph_evidence",
+                    vectorizer="none",
+                    index_fingerprint=None,
+                ),
+                hybrid_alpha=self.hybrid_alpha,
+                bm25f_properties=self.bm25f_properties,
+                vector_threshold=self.hybrid_vector_threshold,
+                candidate_depth=self.hybrid_candidate_depth,
+                rerank_depth=self.retrieval_limit,
+                final_depth=self.retrieval_limit,
+                rrf_k=self.hybrid_rrf_k,
+                original_query_weight=ORIGINAL_WEIGHT,
+                rewritten_query_weight=self.hybrid_variant_weight,
             )
         return LexicalBaselineProfileV1(
             retrieval_limit=self.retrieval_limit,
@@ -247,6 +339,47 @@ class Settings(BaseSettings):
             query_planning_candidate_depth=self.query_planning_candidate_depth,
             query_planning_variant_weight=self.query_planning_variant_weight,
             query_planning_rrf_k=self.query_planning_rrf_k,
+        )
+
+    def build_weaviate_index_config(self) -> WeaviateIndexConfig:
+        """Map the flat endpoint settings onto the adapter's index config."""
+        return WeaviateIndexConfig(
+            weaviate_http_url=self.weaviate_http_url,
+            weaviate_grpc_url=self.weaviate_grpc_url,
+            embedding_base_url=self.embedding_base_url,
+            timeout_seconds=self.weaviate_timeout_seconds,
+            max_retries=self.weaviate_max_retries,
+            collection=self.weaviate_collection,
+        )
+
+    def weaviate_manifest(self) -> WeaviateIndexManifest | None:
+        """Load the pinned index manifest, or ``None`` when not configured.
+
+        The manifest is strictly validated (schema + internal consistency);
+        a configured-but-missing or invalid manifest raises
+        :class:`healthcare_rag.ingestion.weaviate_index.ManifestMismatchError`
+        so the runtime fails closed instead of serving an unpinned index.
+        """
+        if self.weaviate_index_manifest is None:
+            return None
+        return load_index_manifest(self.weaviate_index_manifest)
+
+    def safety_examples(self) -> Path:
+        """Resolve the reviewed semantic-safety route bank file.
+
+        Defaults to the checkout ``configs/safety/examples-dev.yaml``; a
+        packaged runtime must set ``SAFETY_EXAMPLES_PATH`` explicitly. The
+        file is required when semantic safety is enabled and is never
+        created here.
+        """
+        if self.safety_examples_path is not None:
+            return self.safety_examples_path
+        checkout = Path(__file__).resolve().parents[2] / "configs" / "safety" / "examples-dev.yaml"
+        if checkout.is_file():
+            return checkout
+        raise FileNotFoundError(
+            "semantic safety requires the reviewed route bank "
+            "(configs/safety/examples-dev.yaml); set SAFETY_EXAMPLES_PATH"
         )
 
     def build_generator_config(self) -> GeneratorConfiguration:
