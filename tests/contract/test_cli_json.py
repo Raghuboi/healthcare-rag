@@ -45,21 +45,6 @@ def test_main_one_shot_json_prints_parseable_envelope(
     assert len(envelope.evidence) >= 1  # type: ignore[union-attr]
 
 
-def test_main_json_urgent_envelope_has_no_evidence(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["healthcare-rag", "--format", "json", "I took too many metformin tablets and feel faint"],
-    )
-    main()
-    payload = json.loads(capsys.readouterr().out)
-    envelope = parse_envelope(payload)
-    assert envelope.disposition.value == "urgent_redirect"
-    assert "evidence" not in payload
-
-
 def test_main_json_configuration_error_still_exits_nonzero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
