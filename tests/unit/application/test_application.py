@@ -4,29 +4,11 @@ import pytest
 
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.domain.evidence import Citation, Evidence
-from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
-from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.safety.policy import SafetyPolicy
 from tests.support.fakes import FakeGenerator, FakeRetriever
-
-
-@pytest.fixture
-def evidence() -> Evidence:
-    return Evidence(
-        evidence_id="evidence-12345678",
-        product=Product.LIPITOR,
-        source_revision="revision-1",
-        page_numbers=(4,),
-        section="Storage",
-        text="Store Lipitor between 15 and 30 degrees Celsius.",
-        score=1.0,
-    )
-
-
-def request(query: str) -> UserRequest:
-    return UserRequest(query=query, correlation_id="test-correlation")
+from tests.support.fixtures import request
 
 
 @pytest.mark.asyncio
