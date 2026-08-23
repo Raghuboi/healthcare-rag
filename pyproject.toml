@@ -14,6 +14,11 @@ dependencies = [
   "pydantic>=2.13,<3",
   "pydantic-settings>=2.15,<3",
   "pyyaml>=6.0.3,<7",
+  # Weaviate Python client v4, pinned to the exact version validated against
+  # the digest-pinned weaviate server 1.39.0 (F005 compatibility spike,
+  # 2026-08-23: connect + gRPC + GraphQL verified against the live server).
+  # F006/F009 adapters consume this client; keep in lockfile via uv.lock.
+  "weaviate-client==4.23.0",
 ]
 
 [dependency-groups]

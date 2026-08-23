@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept compare-query-planning secret-scan package-smoke mutation-probes check-fast check release-check audit demo-up demo-up-gpu demo-index demo-ready demo-down demo-reset demo-logs
+.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept compare-query-planning secret-scan package-smoke mutation-probes check-fast check release-check audit demo-models demo-up demo-up-gpu demo-index demo-ready demo-down demo-reset demo-logs
 
 sync:
 	uv sync --locked
@@ -74,9 +74,42 @@ audit:
 # Demo stack: first-class Docker Compose product stack (docs/operations.md).
 # CPU is the default profile; GPU overrides via compose.gpu.yaml. All images
 # are pinned by tag AND digest; every external port binds to 127.0.0.1.
+# Model weights are ONNX exports (derived artifacts) under MODELS_DIR,
+# produced once by `make demo-models`; the TEI services mount them read-only
+# and never download models at runtime (HF_HUB_OFFLINE=1).
 # ---------------------------------------------------------------------------
 COMPOSE ?= docker compose
 COMPOSE_GPU ?= docker compose -f compose.yaml -f compose.gpu.yaml
+MODELS_DIR ?= /home/raghuboi/ai-runtimes/onnx-models
+
+# Pinned source revision for the ONNX export (v18 model pin; the embedding
+# revision is byte-identical to current main in all model files). The
+# reranker (gte-multilingual-reranker-base) is downloaded by TEI at runtime
+# from its pinned revision; see compose.yaml.
+EMBEDDING_HF_REVISION ?= c54f2e6e80b2d7b7de06f51cec4959f6b3e03418
+
+demo-models: ## one-time ONNX export of the pinned embedding model into MODELS_DIR (derived artifact, not committed)
+	mkdir -p $(MODELS_DIR)/qwen3-embedding-0.6b-onnx/1_Pooling
+	uvx --from 'optimum[exporters]==1.25.0' --with 'transformers==4.51.3' \
+		--with 'sentence-transformers<6' --with 'onnxscript' --with 'onnx' --with 'onnxruntime' \
+		optimum-cli export onnx \
+		--model Qwen/Qwen3-Embedding-0.6B \
+		--model-kwargs '{"revision": "$(EMBEDDING_HF_REVISION)"}' \
+		--task feature-extraction $(MODELS_DIR)/qwen3-embedding-0.6b-onnx \
+		|| true
+	# optimum-cli 1.25.0 exits nonzero after a post-export cleanup quirk
+	# (tries to remove model.onnx.data while the written file is
+	# model.onnx_data); the artifacts are complete — the onnxruntime load
+	# below is the real gate.
+	curl -fsSL "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/resolve/$(EMBEDDING_HF_REVISION)/1_Pooling/config.json" \
+		-o $(MODELS_DIR)/qwen3-embedding-0.6b-onnx/1_Pooling/config.json
+	uvx --from 'onnxruntime==1.29.0' python -c \
+		"import onnxruntime, sys; onnxruntime.InferenceSession(sys.argv[1], providers=['CPUExecutionProvider'])" \
+		$(MODELS_DIR)/qwen3-embedding-0.6b-onnx/model.onnx
+	sha256sum $(MODELS_DIR)/qwen3-embedding-0.6b-onnx/model.onnx \
+		$(MODELS_DIR)/qwen3-embedding-0.6b-onnx/model.onnx_data \
+		> $(MODELS_DIR)/MODEL_FINGERPRINTS.sha256
+	@echo "demo-models: embedding ONNX export written to $(MODELS_DIR); fingerprint in MODEL_FINGERPRINTS.sha256"
 
 demo-up: ## start the CPU demo stack and wait for readiness
 	$(COMPOSE) up -d --wait --wait-timeout 1200

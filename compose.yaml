@@ -2,18 +2,29 @@
 #
 # Topology:
 #   weaviate              canonical object/index storage (HTTP 8080 + gRPC 50051)
-#   embedding-service     Qwen3-Embedding-0.6B via Hugging Face TEI (HTTP 8001)
+#   embedding-service     Qwen3-Embedding-0.6B (ONNX export) via TEI (HTTP 8001)
 #   reranker-service      gte-multilingual-reranker-base via TEI (HTTP 8002)
 #   healthcare-rag-service  the packaged app wheel (no host port; exec-only)
 #   model-gateway         OPTIONAL OpenAI-compatible generation endpoint (profile:
 #                         `model-gateway`); required only for OpenAI-compatible
 #                         query rewrite / adjudication demos.
 #
-# All external ports bind to 127.0.0.1 only; nothing is exposed beyond the
-# local loopback. All images are pinned by tag AND digest; no :latest tags.
-# See docs/operations.md for the demo workflow and readiness contract.
+# Model weights are ONNX exports (derived artifacts) under MODELS_DIR, produced
+# once by `make demo-models` and mounted read-only; TEI runs fully offline
+# (HF_HUB_OFFLINE=1). All external ports bind to 127.0.0.1 only; nothing is
+# exposed beyond the local loopback. All images are pinned by tag AND digest;
+# no :latest tags. See docs/operations.md for the demo workflow and readiness
+# contract.
 
 name: healthcare-rag-demo
+
+# Network: services communicate over the default compose bridge network by
+# service name (weaviate, embedding-service, ...). The network has egress
+# because TEI downloads the reranker model from huggingface.co at first boot
+# (the embedding service is fully offline: ONNX mount + HF_HUB_OFFLINE=1).
+# The external security boundary is the loopback-only port publishing below,
+# never a 0.0.0.0 bind. There are no cross-project or host-network links.
+x-network-note: "default bridge; egress only for the reranker model download; loopback-only published ports"
 
 x-tei-healthcheck: &tei-healthcheck
   test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/health >/dev/null || exit 1"]
@@ -21,11 +32,6 @@ x-tei-healthcheck: &tei-healthcheck
   timeout: 5s
   retries: 30
   start_period: 180s
-
-x-model-cache: &model-cache
-  - type: volume
-    source: model-cache
-    target: /data
 
 services:
   weaviate:
@@ -40,7 +46,7 @@ services:
       # 04-weaviate-and-model-services); Weaviate never vectorizes.
       ENABLE_MODULES: ""
       DEFAULT_VECTORIZER_MODULE: "none"
-      # Fail closed: no implicit class creation; P004 provisions the schema.
+      # Fail closed: no implicit class creation; F006 provisions the schema.
       AUTOSCHEMA_ENABLED: "false"
       CLUSTER_HOSTNAME: "node1"
       QUERY_DEFAULTS_LIMIT: "25"
@@ -69,10 +75,11 @@ services:
   embedding-service:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07
     command:
+      # Local ONNX model path (derived artifact, exported by `make demo-models`
+      # from the pinned HF revision; see docs/operations.md). No runtime
+      # download: HF_HUB_OFFLINE=1 below.
       - --model-id
-      - Qwen/Qwen3-Embedding-0.6B
-      - --revision
-      - 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+      - /models/qwen3-embedding
       - --port
       - "80"
       - --max-batch-tokens
@@ -80,9 +87,9 @@ services:
       - --max-concurrent-requests
       - "32"
     environment:
-      # Optional: set HF_TOKEN in .env for gated models (not required here).
-      HF_TOKEN: ${HF_TOKEN:-}
-    volumes: *model-cache
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ${MODELS_DIR:-/home/raghuboi/ai-runtimes/onnx-models}/qwen3-embedding-0.6b-onnx:/models/qwen3-embedding:ro
     ports:
       - "127.0.0.1:${EMBEDDING_PORT:-8001}:80"
     healthcheck: *tei-healthcheck
@@ -111,8 +118,12 @@ services:
       - --max-concurrent-requests
       - "32"
     environment:
+      # Optional: set HF_TOKEN in .env for gated models (not required here).
       HF_TOKEN: ${HF_TOKEN:-}
-    volumes: *model-cache
+    volumes:
+      - type: volume
+        source: model-cache
+        target: /data
     ports:
       - "127.0.0.1:${RERANKER_PORT:-8002}:80"
     healthcheck: *tei-healthcheck
@@ -133,7 +144,7 @@ services:
     environment:
       # Current runtime: deterministic policy + lexical-baseline-v1. The
       # weaviate-hybrid-reranked-v1 profile and the service endpoints below
-      # are the documented contract for P004/P008; Settings ignores unknown
+      # are the documented contract for F006/F009; Settings ignores unknown
       # variables today (extra="ignore"), so they are inert until consumed.
       GENERATOR: extractive
       RETRIEVAL_PROFILE: lexical-baseline-v1
@@ -141,7 +152,7 @@ services:
       WEAVIATE_GRPC_URL: weaviate:50051
       EMBEDDING_BASE_URL: http://embedding-service:80
       RERANKER_BASE_URL: http://reranker-service:80
-    # The app ships no long-running server until P009 (MCP/HTTP). The CLI
+    # The app ships no long-running server until F011 (MCP/HTTP). The CLI
     # interactive loop is the service process; stdin_open keeps its stdin pipe
     # open so input() blocks instead of hitting EOF. Query the app with:
     #   docker compose exec -T healthcare-rag-service healthcare-rag "<query>"
@@ -155,6 +166,13 @@ services:
       start_period: 20s
     depends_on:
       weaviate:
+        condition: service_healthy
+      # Primary profile readiness: the semantic stack (embedding + reranker)
+      # must be healthy before the app starts. No fixed sleeps anywhere; the
+      # compose engine waits on the real health endpoints.
+      embedding-service:
+        condition: service_healthy
+      reranker-service:
         condition: service_healthy
     restart: unless-stopped
     deploy:

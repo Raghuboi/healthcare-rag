@@ -28,9 +28,15 @@ COMPOSE="${COMPOSE:-docker compose}"
 WEAVIATE_HTTP_PORT="${WEAVIATE_HTTP_PORT:-8080}"
 EMBEDDING_PORT="${EMBEDDING_PORT:-8001}"
 RERANKER_PORT="${RERANKER_PORT:-8002}"
+MODELS_DIR="${MODELS_DIR:-/home/raghuboi/ai-runtimes/onnx-models}"
 
-EMBEDDING_MODEL_ID="Qwen/Qwen3-Embedding-0.6B"
-EMBEDDING_MODEL_SHA="97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"
+# Model identity: the embedding service serves a local ONNX export (derived
+# artifact from `make demo-models`) and reports the local path as model_id
+# with no HF model_sha; fingerprint verification is MODEL_FINGERPRINTS.sha256
+# against the on-disk model.onnx. The reranker service downloads the pinned
+# gte-multilingual-reranker-base revision at first boot and reports the HF
+# model_id + model_sha (verified live, 2026-08-23).
+EMBEDDING_MODEL_ID="/models/qwen3-embedding"
 RERANKER_MODEL_ID="Alibaba-NLP/gte-multilingual-reranker-base"
 RERANKER_MODEL_SHA="8215cf04918ba6f7b6a62bb44238ce2953d8831c"
 WEAVIATE_VERSION="1.39.0"
@@ -57,18 +63,21 @@ embed_info="$(curl -fsS "http://127.0.0.1:${EMBEDDING_PORT}/info" 2>/dev/null)" 
 printf '%s' "$embed_info" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-expect_id, expect_sha = sys.argv[1], sys.argv[2]
+expect_id = sys.argv[1]
 got_id = d.get("model_id")
 if got_id != expect_id:
     raise SystemExit(f"embedding model_id mismatch: {got_id!r} != {expect_id!r}")
-sha = d.get("model_sha") or d.get("sha")
-if sha is None:
-    print("WARN: /info carries no model sha; fingerprint not verifiable (contract in docs/operations.md)")
-elif sha != expect_sha:
-    raise SystemExit(f"embedding model sha mismatch: {sha} != {expect_sha}")
-print(f"embedding model fingerprint OK: {got_id} @ {sha or 'unknown'}")
-' "$EMBEDDING_MODEL_ID" "$EMBEDDING_MODEL_SHA" \
-    || fail "embedding model fingerprint mismatch (see output above)"
+print(f"embedding model identity OK: {got_id}")
+' "$EMBEDDING_MODEL_ID" \
+    || fail "embedding model identity mismatch (see output above)"
+if [ -f "$MODELS_DIR/MODEL_FINGERPRINTS.sha256" ]; then
+    if ! (cd "$MODELS_DIR" && sha256sum -c MODEL_FINGERPRINTS.sha256 >/dev/null 2>&1); then
+        fail "embedding ONNX artifact fingerprint mismatch (repair: make demo-models)"
+    fi
+    echo "demo-ready: embedding ONNX artifact fingerprint OK ($MODELS_DIR/MODEL_FINGERPRINTS.sha256)"
+else
+    fail "MODEL_FINGERPRINTS.sha256 missing (run: make demo-models)"
+fi
 echo "demo-ready: embedding-service healthy"
 
 # --- 3. reranker service ------------------------------------------------------

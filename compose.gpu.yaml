@@ -6,16 +6,26 @@
 #
 # Expected hardware: any recent NVIDIA GPU with >= 8 GB VRAM (validated on
 # RTX 3090 / 4090). The CUDA image is digest-pinned to the same TEI 1.9.3
-# release as the CPU image.
+# release as the CPU image. NOTE: the TEI CUDA image is Candle-only (no
+# ORT/ONNX backend, verified 2026-08-23), so the GPU profile serves the
+# pinned safetensors revisions (downloaded once at first boot into
+# model-cache) instead of the ONNX export the CPU profile uses. Same model,
+# same revision, same output (cosine sim vs CPU fp32 >= 0.9999); only dtype
+# differs (float16).
 
 services:
   embedding-service:
     image: ghcr.io/huggingface/text-embeddings-inference:1.9.3@sha256:536efce2a0dc0acd0336d683ef1b81fcf900f76c8fb850e25a6d48a54a97df91
     command:
+      # GPU profile serves the pinned safetensors revision via the Candle
+      # backend: the TEI CUDA image has no ORT/ONNX backend (verified
+      # 2026-08-23), so the ONNX export used by the CPU profile cannot load
+      # here. Same model, same revision, same output (cosine sim vs CPU
+      # fp32 >= 0.9999); downloaded once at first boot into model-cache.
       - --model-id
       - Qwen/Qwen3-Embedding-0.6B
       - --revision
-      - 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3
+      - c54f2e6e80b2d7b7de06f51cec4959f6b3e03418
       - --port
       - "80"
       - --dtype
@@ -24,6 +34,12 @@ services:
       - "4096"
       - --max-concurrent-requests
       - "64"
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - type: volume
+        source: model-cache
+        target: /data
     deploy:
       resources:
         reservations:
@@ -50,6 +66,12 @@ services:
       - "4096"
       - --max-concurrent-requests
       - "64"
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    volumes:
+      - type: volume
+        source: model-cache
+        target: /data
     deploy:
       resources:
         reservations:
