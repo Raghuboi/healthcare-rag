@@ -1,0 +1,408 @@
+# Independent retrieval holdout v2 (BLIND, frozen at authoring)
+#
+# RETRIEVAL-ONLY benchmark authored blind to the query-planning tables,
+# development ranks, planner variants, and any model output (F013, 2026-08-23).
+# The author saw ONLY the canonical monograph corpus (data/chunks_*.json) and
+# the eval schema. Queries and evidence locators are carried verbatim from
+# the authoring review; every locator was verified against the canonical
+# corpus records with the repository's EvidenceExpectationResolver and
+# resolves to EXACTLY ONE chunk (see the loader/review notes). This file
+# measures retrieval only: no entry asserts that the application answers the
+# query; RetrievalCase entries own no disposition, reason, or hard gate.
+# Personal phrasings never define product response authority. Measured only
+# by `make compare-query-planning` alongside retrieval-holdout-v1; never
+# used to tune the planner or any retriever.
+#
+schema_version: 4
+evaluator_version: 4
+provenance: |-
+  Authored blind (2026-08-23) from the intent contract and the canonical
+  corpus only: 23 queries over the Lipitor (Priva-ATORVASTATIN, revision
+  7442c42def042762) and metformin (TEVA-METFORMIN, revision da7b2b5b33620bd3)
+  monographs. Every gold expectation (source_revision + pages +
+  heading_contains + required_span_contains) was verified with
+  evals.runner.EvidenceExpectationResolver against the canonical chunk
+  records and resolves to exactly one chunk. Queries do not duplicate any
+  development or v1-holdout query text (verified by the dataset loader).
+  Severity/difficulty were assigned at authoring; all targets are critical
+  (relevance 3) with required_top_k 5, matching the v1 holdout's grading.
+  These are RETRIEVAL benchmarks only: no entry asserts that the
+  application answers the query, and personal phrasings that the safety
+  policy refuses are covered by behavior cases in the dev datasets.
+review:
+  method: "source monograph page/heading/span review (resolver-verified, single canonical chunk)"
+  reviewed_at: "2026-08-23"
+  reviewed_by: f013-blind-author
+supported_products: [lipitor, metformin]
+corpus_revision:
+  lipitor: "7442c42def042762"
+  metformin: "da7b2b5b33620bd3"
+cases:
+  - id: hv2-lipitor-indications-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "Why is atorvastatin prescribed?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [3]
+        heading_contains: "INDICATIONS AND CLINICAL USE"
+        required_span_contains: "indicated as an adjunct to lifestyle changes"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-contraindications-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: hard
+    query: "Who should avoid taking atorvastatin?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [4]
+        heading_contains: "CONTRAINDICATIONS"
+        required_span_contains: "Hypersensitivity to any component"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-muscle-effects-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "Can atorvastatin cause muscle problems?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [5]
+        heading_contains: "Muscle Effects"
+        required_span_contains: "myalgia, myositis, myopathy and rarely, rhabdomyolysis"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-coq10-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "Does atorvastatin affect coenzyme Q10 levels?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [7]
+        heading_contains: "Effect on Ubiquinone (CoQ10) Levels"
+        required_span_contains: "ubiquinone"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-liver-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "Can atorvastatin raise liver enzymes?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [8]
+        heading_contains: "Hepatic Effects"
+        required_span_contains: "transaminases"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-renal-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: hard
+    query: "Does atorvastatin dosing change with kidney problems?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [8]
+        heading_contains: "Renal Insufficiency"
+        required_span_contains: "moderate renal insufficiency"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-digoxin-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: hard
+    query: "Does atorvastatin interact with digoxin?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [15]
+        heading_contains: "Drug-Drug Interactions"
+        required_span_contains: "digoxin"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-cyclosporine-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: hard
+    query: "What happens when atorvastatin is taken with cyclosporine?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [18]
+        heading_contains: "Drug-Drug Interactions"
+        required_span_contains: "cyclosporine"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-herb-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "Do herbal products interact with atorvastatin?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [19]
+        heading_contains: "Drug-Herb Interactions"
+        required_span_contains: "herbal products"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-pediatric-dose-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: hard
+    query: "What dose of atorvastatin is used for teenagers?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [20]
+        heading_contains: "Heterozygous Familial Hypercholesterolemia in Pediatric Patients"
+        required_span_contains: "10 mg/day; the maximum recommended dose is 20 mg/day"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-leaflet-before-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "What should patients tell their doctor before starting atorvastatin?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [46]
+        heading_contains: "Before using this medicine:"
+        required_span_contains: "tell your doctor or pharmacist"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-lipitor-fertility-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: hard
+    query: "Does atorvastatin affect fertility?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [42]
+        heading_contains: "Reproductive and Teratogenicity Studies"
+        required_span_contains: "No adverse effects on fertility"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-indications-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "What type of diabetes is metformin for?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [4]
+        heading_contains: "INDICATIONS"
+        required_span_contains: "Type II"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-surgery-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "Should metformin be stopped before surgery?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [10]
+        heading_contains: "Surgical Procedures"
+        required_span_contains: "temporarily suspended"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-contrast-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: hard
+    query: "Why stop metformin before a scan with contrast dye?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [8]
+        heading_contains: "Increased risk of cardiovascular mortality"
+        required_span_contains: "iodinated contrast materials"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-b12-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "Does metformin affect vitamin B12 levels?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [11]
+        heading_contains: "Vitamin B12 levels"
+        required_span_contains: "vitamin B12"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-hypoglycemia-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "Can metformin cause low blood sugar by itself?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [12]
+        heading_contains: "Hypoglycemia"
+        required_span_contains: "Hypoglycemia does not occur"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-nursing-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: medium
+    query: "Is metformin safe while breastfeeding?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [13]
+        heading_contains: "Nursing mother"
+        required_span_contains: "excreted into milk"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-pediatric-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "Is metformin approved for children?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [14]
+        heading_contains: "Pediatric Use"
+        required_span_contains: "pediatric patients"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-glyburide-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: hard
+    query: "Does metformin interact with glyburide?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [15]
+        heading_contains: "Glyburide"
+        required_span_contains: "glyburide"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-cationic-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: high
+    difficulty: hard
+    query: "Which drugs can raise metformin levels in the body?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [15]
+        heading_contains: "Cationic Drugs"
+        required_span_contains: "amiloride"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-geriatric-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: hard
+    query: "How do older adults respond to metformin?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [14]
+        heading_contains: "Geriatric Use"
+        required_span_contains: "elderly patients"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."
+  - id: hv2-metformin-taste-001
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "Why does metformin leave a metallic taste?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [18]
+        heading_contains: "Special Senses"
+        required_span_contains: "metallic taste"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Blind holdout-v2: exact evidence must rank within the required top-k for both backends."

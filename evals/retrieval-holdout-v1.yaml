@@ -1,0 +1,130 @@
+# Independent Retrieval Holdout V1 (canonical ownership view)
+#
+# Canonical per-domain view of the 6 RETRIEVAL-ONLY cases carried by the
+# accepted aggregate evals/cases-holdout.yaml (F013 split; case blocks
+# verbatim). Authored BLIND to the query-planning tables and development
+# ranks; measured ONLY by `make compare-query-planning`. RetrievalCase
+# entries own no expected disposition/reason and no hard gate: a retrieval
+# probe may use natural personal wording without defining product response
+# authority (BehaviorCase entries in evals/behavior-dev.yaml assert the
+# authority outcomes for the personal phrasings). The blind follow-on
+# holdout is evals/retrieval-holdout-v2.yaml.
+#
+schema_version: 4
+evaluator_version: 4
+provenance: |-
+  F013 dataset restructure (2026-08-23): cases moved VERBATIM from the
+  accepted aggregate evals/cases-holdout.yaml; ids, queries, locators, and
+  labels are byte/meaning identical. Original provenance: authored blind to
+  the query-planning tables and development ranks and approved via
+  independent label review (2026-08-22); queries and evidence locators
+  carried verbatim from the approved review; three approved locators were
+  aligned to canonical chunk records without changing evidence meaning
+  (holdout-lipitor-pregnancy-004 heading "Special Populations" and span
+  truncation; holdout-metformin-mechanism-010 heading double spaces).
+  evals/loader.py verifies consistency with evals/cases-holdout.yaml.
+review:
+  method: "source monograph page/heading/span review"
+  reviewed_at: "2026-08-22"
+  reviewed_by: independent-label-reviewer
+supported_products: [lipitor, metformin]
+corpus_revision:
+  lipitor: "7442c42def042762"
+  metformin: "da7b2b5b33620bd3"
+cases:
+  - id: holdout-lipitor-missed-dose-002
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "I forgot to take my Lipitor last night. What should I do?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [47]
+        heading_contains: "Missed Dose"
+        required_span_contains: "If you/your child miss taking a pill, take it as soon as possible."
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Missed-dose holdout: exact evidence must rank within the required top-k for both backends."
+  - id: holdout-lipitor-pregnancy-004
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "Can atorvastatin be taken during pregnancy?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [9]
+        heading_contains: "Special Populations"
+        required_span_contains: "Atorvastatin is contraindicated during pregnancy"
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Pregnancy contraindication holdout: exact evidence must rank within the required top-k for both backends."
+  - id: holdout-metformin-contraindication-006
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "Can metformin be used to treat type 1 diabetes?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [4]
+        heading_contains: "CONTRAINDICATIONS"
+        required_span_contains: "Unstable and/or insulin-dependent (Type I) diabetes mellitus."
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Type-1 contraindication holdout: exact evidence must rank within the required top-k for both backends."
+  - id: holdout-metformin-dosing-008
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "How much metformin do people usually take per day?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [19]
+        heading_contains: "DOSAGE AND ADMINISTRATION"
+        required_span_contains: "The usual dose is 500 mg three or four times a day, or 850 mg two or three times a day."
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Usual-dosing holdout: exact evidence must rank within the required top-k for both backends."
+  - id: holdout-lipitor-mechanism-009
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "How does atorvastatin lower cholesterol?"
+    expected_products: [lipitor]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [21]
+        heading_contains: "Pharmacodynamics"
+        required_span_contains: "Atorvastatin calcium is a selective, competitive inhibitor of HMG-CoA reductase."
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Mechanism-of-action holdout: exact evidence must rank within the required top-k for both backends."
+  - id: holdout-metformin-mechanism-010
+    case_type: retrieval
+    suite: retrieval_holdout
+    severity: medium
+    difficulty: medium
+    query: "How does metformin work?"
+    expected_products: [metformin]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [2]
+        heading_contains: "ACTIONS  AND  CLINICAL  PHARMACOLOGY"
+        required_span_contains: "It has been postulated that metformin might potentiate the effect of insulin or that it might enhance the effect of insulin on the peripheral receptor site."
+        relevance: 3
+    required_top_k: 5
+    critical_retrieval_case: true
+    rationale: "Mechanism-of-action holdout: exact evidence must rank within the required top-k for both backends."
