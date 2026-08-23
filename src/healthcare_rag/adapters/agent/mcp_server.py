@@ -295,7 +295,7 @@ async def _probe_accepted_profile(query: str) -> dict[str, object]:
     )
 
     profile = LexicalBaselineProfileV1()
-    index = load_local_corpus(_corpus_resource("chunks"), _corpus_resource("sources"))
+    index = load_local_corpus(_corpus_resource("."), _corpus_resource("sources"))
     retriever = PlannedBM25Retriever(
         index,
         limit=profile.retrieval_limit,
