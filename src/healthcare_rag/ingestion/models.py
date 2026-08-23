@@ -17,6 +17,7 @@ from typing import Literal
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
+from healthcare_rag.domain.product_catalog import product_ids
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.strict import StrictModel
 
@@ -147,8 +148,8 @@ class CorpusManifest(CanonicalModel):
 
     @model_validator(mode="after")
     def _validate_product_keys(self) -> CorpusManifest:
-        """Require manifest keys to agree with each embedded product value."""
-        known = {product.value for product in Product}
+        """Require manifest keys to agree with the reviewed product catalog."""
+        known = set(product_ids())
         unknown = sorted(set(self.products) - known)
         if unknown:
             raise ValueError(f"unknown product keys in manifest: {', '.join(unknown)}")

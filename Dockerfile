@@ -2,7 +2,7 @@
 #
 # Stage 1 builds the project with uv from the locked uv.lock (never resolves
 # floating versions) and installs it non-editable into a dedicated venv. The
-# hatchling wheel force-includes the corpus (data/, docs/*.pdf, evals files),
+# hatchling wheel force-includes the corpus (corpus/, evals files),
 # so the runtime image carries everything the app needs and mounts nothing
 # from the host.
 #
@@ -26,8 +26,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 COPY src/ src/
 COPY evals/ evals/
-COPY data/ data/
-COPY docs/ docs/
+COPY corpus/ corpus/
 
 RUN uv sync --locked --no-dev --no-editable --python 3.12
 

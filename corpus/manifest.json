@@ -13,7 +13,7 @@
     "lipitor": {
       "chunk_count": 119,
       "chunker_fingerprint": "hybrid-1",
-      "file": "chunks_lipitor.json",
+      "file": "chunks/chunks_lipitor.json",
       "parser_fingerprint": "docling-2",
       "source_revision": "7442c42def042762",
       "source_sha256": "7442c42def04276299a0a533f8626d11c76f2dfa00841b27a65300ddf036a382"
@@ -21,7 +21,7 @@
     "metformin": {
       "chunk_count": 54,
       "chunker_fingerprint": "hybrid-1",
-      "file": "chunks_metformin.json",
+      "file": "chunks/chunks_metformin.json",
       "parser_fingerprint": "docling-2",
       "source_revision": "da7b2b5b33620bd3",
       "source_sha256": "da7b2b5b33620bd3e804e2d955d5905ae6a46d24ce1d21bca18ae80a932a1f93"

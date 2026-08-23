@@ -16,15 +16,15 @@ def test_resource_defaults_are_resolved_when_settings_is_constructed(
 ) -> None:
     calls: list[str] = []
 
-    def resolve(kind: str) -> Path:
-        calls.append(kind)
+    def resolve() -> Path:
+        calls.append("corpus")
         return tmp_path
 
-    monkeypatch.setattr(settings_module, "_corpus_path", resolve)
+    monkeypatch.setattr(settings_module, "_corpus_root", resolve)
     settings = Settings(generator="extractive")
-    assert calls == ["data", "docs"]
+    assert calls == ["corpus", "corpus"]
     assert settings.data_dir == tmp_path
-    assert settings.docs_dir == tmp_path
+    assert settings.docs_dir == tmp_path / "sources"
     # Constructor defaults (merged from the former defaults test).
     assert settings.generator == "extractive"
     assert settings.openai_model == "gpt-4o-mini"

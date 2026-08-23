@@ -16,6 +16,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from healthcare_rag.domain.product_catalog import product_catalog
 from healthcare_rag.domain.products import Product
 from healthcare_rag.ingestion.identity import (
     content_sha256,
@@ -48,7 +49,12 @@ def file_digest(path: Path) -> str:
 
 
 def compute_corpus_fingerprint(file_hashes: Mapping[str, str]) -> str:
-    """Deterministic corpus fingerprint over canonical file names and hashes."""
+    """Deterministic corpus fingerprint over chunk-file basenames and hashes.
+
+    The material uses the chunk file's basename (never its directory prefix)
+    so the digest is stable across layout moves inside the corpus root and is
+    pinned by the accepted eval baseline.
+    """
     material = "\0".join(f"{name}:{digest}" for name, digest in sorted(file_hashes.items()))
     return hashlib.sha256(material.encode()).hexdigest()
 
@@ -106,20 +112,27 @@ def validate_corpus(
 ) -> tuple[ChunkRecord, ...]:
     """Validate every canonical file, its source document, and the fingerprints.
 
+    ``data_dir`` is the corpus ROOT: it contains ``manifest.json`` and the
+    ``chunks`` directory, while ``docs_dir`` holds the source documents.  A
+    canonical chunk file lives at ``data_dir / <entry.file>`` where the entry
+    file is a ``chunks/<name>`` relative path.
+
     Returns the validated records; any inconsistency raises
     :class:`CorpusValidationError`. Legacy row shapes are rejected. The
-    manifest must cover every supported product: a partial manifest is an
+    manifest must cover every catalog product: a partial manifest is an
     incomplete corpus, not a valid one.
     """
-    missing_products = sorted({product.value for product in Product} - set(manifest.products))
+    known = {entry.product_id.value for entry in product_catalog()}
+    missing_products = sorted(known - set(manifest.products))
     if missing_products:
         raise CorpusValidationError(
             f"manifest is missing product entries: {', '.join(missing_products)}"
         )
     records: list[ChunkRecord] = []
     seen_ids: set[str] = set()
-    manifest_files = {entry.file for entry in manifest.products.values()}
-    for extra in sorted(data_dir.glob("chunks_*.json")):
+    chunks_dir = data_dir / "chunks"
+    manifest_files = {Path(entry.file).name for entry in manifest.products.values()}
+    for extra in sorted(chunks_dir.glob("chunks_*.json")):
         if extra.name not in manifest_files:
             raise CorpusValidationError(f"unexpected canonical corpus file: {extra.name}")
     for product_value in sorted(manifest.products):
@@ -209,9 +222,14 @@ def _validate_source_document(docs_dir: Path, envelope: CanonicalCorpusFile) -> 
 
 
 def _validate_corpus_fingerprint(manifest: CorpusManifest, data_dir: Path) -> None:
-    """Recompute the corpus digest from canonical file bytes and compare it."""
+    """Recompute the corpus digest from canonical file bytes and compare it.
+
+    The material uses chunk-file basenames so the accepted digest stays
+    stable when the canonical files move inside the corpus root.
+    """
     file_hashes = {
-        entry.file: file_digest(data_dir / entry.file) for entry in manifest.products.values()
+        Path(entry.file).name: file_digest(data_dir / entry.file)
+        for entry in manifest.products.values()
     }
     expected = compute_corpus_fingerprint(file_hashes)
     if expected != manifest.corpus_fingerprint:
@@ -236,24 +254,28 @@ def _validate_index_fingerprint(
 
 
 def write_corpus_manifest(
-    data_dir: Path,
+    corpus_root: Path,
     output_path: Path,
     index_fingerprint: IndexFingerprint,
 ) -> CorpusManifest:
-    """Regenerate the manifest over every canonical file currently in ``data_dir``.
+    """Regenerate the manifest over every canonical file in the corpus root.
 
-    Every canonical file must agree with the given index fingerprint; the
-    manifest is written atomically and deterministically.
+    Canonical chunk files are discovered under ``corpus_root/chunks``; each
+    manifest entry records the ``chunks/<name>`` relative path.  Every
+    canonical file must agree with the given index fingerprint; the manifest
+    is written atomically and deterministically.
     """
     entries: dict[str, ProductManifestEntry] = {}
     file_hashes: dict[str, str] = {}
-    for canonical_path in sorted(data_dir.glob("chunks_*.json")):
+    chunks_dir = corpus_root / "chunks"
+    for canonical_path in sorted(chunks_dir.glob("chunks_*.json")):
         raw = canonical_path.read_text(encoding="utf-8")
         payload = json.loads(raw)
         if isinstance(payload, list):
-            # A legacy array in the data directory has not been converted yet;
-            # the operator's next migration step replaces it. It is never
-            # included in the manifest and the runtime validator rejects it.
+            # A legacy array in the chunks directory has not been converted
+            # yet; the operator's next migration step replaces it. It is
+            # never included in the manifest and the runtime validator
+            # rejects it.
             continue
         envelope = CanonicalCorpusFile.model_validate_json(raw)
         if envelope.index_fingerprint != index_fingerprint:
@@ -262,7 +284,7 @@ def write_corpus_manifest(
             )
         product = envelope.product.value
         entries[product] = ProductManifestEntry(
-            file=canonical_path.name,
+            file=f"chunks/{canonical_path.name}",
             source_sha256=envelope.source.sha256,
             source_revision=envelope.source.revision,
             chunk_count=len(envelope.chunks),

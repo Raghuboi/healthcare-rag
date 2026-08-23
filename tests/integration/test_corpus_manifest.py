@@ -46,9 +46,9 @@ def test_validate_corpus_accepts_pristine_corpus(tmp_path: Path) -> None:
 
 def test_duplicate_chunk_ids_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload = json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())
     payload["chunks"].append(payload["chunks"][0])
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
     manifest_payload = json.loads(paths.manifest_path.read_text())
     manifest_payload["products"]["lipitor"]["chunk_count"] = 3
     paths.manifest_path.write_text(json.dumps(manifest_payload))
@@ -59,10 +59,10 @@ def test_duplicate_chunk_ids_rejected(tmp_path: Path) -> None:
 
 def test_tampered_chunk_content_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload = json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())
     payload["chunks"][0]["text"] = payload["chunks"][0]["text"] + " tampered"
     payload["chunks"][0]["content_sha256"] = "0" * 64
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="content hash"):
         validate_corpus(manifest, paths.data_dir, paths.docs_dir)
@@ -70,9 +70,9 @@ def test_tampered_chunk_content_rejected(tmp_path: Path) -> None:
 
 def test_chunk_id_mismatch_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload = json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())
     payload["chunks"][0]["chunk_id"] = "f" * 24
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="chunk id"):
         validate_corpus(manifest, paths.data_dir, paths.docs_dir)
@@ -80,7 +80,7 @@ def test_chunk_id_mismatch_rejected(tmp_path: Path) -> None:
 
 def test_tampered_corpus_file_changes_fingerprint(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    canonical = paths.data_dir.joinpath("chunks_lipitor.json")
+    canonical = paths.chunks_dir.joinpath("chunks_lipitor.json")
     canonical.write_text(canonical.read_text() + " ")
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="fingerprint"):
@@ -107,7 +107,7 @@ def test_stale_source_pdf_rejected(tmp_path: Path) -> None:
 
 def test_legacy_rows_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(
         json.dumps([{"id": 0, "text": "legacy row", "contextualized": "legacy row"}])
     )
     manifest = load_manifest(paths.manifest_path)
@@ -117,7 +117,7 @@ def test_legacy_rows_rejected(tmp_path: Path) -> None:
 
 def test_missing_product_file_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    paths.data_dir.joinpath("chunks_lipitor.json").unlink()
+    paths.chunks_dir.joinpath("chunks_lipitor.json").unlink()
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError):
         validate_corpus(manifest, paths.data_dir, paths.docs_dir)
@@ -140,7 +140,7 @@ def test_envelope_index_fingerprint_mismatch_rejected(tmp_path: Path) -> None:
     # refreshing the corpus fingerprint used to pass validation because no
     # check compared each canonical file's index fingerprint to the manifest's.
     paths = _corpus(tmp_path)
-    canonical = paths.data_dir.joinpath("chunks_lipitor.json")
+    canonical = paths.chunks_dir.joinpath("chunks_lipitor.json")
     payload = json.loads(canonical.read_text())
     payload["index_fingerprint"]["digest"] = "0" * 64
     canonical.write_text(json.dumps(payload))
@@ -180,8 +180,8 @@ def test_manifest_error_messages_never_contain_corpus_content(tmp_path: Path) ->
 
 def test_unexpected_canonical_corpus_file_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    paths.data_dir.joinpath("chunks_extra.json").write_text(
-        paths.data_dir.joinpath("chunks_lipitor.json").read_text()
+    paths.chunks_dir.joinpath("chunks_extra.json").write_text(
+        paths.chunks_dir.joinpath("chunks_lipitor.json").read_text()
     )
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="unexpected canonical corpus file"):
@@ -190,9 +190,9 @@ def test_unexpected_canonical_corpus_file_rejected(tmp_path: Path) -> None:
 
 def test_invalid_canonical_envelope_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload = json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())
     payload["schema_version"] = "9"
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="failed validation"):
         validate_corpus(manifest, paths.data_dir, paths.docs_dir)
@@ -200,9 +200,9 @@ def test_invalid_canonical_envelope_rejected(tmp_path: Path) -> None:
 
 def test_canonical_product_mismatch_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload = json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())
     payload["product"] = "metformin"
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="product does not match manifest"):
         validate_corpus(manifest, paths.data_dir, paths.docs_dir)
@@ -210,9 +210,9 @@ def test_canonical_product_mismatch_rejected(tmp_path: Path) -> None:
 
 def test_canonical_source_revision_mismatch_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload = json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())
     payload["source"]["revision"] = "f" * 16
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="source revision does not match"):
         validate_corpus(manifest, paths.data_dir, paths.docs_dir)
@@ -220,9 +220,9 @@ def test_canonical_source_revision_mismatch_rejected(tmp_path: Path) -> None:
 
 def test_canonical_parser_chunker_fingerprint_mismatch_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload = json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())
     payload["parser_fingerprint"] = "docling-9"
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="fingerprints do not match manifest"):
         validate_corpus(manifest, paths.data_dir, paths.docs_dir)
@@ -240,9 +240,9 @@ def test_chunk_count_mismatch_rejected(tmp_path: Path) -> None:
 
 def test_chunk_token_count_mismatch_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload = json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())
     payload["chunks"][0]["token_count"] = 999
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="token count does not match"):
         validate_corpus(manifest, paths.data_dir, paths.docs_dir)
@@ -250,9 +250,9 @@ def test_chunk_token_count_mismatch_rejected(tmp_path: Path) -> None:
 
 def test_chunk_source_hash_mismatch_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    payload = json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())
+    payload = json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())
     payload["chunks"][0]["source_sha256"] = "0" * 64
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(json.dumps(payload))
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="chunk source hash does not match"):
         validate_corpus(manifest, paths.data_dir, paths.docs_dir)
@@ -301,7 +301,7 @@ def test_index_fingerprint_configuration_mismatch_rejected(tmp_path: Path) -> No
 
 def test_write_manifest_skips_legacy_arrays(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    paths.data_dir.joinpath("chunks_legacy.json").write_text(
+    paths.chunks_dir.joinpath("chunks_legacy.json").write_text(
         json.dumps([{"id": 0, "text": "legacy row"}])
     )
     manifest = load_manifest(paths.manifest_path)

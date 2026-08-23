@@ -44,19 +44,20 @@ def _run_migration(
     force: bool = False,
     overwrite_output: bool = False,
 ) -> dict[str, Path]:
-    data_dir = tmp_path / "data"
-    docs_dir = tmp_path / "docs"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    docs_dir.mkdir(parents=True, exist_ok=True)
-    source = docs_dir / "lipitor.pdf"
+    corpus_root = tmp_path / "corpus"
+    chunks_dir = corpus_root / "chunks"
+    sources_dir = corpus_root / "sources"
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+    sources_dir.mkdir(parents=True, exist_ok=True)
+    source = sources_dir / "lipitor.pdf"
     source.write_bytes(b"source-pdf-bytes")
     legacy = tmp_path / "legacy.json"
     _write_legacy(legacy, rows if rows is not None else LEGACY_ROWS)
-    output = data_dir / "chunks_lipitor.json"
+    output = chunks_dir / "chunks_lipitor.json"
     if overwrite_output:
         output.write_text("{}")
-    map_path = data_dir / "migration-map.json"
-    manifest_path = data_dir / "manifest.json"
+    map_path = chunks_dir / "migration-map.json"
+    manifest_path = corpus_root / "manifest.json"
     migrate(
         legacy,
         source,
@@ -66,7 +67,14 @@ def _run_migration(
         manifest_path=manifest_path,
         force=force,
     )
-    return {"output": output, "map": map_path, "manifest": manifest_path}
+    return {
+        "corpus": corpus_root,
+        "chunks": chunks_dir,
+        "sources": sources_dir,
+        "output": output,
+        "map": map_path,
+        "manifest": manifest_path,
+    }
 
 
 def test_migration_is_deterministic(tmp_path: Path) -> None:
@@ -82,7 +90,7 @@ def test_migration_produces_old_to_new_id_map(tmp_path: Path) -> None:
     assert mapping["product"] == "lipitor"
     entries = mapping["entries"]
     assert len(entries) == 2
-    revision = source_sha256(Path(tmp_path / "docs" / "lipitor.pdf"))[:16]
+    revision = source_sha256(Path(tmp_path / "corpus" / "sources" / "lipitor.pdf"))[:16]
     for entry, row in zip(entries, LEGACY_ROWS, strict=True):
         assert entry["legacy_row_id"] == row["id"]
         assert len(entry["old_evidence_id"]) == 24
@@ -96,7 +104,7 @@ def test_migration_old_id_matches_pre_006_runtime_algorithm(tmp_path: Path) -> N
     # assert the migration map uses exactly that value.
     product = Product.LIPITOR
     paths = _run_migration(tmp_path)
-    revision = source_sha256(tmp_path / "docs" / "lipitor.pdf")[:16]
+    revision = source_sha256(tmp_path / "corpus" / "sources" / "lipitor.pdf")[:16]
     row = LEGACY_ROWS[0]
     text = str(row["text"])
     pages = tuple(int(p) for p in row["page_numbers"])
@@ -114,7 +122,7 @@ def test_migration_new_id_is_canonical_chunk_id(tmp_path: Path) -> None:
     paths = _run_migration(tmp_path)
     envelope = json.loads(paths["output"].read_text())
     chunk = envelope["chunks"][0]
-    source_hash = source_sha256(Path(tmp_path / "docs" / "lipitor.pdf"))
+    source_hash = source_sha256(Path(tmp_path / "corpus" / "sources" / "lipitor.pdf"))
     expected = make_chunk_id(
         source_hash, Product.LIPITOR, tuple(chunk["heading_path"]), chunk["text"]
     )
@@ -165,26 +173,24 @@ def test_migration_force_overwrites(tmp_path: Path) -> None:
 
 def test_migration_manifest_is_valid_and_validates(tmp_path: Path) -> None:
     paths = _run_migration(tmp_path)
-    # Runtime validation requires the manifest to cover every supported
-    # product; migrate the second product into the same data directory so the
+    # Runtime validation requires the manifest to cover every catalog
+    # product; migrate the second product into the same corpus root so the
     # regenerated manifest is complete.
-    docs_dir = tmp_path / "docs"
-    metformin_source = docs_dir / "metformin.pdf"
+    metformin_source = paths["sources"] / "metformin.pdf"
     metformin_source.write_bytes(b"source-pdf-bytes")
     metformin_legacy = tmp_path / "legacy-metformin.json"
     metformin_legacy.write_text(json.dumps(LEGACY_ROWS))
-    data_dir = paths["output"].parent
     migrate(
         metformin_legacy,
         metformin_source,
-        data_dir / "chunks_metformin.json",
+        paths["chunks"] / "chunks_metformin.json",
         Product.METFORMIN,
-        map_path=data_dir / "migration-map-metformin.json",
+        map_path=paths["chunks"] / "migration-map-metformin.json",
         manifest_path=paths["manifest"],
         force=True,
     )
     manifest = load_manifest(paths["manifest"])
-    records = validate_corpus(manifest, data_dir, docs_dir)
+    records = validate_corpus(manifest, paths["corpus"], paths["sources"])
     assert len(records) == 4
     assert manifest.products["lipitor"].chunk_count == 2
     assert manifest.products["metformin"].chunk_count == 2
@@ -210,10 +216,10 @@ def test_migration_manifest_failure_removes_partial_artifacts(
     monkeypatch.setattr(migration_module, "write_corpus_manifest", boom)
     with pytest.raises(CorpusValidationError, match="injected"):
         _run_migration(tmp_path)
-    data_dir = tmp_path / "data"
-    assert not data_dir.joinpath("chunks_lipitor.json").exists()
-    assert not data_dir.joinpath("migration-map.json").exists()
-    assert not data_dir.joinpath("manifest.json").exists()
+    corpus_root = tmp_path / "corpus"
+    assert not corpus_root.joinpath("chunks", "chunks_lipitor.json").exists()
+    assert not corpus_root.joinpath("chunks", "migration-map.json").exists()
+    assert not corpus_root.joinpath("manifest.json").exists()
 
 
 def test_migration_force_rollback_restores_previous_bytes(
@@ -273,11 +279,12 @@ def test_migration_accepts_metadata_headings(tmp_path: Path) -> None:
 
 
 def test_migration_rejects_non_array_input(tmp_path: Path) -> None:
-    data_dir = tmp_path / "data"
-    docs_dir = tmp_path / "docs"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    docs_dir.mkdir(parents=True, exist_ok=True)
-    source = docs_dir / "lipitor.pdf"
+    corpus_root = tmp_path / "corpus"
+    chunks_dir = corpus_root / "chunks"
+    sources_dir = corpus_root / "sources"
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+    sources_dir.mkdir(parents=True, exist_ok=True)
+    source = sources_dir / "lipitor.pdf"
     source.write_bytes(b"source-pdf-bytes")
     legacy = tmp_path / "legacy.json"
     legacy.write_text(json.dumps({"not": "an array"}))
@@ -285,8 +292,8 @@ def test_migration_rejects_non_array_input(tmp_path: Path) -> None:
         migrate(
             legacy,
             source,
-            data_dir / "chunks_lipitor.json",
+            chunks_dir / "chunks_lipitor.json",
             Product.LIPITOR,
-            map_path=data_dir / "migration-map.json",
-            manifest_path=data_dir / "manifest.json",
+            map_path=chunks_dir / "migration-map.json",
+            manifest_path=corpus_root / "manifest.json",
         )

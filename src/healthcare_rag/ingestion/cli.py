@@ -16,6 +16,18 @@ from healthcare_rag.ingestion.manifest import ManifestError
 from healthcare_rag.ingestion.migration import migrate
 
 
+def _default_manifest_path(output: Path) -> Path:
+    """Default manifest output beside the corpus root containing ``output``.
+
+    Canonical envelopes live in the corpus ``chunks`` directory, so the
+    manifest defaults to the corpus root (one level above); any other output
+    location keeps the old beside-the-output default.
+    """
+    if output.parent.name == "chunks":
+        return output.parent.parent / "manifest.json"
+    return output.parent / "manifest.json"
+
+
 def main() -> None:
     """Parse migration arguments and execute one atomic canonical conversion."""
     parser = argparse.ArgumentParser(
@@ -50,7 +62,7 @@ def main() -> None:
     manifest_path = (
         args.manifest_output
         if args.manifest_output is not None
-        else args.output.parent / "manifest.json"
+        else _default_manifest_path(args.output)
     )
     try:
         result = migrate(

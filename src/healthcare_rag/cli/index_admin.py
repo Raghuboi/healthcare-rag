@@ -8,9 +8,26 @@ from collections.abc import Sequence
 
 from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
 from healthcare_rag.application.errors import CorpusUnavailable
+from healthcare_rag.domain.product_catalog import product_catalog
 from healthcare_rag.settings import Settings
 
-_CORPUS_FILES = ("manifest.json", "chunks_lipitor.json", "chunks_metformin.json")
+
+def _corpus_present(settings: Settings) -> bool:
+    """Every declared catalog resource plus the manifest must exist.
+
+    The check is catalog-driven: each product entry declares its chunk file
+    and source document, so adding a catalog product automatically extends
+    the presence contract with no hardcoded file list here.
+    """
+    if not (settings.data_dir / "manifest.json").is_file():
+        return False
+    chunks_dir = settings.data_dir / "chunks"
+    for entry in product_catalog():
+        if not (chunks_dir / entry.chunk_filename).is_file():
+            return False
+        if not (settings.docs_dir / entry.source_filename).is_file():
+            return False
+    return True
 
 
 def doctor_payload() -> dict[str, object]:
@@ -21,7 +38,7 @@ def doctor_payload() -> dict[str, object]:
     false; the payload never carries raw corpus content.
     """
     settings = Settings()
-    corpus_present = all((settings.data_dir / name).is_file() for name in _CORPUS_FILES)
+    corpus_present = _corpus_present(settings)
     try:
         corpus = load_local_corpus(settings.data_dir, settings.docs_dir)
     except (CorpusUnavailable, OSError, ValueError):

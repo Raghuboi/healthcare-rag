@@ -141,12 +141,11 @@ MUTATIONS: tuple[Mutation, ...] = (
 def test_mutation_is_caught_by_targeted_suite(tmp_path: Path, mutation: Mutation) -> None:
     tree = tmp_path / "tree"
     # self-contained copy: src (mutated package), evals (mutated evaluator),
-    # and the repo-root corpus dirs the settings checkout fallback resolves
-    # (data/, docs/) and the eval datasets (evals/cases*.yaml)
+    # the corpus root the settings checkout fallback resolves (corpus/), and
+    # the eval datasets (evals/cases*.yaml)
     shutil.copytree(REPO_ROOT / "src", tree / "src")
     shutil.copytree(REPO_ROOT / "evals", tree / "evals")
-    shutil.copytree(REPO_ROOT / "data", tree / "data")
-    shutil.copytree(REPO_ROOT / "docs", tree / "docs")
+    shutil.copytree(REPO_ROOT / "corpus", tree / "corpus")
 
     control = _run_targeted(tree, mutation.targets)
     assert control.returncode == 0, (

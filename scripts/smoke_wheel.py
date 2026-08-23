@@ -169,13 +169,16 @@ def smoke_wheel(wheel: Path) -> list[str]:
             or doctor.get("corpus_present") is not True
             or doctor.get("evidence_count") != 173
             or doctor.get("product_chunk_counts") != {"lipitor": 119, "metformin": 54}
-            or not isinstance(doctor.get("corpus_fingerprint"), str)
-            or len(doctor["corpus_fingerprint"]) != 64
+            or doctor.get("corpus_fingerprint")
+            != "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716"
         ):
             raise RuntimeError(
                 f"wheel doctor did not report packaged BM25 corpus honestly: {doctor}"
             )
-        passes.append("PASS: wheel doctor reports packaged local BM25 corpus state")
+        passes.append(
+            "PASS: wheel doctor reports packaged local BM25 corpus state "
+            "(fingerprint matches the accepted baseline corpus)"
+        )
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     return passes

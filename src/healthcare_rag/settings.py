@@ -40,22 +40,24 @@ from healthcare_rag.safety.semantic import (
 )
 
 
-def _corpus_path(kind: str) -> Path:
-    """Resolve a runtime corpus resource from the installed package or checkout.
+def _corpus_root() -> Path:
+    """Resolve the single runtime corpus root from package or checkout.
 
-    Non-editable installs carry the corpus copy under ``healthcare_rag/corpus``
+    Non-editable installs carry the corpus under ``healthcare_rag/corpus``
     (see the wheel ``force-include`` map in ``pyproject.toml``); editable and
-    source checkouts read the repository-root ``data/`` and ``docs/`` resources.
+    source checkouts read the repository-root ``corpus`` directory.  Every
+    runtime corpus resource (manifest, chunks, sources) resolves from this
+    one root: no separate data/docs lookup exists anymore.
     """
-    packaged = resources.files("healthcare_rag").joinpath("corpus", kind)
-    if packaged.is_file() or packaged.is_dir():
+    packaged = resources.files("healthcare_rag").joinpath("corpus")
+    if packaged.is_dir():
         # For regular filesystem packages (editable and wheel installs) the
         # traversable is a real pathlib.Path; str() recovers the filesystem path.
         return Path(str(packaged))
-    checkout = Path(__file__).resolve().parents[2] / kind
-    if checkout.exists():
+    checkout = Path(__file__).resolve().parents[2] / "corpus"
+    if checkout.is_dir():
         return checkout
-    raise FileNotFoundError(f"runtime corpus resource not found for {kind!r}")
+    raise FileNotFoundError("runtime corpus resource not found")
 
 
 def default_eval_dataset() -> Path:
@@ -152,8 +154,12 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
     openai_model: str = "gpt-4o-mini"
     generator: str = "extractive"
-    data_dir: Path = Field(default_factory=lambda: _corpus_path("data"))
-    docs_dir: Path = Field(default_factory=lambda: _corpus_path("docs"))
+    # One corpus root: data_dir is the corpus root (manifest.json + chunks/)
+    # and docs_dir is its sources/ subdirectory. Both derive from _corpus_root,
+    # so checkout, wheel, and container resolve identical resources; the
+    # names are kept for the retrieval/eval consumers that read them.
+    data_dir: Path = Field(default_factory=lambda: _corpus_root())
+    docs_dir: Path = Field(default_factory=lambda: _corpus_root() / "sources")
     retrieval_limit: int = 4
     query_planning: Literal["none", "section", "full"] = "full"
     query_planning_candidate_depth: int = Field(default=20, gt=0)

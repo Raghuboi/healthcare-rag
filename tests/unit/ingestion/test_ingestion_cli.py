@@ -23,15 +23,16 @@ LEGACY_ROWS = [
 
 
 def _migrate_args(tmp_path: Path) -> dict[str, Path]:
-    data_dir = tmp_path / "data"
-    docs_dir = tmp_path / "docs"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    docs_dir.mkdir(parents=True, exist_ok=True)
+    corpus_root = tmp_path / "corpus"
+    chunks_dir = corpus_root / "chunks"
+    sources_dir = corpus_root / "sources"
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+    sources_dir.mkdir(parents=True, exist_ok=True)
     input_path = tmp_path / "chunks.json"
-    source_path = docs_dir / "lipitor.pdf"
-    output = data_dir / "chunks_lipitor.json"
-    map_path = data_dir / "migration-map.json"
-    manifest_path = data_dir / "manifest.json"
+    source_path = sources_dir / "lipitor.pdf"
+    output = chunks_dir / "chunks_lipitor.json"
+    map_path = chunks_dir / "migration-map.json"
+    manifest_path = corpus_root / "manifest.json"
     input_path.write_text(json.dumps(LEGACY_ROWS))
     source_path.write_bytes(b"source")
     return {

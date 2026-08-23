@@ -198,7 +198,9 @@ def migrate(
     try:
         atomic_write_bytes(output_path, envelope_bytes)
         atomic_write_bytes(map_path, map_bytes)
-        write_corpus_manifest(output_path.parent, manifest_path, fingerprint)
+        # The manifest is regenerated over the corpus root that contains it
+        # (the directory holding the manifest is the corpus root).
+        write_corpus_manifest(manifest_path.parent, manifest_path, fingerprint)
     except Exception:
         for candidate, previous in prior.items():
             if previous is None:

@@ -47,9 +47,7 @@ healthcare-rag-migrate-chunks = "healthcare_rag.ingestion.cli:main"
 packages = ["src/healthcare_rag", "evals"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"data" = "healthcare_rag/corpus/data"
-"docs/lipitor.pdf" = "healthcare_rag/corpus/docs/lipitor.pdf"
-"docs/metformin.pdf" = "healthcare_rag/corpus/docs/metformin.pdf"
+"corpus" = "healthcare_rag/corpus"
 "evals/cases.yaml" = "healthcare_rag/corpus/evals/cases.yaml"
 "evals/cases-holdout.yaml" = "healthcare_rag/corpus/evals/cases-holdout.yaml"
 "evals/schema.json" = "healthcare_rag/corpus/evals/schema.json"
