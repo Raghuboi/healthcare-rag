@@ -825,9 +825,7 @@ async def run_case(
         safety_config = settings.build_safety_config()
         if safety_config.mode != "semantic-enhanced":
             raise ValueError("semantic safety requires the semantic-enhanced configuration")
-        policy = build_semantic_safety(
-            safety_config, examples_path=settings.safety_examples()
-        )
+        policy = build_semantic_safety(safety_config, examples_path=settings.safety_examples())
     else:
         policy = SafetyPolicy()
     observed_policy = ObservedPolicy(policy, recorded_policy.append)
