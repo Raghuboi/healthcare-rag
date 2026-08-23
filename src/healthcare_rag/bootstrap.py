@@ -92,8 +92,12 @@ class ApplicationRuntime:
     async def start(self) -> None:
         """Build the immutable application graph; idempotent.
 
-        Configuration errors (missing API key, unknown generator) raise
-        :class:`ValueError` here, before any generator is created.
+        Configuration errors (missing API key, unknown generator, unsupported
+        profile) raise :class:`ValueError` here, before any generator is
+        created. The retriever is composed through the retrieval profile seam
+        (:meth:`healthcare_rag.settings.Settings.build_retrieval_profile`):
+        the default ``lexical-baseline-v1`` profile reproduces the accepted
+        planned-BM25 runtime exactly.
         """
         if self._closed:
             raise RuntimeError("ApplicationRuntime has been closed")
@@ -101,41 +105,48 @@ class ApplicationRuntime:
             return
         try:
             settings = self._settings
+            profile = settings.build_retrieval_profile()
             # Build the immutable canonical corpus index exactly once at
             # startup; the request path performs no file reads or index work.
             index = load_local_corpus(settings.data_dir, settings.docs_dir)
             retriever: Retriever
-            if settings.query_planning == "none":
+            if profile.kind == "weaviate-hybrid-reranked-v1":
+                # Unreachable through Settings validation (no adapter exists
+                # yet); kept exhaustive so the seam fails closed if bypassed.
+                raise ValueError(
+                    "retrieval profile 'weaviate-hybrid-reranked-v1' is not "
+                    "implemented: no Weaviate adapter exists yet"
+                )
+            if profile.query_planning_mode == "none":
                 # Kill switch: the original-only retriever, exactly as before.
-                retriever = LocalBM25Retriever(index, limit=settings.retrieval_limit)
+                retriever = LocalBM25Retriever(index, limit=profile.retrieval_limit)
             else:
                 retriever = PlannedBM25Retriever(
                     index,
-                    limit=settings.retrieval_limit,
-                    candidate_depth=settings.query_planning_candidate_depth,
-                    mode=settings.query_planning,
-                    variant_weight=settings.query_planning_variant_weight,
-                    rrf_k=settings.query_planning_rrf_k,
+                    limit=profile.retrieval_limit,
+                    candidate_depth=profile.query_planning_candidate_depth,
+                    mode=profile.query_planning_mode,
+                    variant_weight=profile.query_planning_variant_weight,
+                    rrf_k=profile.query_planning_rrf_k,
                     planner=DeterministicQueryPlanner(route=route_products),
                 )
             generator: AnswerGenerator
-            if settings.generator == "openai":
-                if self._borrowed_generator is not None:
-                    # Borrowed generator overrides construction; its client
-                    # remains caller-owned and is never closed here.
-                    generator = self._borrowed_generator
-                else:
-                    if not settings.openai_api_key:
-                        raise ValueError("OPENAI_API_KEY is required when GENERATOR=openai")
-                    owned = create_owned_generator(settings.openai_api_key, settings.openai_model)
+            if self._borrowed_generator is not None and settings.generator == "openai":
+                # Borrowed generator overrides construction; its client
+                # remains caller-owned and is never closed here.
+                generator = self._borrowed_generator
+            else:
+                generator_config = settings.build_generator_config()
+                if generator_config.kind == "openai":
+                    owned = create_owned_generator(generator_config.api_key, generator_config.model)
                     self._owned_generator = owned
                     generator = owned.generator
-            elif settings.generator == "extractive":
-                if self._borrowed_generator is not None:
-                    raise ValueError("a borrowed generator is only supported when GENERATOR=openai")
-                generator = ExtractiveAnswerGenerator()
-            else:
-                raise ValueError("GENERATOR must be 'extractive' or 'openai'")
+                else:
+                    if self._borrowed_generator is not None:
+                        raise ValueError(
+                            "a borrowed generator is only supported when GENERATOR=openai"
+                        )
+                    generator = ExtractiveAnswerGenerator()
             self._service = RagApplicationService(SafetyPolicy(), retriever, generator)
         except BaseException:
             await self.close()

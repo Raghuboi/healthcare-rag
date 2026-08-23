@@ -10,6 +10,8 @@ Read root AGENTS first.
 - `routing.py` - product alias tables and `route_products`, returning an explicit `ProductRoute`.
 - `messages.py` - fixed user copy (`URGENT_MESSAGE`, `REFUSAL_MESSAGE`, `PRIVACY_MESSAGE`) in frozen `PolicyMessages`.
 - `policy.py` - orchestrator only: exact precedence. Exports `SafetyPolicy` only; other symbols live in their modules.
+- `intents.py` - `SemanticIntent`, `SemanticIntentDecision`: reviewed non-blocking intent vocabulary and the classifier's typed verdict under the downward-only lattice.
+- `semantic.py` - `SemanticSafetyClassifier`, `SemanticClassifierModel`: internal non-blocking semantic classifier protocol and pinned model identity; the classifier is never the blocking authority.
 
 ## Invariants
 

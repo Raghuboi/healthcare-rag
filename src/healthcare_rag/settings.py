@@ -4,6 +4,18 @@ Resource resolution and settings live here so no provider client, corpus, or
 network I/O happens at import time: constructing :class:`Settings` only
 resolves filesystem paths lazily via defaults, and no client is ever created
 until :class:`healthcare_rag.bootstrap.ApplicationRuntime` starts.
+
+The retrieval profile seam: :class:`Settings` selects one named profile from
+the retrieval vocabulary (:data:`healthcare_rag.retrieval.profiles.PROFILE_IDS`).
+``lexical-baseline-v1`` maps to the accepted planned-BM25 runtime and is the
+default, so behavior is unchanged. ``weaviate-hybrid-reranked-v1`` is the
+target primary profile and is a configuration contract only: selecting it
+fails closed at construction because no Weaviate adapter exists yet. The
+strict, discriminated configuration types below (safety, generator/model,
+and the retrieval profiles) validate incompatible combinations before any
+I/O, and :meth:`Settings.build_retrieval_profile`,
+:meth:`Settings.build_generator_config`, and :meth:`Settings.build_safety_config`
+are the only ways the composition root reads them.
 """
 
 from __future__ import annotations
@@ -11,10 +23,18 @@ from __future__ import annotations
 import math
 from importlib import resources
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from healthcare_rag.domain.strict import StrictModel
+from healthcare_rag.retrieval.profiles import (
+    LexicalBaselineProfileV1,
+    ProfileId,
+    RetrievalProfile,
+)
+from healthcare_rag.safety.semantic import SemanticClassifierModel
 
 
 def _corpus_path(kind: str) -> Path:
@@ -57,6 +77,59 @@ def default_holdout_dataset() -> Path:
     raise FileNotFoundError("reviewed retrieval holdout dataset not found")
 
 
+class DeterministicSafetyConfig(StrictModel):
+    """Safety configuration with no semantic stage: the current runtime."""
+
+    mode: Literal["deterministic"] = "deterministic"
+
+
+class SemanticEnhancedSafetyConfig(StrictModel):
+    """Safety configuration with a pinned, non-blocking semantic classifier.
+
+    The classifier is pinned to an immutable model revision and a bounded
+    confidence floor; the classifier itself is never the blocking authority
+    (see ``safety/semantic.py``).
+    """
+
+    mode: Literal["semantic-enhanced"] = "semantic-enhanced"
+    classifier: SemanticClassifierModel
+    confidence_floor: float = Field(default=0.6, ge=0, le=1)
+
+    @field_validator("confidence_floor")
+    @classmethod
+    def _finite_confidence_floor(cls, value: float) -> float:
+        """Reject non-finite confidence floors before they reach the policy."""
+        if not math.isfinite(value):
+            raise ValueError("confidence_floor must be finite")
+        return value
+
+
+SafetyConfiguration = Annotated[
+    DeterministicSafetyConfig | SemanticEnhancedSafetyConfig,
+    Field(discriminator="mode"),
+]
+
+
+class ExtractiveGeneratorConfig(StrictModel):
+    """Generation model configuration for the deterministic extractive runtime."""
+
+    kind: Literal["extractive"] = "extractive"
+
+
+class OpenAIGeneratorConfig(StrictModel):
+    """Generation model configuration for the optional OpenAI provider."""
+
+    kind: Literal["openai"] = "openai"
+    api_key: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+
+
+GeneratorConfiguration = Annotated[
+    ExtractiveGeneratorConfig | OpenAIGeneratorConfig,
+    Field(discriminator="kind"),
+]
+
+
 class Settings(BaseSettings):
     """Deferred, environment-backed runtime settings with validated resource paths."""
 
@@ -72,11 +145,99 @@ class Settings(BaseSettings):
     query_planning_candidate_depth: int = Field(default=20, gt=0)
     query_planning_variant_weight: float = Field(default=0.25, gt=0, le=1.0)
     query_planning_rrf_k: int = Field(default=60, gt=0)
+    retrieval_profile: ProfileId = "lexical-baseline-v1"
+    semantic_safety_enabled: bool = False
+    semantic_classifier_model: str | None = None
+    semantic_classifier_revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{40,64}$")
+    semantic_confidence_floor: float = Field(default=0.6, ge=0, le=1)
 
-    @field_validator("query_planning_variant_weight")
+    @field_validator("query_planning_variant_weight", "semantic_confidence_floor")
     @classmethod
-    def _finite_variant_weight(cls, value: float) -> float:
-        """Reject non-finite weights before they reach fusion arithmetic."""
+    def _finite_weights(cls, value: float) -> float:
+        """Reject non-finite weights before they reach fusion or policy arithmetic."""
         if not math.isfinite(value):
-            raise ValueError("query_planning_variant_weight must be finite")
+            raise ValueError("weights must be finite")
         return value
+
+    @model_validator(mode="after")
+    def _validate_profile_combinations(self) -> Settings:
+        """Reject incompatible profile combinations before any I/O happens.
+
+        The weaviate-hybrid-reranked profile is part of the retrieval
+        vocabulary but no adapter implements it yet, so selecting it is a
+        configuration error. Semantic safety requires a pinned classifier
+        model and immutable revision; enabling it without them is a
+        configuration error.
+        """
+        if self.retrieval_profile == "weaviate-hybrid-reranked-v1":
+            raise ValueError(
+                "retrieval profile 'weaviate-hybrid-reranked-v1' is not implemented: "
+                "no Weaviate adapter exists yet; keep retrieval_profile='lexical-baseline-v1'"
+            )
+        if self.semantic_safety_enabled and (
+            self.semantic_classifier_model is None or self.semantic_classifier_revision is None
+        ):
+            raise ValueError(
+                "SEMANTIC_SAFETY_ENABLED requires SEMANTIC_CLASSIFIER_MODEL and "
+                "SEMANTIC_CLASSIFIER_REVISION (pinned immutable revision)"
+            )
+        return self
+
+    def build_retrieval_profile(self) -> RetrievalProfile:
+        """Build the selected retrieval profile from the flat tuning settings.
+
+        ``lexical-baseline-v1`` maps every material tuning setting onto the
+        accepted planned-BM25 profile; the planner fingerprint is included so
+        the profile identity covers the reviewed planner tables. The
+        weaviate profile is rejected here too (defense in depth; the
+        constructor already rejects it).
+        """
+        if self.retrieval_profile != "lexical-baseline-v1":
+            raise ValueError(
+                "retrieval profile 'weaviate-hybrid-reranked-v1' is not implemented: "
+                "no Weaviate adapter exists yet"
+            )
+        return LexicalBaselineProfileV1(
+            retrieval_limit=self.retrieval_limit,
+            query_planning_mode=self.query_planning,
+            query_planning_candidate_depth=self.query_planning_candidate_depth,
+            query_planning_variant_weight=self.query_planning_variant_weight,
+            query_planning_rrf_k=self.query_planning_rrf_k,
+        )
+
+    def build_generator_config(self) -> GeneratorConfiguration:
+        """Build the discriminated generator/model configuration.
+
+        An unknown generator value and the optional OpenAI provider without a
+        key are configuration errors raised here, before any provider client
+        is created.
+        """
+        if self.generator == "extractive":
+            return ExtractiveGeneratorConfig()
+        if self.generator == "openai":
+            if not self.openai_api_key:
+                raise ValueError("OPENAI_API_KEY is required when GENERATOR=openai")
+            return OpenAIGeneratorConfig(api_key=self.openai_api_key, model=self.openai_model)
+        raise ValueError("GENERATOR must be 'extractive' or 'openai'")
+
+    def build_safety_config(self) -> SafetyConfiguration:
+        """Build the discriminated safety configuration.
+
+        Deterministic-only is the current runtime; the semantic-enhanced
+        variant requires the pinned classifier the constructor already
+        validated. This method is the only way the composition root reads
+        the safety mode.
+        """
+        model = self.semantic_classifier_model
+        revision = self.semantic_classifier_revision
+        if not self.semantic_safety_enabled:
+            return DeterministicSafetyConfig()
+        if model is None or revision is None:
+            raise ValueError(
+                "SEMANTIC_SAFETY_ENABLED requires SEMANTIC_CLASSIFIER_MODEL and "
+                "SEMANTIC_CLASSIFIER_REVISION (pinned immutable revision)"
+            )
+        return SemanticEnhancedSafetyConfig(
+            classifier=SemanticClassifierModel(model_id=model, model_revision=revision),
+            confidence_floor=self.semantic_confidence_floor,
+        )

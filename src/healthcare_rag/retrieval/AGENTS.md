@@ -12,13 +12,17 @@ ports:
 - `lexical.py`: `bm25_score`, `rank` - pure BM25 scoring/ranking for the default runtime path.
 - `query_planning.py`: `QueryPlan`, `PlannedVariant`, `SectionIntent`, `build_query_plan`, `QueryPlanner`, `PLANNER_VERSION`, `planner_sha256` - bounded deterministic query planning.
 - `fusion.py`: `reciprocal_rank_fusion` - the single RRF primitive.
+- `candidates.py`: `CandidateHit`, `FusedCandidate`, `RerankedCandidate`, model/index identity types - frozen candidate and identity contracts with finite/bounded score validation.
+- `profiles.py`: `LexicalBaselineProfileV1`, `WeaviateHybridRerankedProfileV1`, `RetrievalProfile`, `EmbeddingClient` - named, fingerprinted retrieval profile vocabulary (ADR-0006); the weaviate profile is a configuration contract only (no adapter exists).
+- `query_rewriting.py`: `QueryRewrite`, `QueryRewriter` - bounded structured query rewrite values and the internal rewriter protocol.
+- `reranking.py`: `RerankScore`, `apply_rerank_scores`, `CandidateReranker`, `RerankClient` - identity-preserving reranking contracts and protocols.
 
 ## Rules
 
 - Deterministic and pure: no randomness, network, model downloads, or provider SDK imports.
 - Query planning is bounded: the untouched original query is always ranked first (V0); at most three lexical variants (<= 48 tokens) come from reviewed, product-free tables, fused with weighted RRF (original 1.0, variant 0.25, k=60). Empty, duplicate, overlong, instruction-like, and product-changing variants are rejected; candidates dedupe by evidence ID. Safety/product routing runs on the original BEFORE planning - the planner never changes routing.
 - The default request path performs zero file reads, hashing, corpus tokenization, or index rebuilds. Tokenization is shared with `ingestion/identity.py`; never fork a second tokenizer.
-- Dense retrieval and reranking are rejected candidates (ADR-0004), not implemented; promotion requires passing every blocking retrieval gate, non-inferiority on dev + holdout, and a review-gated baseline update.
+- Dense retrieval and reranking were rejected candidates under ADR-0004; ADR-0006 re-opens the semantic stack as the primary product (`weaviate-hybrid-reranked-v1`) with contracts in place, but no adapter exists yet and selection fails closed. Promotion still requires passing every blocking retrieval gate, non-inferiority on dev + holdout, and a review-gated baseline update.
 - Configs carry fingerprints that feed the eval baseline; changing config semantics requires eval re-run and baseline verification.
 ## Focused verification
 
