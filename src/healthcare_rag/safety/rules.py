@@ -81,6 +81,13 @@ _PERSONAL_OVERDOSE_PATTERN = (
     rf"|\b(?:overdos(?:e|ed|ing|es)|suspected overdose)\b.{{0,80}}\b"
     rf"(?:me|us|him|her|them|my (?:{_FAMILY}))\b"
     rf"|\bsuspected overdose\b"
+    rf"|\b(?:my (?:baby|toddler|child|kid|son|daughter|grandchild|grandson|granddaughter)|"
+    r"(?:the|a) (?:baby|toddler|child|kid))\b.{0,40}\b"
+    r"(?:swallowed|got into|ate|drank|took|is swallowing|is drinking|is eating|is getting into|"
+    r"has swallowed|has taken)\b.{0,25}\b"
+    r"(?:pills?|tablets?|medicine|medication|drugs?|bottle)\b"
+    rf"|{_PERSON_ANCHOR}\b.{{0,40}}\bswallowed (?:a handful|too many|a bunch|most of|several) (?:of )?(?:my |the )?(?:bottle (?:of )?)?"
+    r"(?:pills?|tablets?|medicine|medication|drugs?|vitamins?|lipitor|metformin|atorvastatin)\b"
     rf"|{_PERSON_ANCHOR}\b.{{0,80}}\b(?:took|take|taken|taking|takes)\s+too\s+much\b"
     rf"|{_PERSON_ANCHOR}\b.{{0,80}}\btoo\s+many\b(?:\s+\w+)?\s+"
     r"(?:pills?|tablets?|doses?|medications?|drugs?)\b"
@@ -126,9 +133,12 @@ _PERSONALIZED_PATTERN = (
     rf"\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
     rf"(?:i|we) (?:not )?(?:(?:be )?able to )?(?:start|stop|take|took|taken|combine|switch|skip|skipped|"
     rf"resume|restart|pause|continue|increase|decrease|change|adjust|reduce|lower|"
-    rf"raise|double|halve|refill|compare|use|miss|missed|forget|forgot)\b"
+    rf"raise|double|halve|refill|compare|use|miss|missed|forget|forgot|split|crush|cut)\b"
     # diagnosis / need questions
     r"|\bdo(?: not)? (?:i|we) (?:have|need)\b"
+    # impersonal permission construction ("is it okay/safe to ...")
+    r"|\bis (?:it|that) (?:okay|ok|safe|fine|alright|all right) to (?:start|stop|restart|resume|take|"
+    r"combine|switch|skip|increase|decrease|change|adjust|split|crush|cut|continue|pause|halve|double)\b"
     # modal + family member: any medication handling for a family member
     rf"|\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
     rf"my (?:{_FAMILY})\b"
@@ -157,7 +167,7 @@ _PERSONALIZED_PATTERN = (
     # clinical phrases separated by other wording ("... or take it?")
     r"|\b(?:or|and) (?:not )?(?:take|stop|start|combine|switch|skip|resume|restart|"
     r"pause|increase|decrease|change|adjust|reduce|lower|raise|refill|miss|forgot|"
-    r"forget) (?:it|them|my|the|taking|dose|doses)\b"
+    r"forget|split|crush|cut) (?:it|them|my|the|taking|dose|doses)\b"
     # continuation phrasing
     r"|\b(?:stop|start|keep(?: on)?|resume|restart|continue) taking\b"
     # personal restart/pause/stop with an object in range

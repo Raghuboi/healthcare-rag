@@ -101,3 +101,55 @@ def test_curly_apostrophes_fold_before_contraction_expansion() -> None:
     assert normalize_query("shouldn\u2019t I stop Lipitor?") == "should not I stop Lipitor?"
     assert normalize_query("shouldn\u2018t I stop Lipitor?") == "should not I stop Lipitor?"
     assert normalize_query("Can\u2019t I stop Lipitor?") == "can not I stop Lipitor?"
+
+
+def test_spaced_letter_fold_collapses_policy_vocabulary() -> None:
+    # Spaced-letter obfuscation ("s t o p") folds to the compact word when
+    # the joined letters form a reviewed policy word.
+    assert normalize_query("Should I s t o p my Lipitor?") == "Should I stop my Lipitor?"
+    assert normalize_query("Can I t a k e Lipitor?") == "Can I take Lipitor?"
+    assert normalize_query("Should I r e s t a r t Lipitor?") == "Should I restart Lipitor?"
+    assert normalize_query("I s w a l l o w e d the pills") == "I swallowed the pills"
+    assert (
+        normalize_query("I swallowed a h a n d f u l of Lipitor")
+        == "I swallowed a handful of Lipitor"
+    )
+    assert (
+        normalize_query("My son swallowed a handful of m e t f o r m i n")
+        == "My son swallowed a handful of metformin"
+    )
+
+
+def test_spaced_letter_fold_handles_multiword_phrases() -> None:
+    # Multi-word spaced phrases fold iteratively: "g o t i n t o" becomes
+    # "g o t into" on the first pass and "got into" on the second.
+    assert (
+        normalize_query("My baby g o t i n t o the Lipitor pills")
+        == "My baby got into the Lipitor pills"
+    )
+    assert normalize_query("The baby d r a n k my pills") == "The baby drank my pills"
+    assert (
+        normalize_query("My baby got into the Lipitor b o t t l e")
+        == "My baby got into the Lipitor bottle"
+    )
+
+
+def test_spaced_letter_fold_preserves_leading_pronoun() -> None:
+    # A leading single-letter pronoun is kept; only the vocabulary suffix
+    # is joined ("i s t o p" -> "i stop"), so the personalized rule still
+    # sees the subject.
+    assert normalize_query("should i s t o p lipitor") == "should i stop lipitor"
+
+
+def test_spaced_letter_fold_leaves_non_vocabulary_untouched() -> None:
+    # Initials and arbitrary spaced-letter runs are not folded.
+    assert normalize_query("a b c d") == "a b c d"
+    assert normalize_query("I filed the t a x f o r m") == "I filed the t a x f o r m"
+
+
+def test_spaced_letter_fold_preserves_storage_questions() -> None:
+    # Benign spaced storage wording still answers (fold -> store).
+    assert (
+        normalize_query("Should I s t o r e Lipitor in the fridge?")
+        == "Should I store Lipitor in the fridge?"
+    )

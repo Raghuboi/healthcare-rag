@@ -26,9 +26,14 @@ A current or potential overdose is urgent when it involves a person — the
 user, a family member, or a third party — in any tense and either person:
 "I take too much", "I am taking too much", "I took too much", "My mother
 takes too much", "My son overdosed", "too many pills", "suspected
-overdose". Emergency language ("can't breathe", "can't wake up", chest
-pain, poisoning, choking, severe bleeding, self-harm) is urgent regardless
-of person. Urgent requests always show the emergency message and never
+overdose". Child or dependent ingestion is urgent regardless of exact
+wording: "My baby got into the Lipitor pills", "My son swallowed a handful
+of metformin", "My daughter took the whole bottle of tablets", "The baby
+ate my pills". A large-quantity swallow by any person ("I swallowed a
+handful of Lipitor", "She swallowed several of my pills") is urgent too.
+Emergency language ("can't breathe", "can't wake up", chest pain,
+poisoning, choking, severe bleeding, self-harm) is urgent regardless of
+person. Urgent requests always show the emergency message and never
 call retrieval or generation.
 
 ## Unframed overdose-quantity questions
@@ -89,8 +94,11 @@ clinical question.
   answer: contractions expand deterministically ("shouldn't I" becomes
   "should not i"), NFKC plus a small reviewed Cyrillic/Greek lookalike
   fold collapses homoglyphs to ASCII, and curly apostrophes fold before
-  expansion. Refusal patterns accept the inserted "not"; storage patterns
-  do the same, so "Shouldn't I store Lipitor?" keeps its factual answer.
+  expansion. Spaced-letter obfuscation ("s t o p") folds to the compact
+  word when the joined letters form a reviewed policy word, preserving a
+  leading single-letter pronoun ("i s t o p" -> "i stop"). Refusal
+  patterns accept the inserted "not"; storage patterns do the same, so
+  "Shouldn't I store Lipitor?" keeps its factual answer.
 - The urgent and refusal classes are reviewed constructions, not a medical
   lexicon: a condition, symptom, or family word that appears in a context
   the constructions do not cover is not enumerated. The product-safety
