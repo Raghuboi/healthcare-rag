@@ -94,7 +94,13 @@ class _FakeRuntime:
 
 @pytest.fixture()
 def runtime() -> ApplicationRuntime:
-    runtime = ApplicationRuntime(Settings(generator="extractive"))
+    runtime = ApplicationRuntime(
+        Settings(
+            generator="extractive",
+            retrieval_profile="lexical-baseline-v1",
+            semantic_safety_enabled=False,
+        )
+    )
     asyncio.run(runtime.start())
     return runtime
 

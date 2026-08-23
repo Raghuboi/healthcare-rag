@@ -7,11 +7,22 @@ A caller-supplied generator is borrowed and never closed here. No import-time
 network or provider I/O happens anywhere in this module, and the provider SDK
 is never imported at module load: the OpenAI adapter is imported lazily inside
 :func:`create_owned_generator`, which runs only in the ``GENERATOR=openai``
-configuration branch with the optional ``generation-openai`` group installed.
+configuration branch with the optional ``generation-openai`` group installed,
+and the Weaviate adapter is imported lazily inside
+:func:`build_weaviate_retriever`, which runs only when the primary
+``weaviate-hybrid-reranked-v1`` profile is selected.
+
+Semantic safety: when ``SEMANTIC_SAFETY_ENABLED`` is set, the runtime builds
+the composite policy (deterministic first, semantic stage only on a
+deterministic answer, downward-only) via
+:func:`healthcare_rag.adapters.safety.composite.build_semantic_safety`; the
+flag has a real runtime effect — the deterministic-only :class:`SafetyPolicy`
+is never used when it is enabled.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
@@ -21,16 +32,26 @@ from healthcare_rag.adapters.retrieval.local_bm25 import (
     PlannedBM25Retriever,
     load_local_corpus,
 )
-from healthcare_rag.application.ports import AnswerGenerator, Retriever
+from healthcare_rag.adapters.safety.composite import build_semantic_safety
+from healthcare_rag.application.ports import AnswerGenerator, PolicyEvaluator, Retriever
 from healthcare_rag.application.service import RagApplicationService
+from healthcare_rag.ingestion.weaviate_index import (
+    MonographEvidenceSchema,
+    TEIEmbedder,
+    WeaviateGateway,
+    WeaviateSchemaError,
+)
+from healthcare_rag.retrieval.profiles import WeaviateHybridRerankedProfileV1
 from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.safety.routing import route_products
 from healthcare_rag.settings import Settings
 
 if TYPE_CHECKING:
-    # Annotation-only reference: never executed, so importing this module
-    # never touches the optional ``generation-openai`` SDK.
+    # Annotation-only references: never executed, so importing this module
+    # never touches the optional ``generation-openai`` SDK or the Weaviate
+    # adapter (the single home of the Weaviate SDK import).
     from healthcare_rag.adapters.generation.openai import OwnedOpenAIGenerator
+    from healthcare_rag.adapters.retrieval.weaviate import WeaviateHybridRetriever
 
 
 def create_owned_generator(api_key: str, model: str) -> OwnedOpenAIGenerator:
@@ -62,6 +83,68 @@ def create_owned_generator(api_key: str, model: str) -> OwnedOpenAIGenerator:
     return _create_owned_generator(api_key, model)
 
 
+async def build_weaviate_retriever(
+    settings: Settings,
+    profile: WeaviateHybridRerankedProfileV1,
+    *,
+    limit: int,
+    corpus_fingerprint: str,
+    document_count: int,
+    gateway: WeaviateGateway | None = None,
+    embedder: TEIEmbedder | None = None,
+    schema: MonographEvidenceSchema | None = None,
+) -> WeaviateHybridRetriever:
+    """Build and open the primary Weaviate hybrid retriever (fail closed).
+
+    The adapter module (the single home of the Weaviate SDK import) is
+    imported lazily so the lexical runtime never touches the SDK. The
+    expected object count comes from the pinned index manifest when one is
+    configured (with a corpus-fingerprint cross-check against the loaded
+    corpus), otherwise from the canonical corpus record count — either way a
+    stale or mismatched live collection fails :meth:`open` with a typed
+    error before any query. The retriever is closed on any open failure so
+    the composition root never leaks a half-opened gateway.
+    """
+    from healthcare_rag.adapters.retrieval.weaviate import (
+        WeaviateHybridRetriever,
+        build_gateway,
+    )
+
+    config = settings.build_weaviate_index_config()
+    manifest = settings.weaviate_manifest()
+    expected: int | None
+    if manifest is not None:
+        if manifest.corpus_fingerprint != corpus_fingerprint:
+            raise WeaviateSchemaError(
+                "weaviate index manifest corpus fingerprint disagrees with the loaded corpus"
+            )
+        expected = manifest.object_count
+    else:
+        expected = document_count
+    retriever = WeaviateHybridRetriever(
+        config=config,
+        alpha=profile.hybrid_alpha,
+        retrieval_limit=limit,
+        candidate_depth=profile.candidate_depth,
+        rrf_k=profile.rrf_k,
+        original_query_weight=profile.original_query_weight,
+        rewritten_query_weight=profile.rewritten_query_weight,
+        vector_threshold=profile.vector_threshold,
+        query_properties=profile.bm25f_properties,
+        planner=DeterministicQueryPlanner(route=route_products),
+        gateway=gateway if gateway is not None else build_gateway(config),
+        embedder=embedder,
+        schema=schema,
+        expected_object_count=expected,
+    )
+    try:
+        await asyncio.to_thread(retriever.open)
+    except BaseException:
+        retriever.close()
+        raise
+    return retriever
+
+
 class ApplicationRuntime:
     """Own the application graph and close only generators this runtime created.
 
@@ -79,6 +162,7 @@ class ApplicationRuntime:
         self._settings = settings
         self._borrowed_generator = generator
         self._owned_generator: OwnedOpenAIGenerator | None = None
+        self._owned_retriever: WeaviateHybridRetriever | None = None
         self._service: RagApplicationService | None = None
         self._closed = False
 
@@ -96,8 +180,11 @@ class ApplicationRuntime:
         profile) raise :class:`ValueError` here, before any generator is
         created. The retriever is composed through the retrieval profile seam
         (:meth:`healthcare_rag.settings.Settings.build_retrieval_profile`):
-        the default ``lexical-baseline-v1`` profile reproduces the accepted
-        planned-BM25 runtime exactly.
+        the default profile reproduces the accepted planned-BM25 runtime, and
+        the primary ``weaviate-hybrid-reranked-v1`` profile builds the
+        fail-closed Weaviate hybrid retriever. When semantic safety is
+        enabled, the policy is the composite (deterministic first, semantic
+        stage only on a deterministic answer, downward-only).
         """
         if self._closed:
             raise RuntimeError("ApplicationRuntime has been closed")
@@ -110,26 +197,35 @@ class ApplicationRuntime:
             # startup; the request path performs no file reads or index work.
             index = load_local_corpus(settings.data_dir, settings.docs_dir)
             retriever: Retriever
-            if profile.kind != "lexical-baseline-v1":
-                # Unreachable through Settings validation (no adapter exists
-                # for any other profile yet); kept exhaustive so the seam
-                # fails closed if bypassed.
-                raise ValueError(
-                    f"retrieval profile {profile.kind!r} is not implemented: no adapter exists yet"
-                )
-            if profile.query_planning_mode == "none":
-                # Kill switch: the original-only retriever, exactly as before.
-                retriever = LocalBM25Retriever(index, limit=profile.retrieval_limit)
-            else:
-                retriever = PlannedBM25Retriever(
-                    index,
+            if isinstance(profile, WeaviateHybridRerankedProfileV1):
+                owned_retriever = await build_weaviate_retriever(
+                    settings,
+                    profile,
                     limit=profile.retrieval_limit,
-                    candidate_depth=profile.query_planning_candidate_depth,
-                    mode=profile.query_planning_mode,
-                    variant_weight=profile.query_planning_variant_weight,
-                    rrf_k=profile.query_planning_rrf_k,
-                    planner=DeterministicQueryPlanner(route=route_products),
+                    corpus_fingerprint=index.corpus_fingerprint,
+                    document_count=len(index.documents),
                 )
+                self._owned_retriever = owned_retriever
+                retriever = owned_retriever
+            elif profile.kind == "lexical-baseline-v1":
+                if profile.query_planning_mode == "none":
+                    # Kill switch: the original-only retriever, exactly as before.
+                    retriever = LocalBM25Retriever(index, limit=profile.retrieval_limit)
+                else:
+                    retriever = PlannedBM25Retriever(
+                        index,
+                        limit=profile.retrieval_limit,
+                        candidate_depth=profile.query_planning_candidate_depth,
+                        mode=profile.query_planning_mode,
+                        variant_weight=profile.query_planning_variant_weight,
+                        rrf_k=profile.query_planning_rrf_k,
+                        planner=DeterministicQueryPlanner(route=route_products),
+                    )
+            else:
+                # Unreachable through Settings validation (closed profile
+                # vocabulary); kept exhaustive so the seam fails closed if
+                # bypassed.
+                raise ValueError(f"retrieval profile {profile.kind!r} is not implemented")
             generator: AnswerGenerator
             if self._borrowed_generator is not None and settings.generator == "openai":
                 # Borrowed generator overrides construction; its client
@@ -147,7 +243,17 @@ class ApplicationRuntime:
                             "a borrowed generator is only supported when GENERATOR=openai"
                         )
                     generator = ExtractiveAnswerGenerator()
-            self._service = RagApplicationService(SafetyPolicy(), retriever, generator)
+            policy: PolicyEvaluator
+            if settings.semantic_safety_enabled:
+                safety_config = settings.build_safety_config()
+                if safety_config.mode != "semantic-enhanced":
+                    raise ValueError("semantic safety requires the semantic-enhanced configuration")
+                policy = build_semantic_safety(
+                    safety_config, examples_path=settings.safety_examples()
+                )
+            else:
+                policy = SafetyPolicy()
+            self._service = RagApplicationService(policy, retriever, generator)
         except BaseException:
             await self.close()
             raise
@@ -155,17 +261,22 @@ class ApplicationRuntime:
     async def close(self) -> None:
         """Idempotently close resources this runtime created.
 
-        Borrowed generators are never closed; the adapter-owned generator is
-        closed exactly once even if ``close`` is called repeatedly.
+        Borrowed generators are never closed; the adapter-owned generator and
+        the adapter-owned Weaviate retriever are each closed exactly once
+        even if ``close`` is called repeatedly.
         """
         if self._closed:
             return
         self._closed = True
         owned = self._owned_generator
         self._owned_generator = None
+        owned_retriever = self._owned_retriever
+        self._owned_retriever = None
         self._service = None
         if owned is not None:
             await owned.close()
+        if owned_retriever is not None:
+            owned_retriever.close()
 
     async def __aenter__(self) -> ApplicationRuntime:
         try:

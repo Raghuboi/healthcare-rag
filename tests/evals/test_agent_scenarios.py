@@ -91,7 +91,13 @@ def _run(coro: Any) -> Any:
 
 
 def _runtime() -> ApplicationRuntime:
-    runtime = ApplicationRuntime(Settings(generator="extractive"))
+    runtime = ApplicationRuntime(
+        Settings(
+            generator="extractive",
+            retrieval_profile="lexical-baseline-v1",
+            semantic_safety_enabled=False,
+        )
+    )
     _run(runtime.start())
     return runtime
 

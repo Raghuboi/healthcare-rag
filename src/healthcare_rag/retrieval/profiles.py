@@ -10,17 +10,14 @@ Two profiles form the retrieval vocabulary of the product:
   ``retrieval/lexical.py`` primitive defaults), the query-planning
   mode/depth/weight/RRF-k, and the reviewed planner-table digest
   (:func:`planner_sha256`).
-- ``weaviate-hybrid-reranked-v1`` — the target primary profile: pinned
+- ``weaviate-hybrid-reranked-v1`` — the primary profile: pinned
   embedding/reranker model identities, a pinned vector-index identity,
-  Weaviate hybrid ``alpha``, the outer weighted-RRF constants over the
-  original and rewritten query searches, and the bounded
-  ``final_depth <= rerank_depth <= candidate_depth`` ladder. It is a
-  configuration contract only — no Weaviate or model call exists yet, and
-  selecting it in :class:`healthcare_rag.settings.Settings` fails closed
-  until an adapter implements it. Its material settings carry no defaults:
-  the fusion constants and depths are named by the adapter's configuration
-  when the profile is built, so no pre-bake-off value is committed as if
-  reviewed.
+  Weaviate hybrid ``alpha``, the BM25F property set, the vector threshold,
+  the outer weighted-RRF constants over the original and rewritten query
+  searches, and the bounded ``final_depth <= rerank_depth <= candidate_depth``
+  ladder. Values were tuned on the development suite only and locked by
+  promotion evidence; the rerank stage is finalized by follow-up work
+  (``rerank_depth`` currently equals ``final_depth``).
 
 Every profile is a strict, frozen model whose ``fingerprint`` digests every
 material option, so any reviewed change is visible without re-deriving it.
@@ -110,21 +107,23 @@ class LexicalBaselineProfileV1(StrictModel):
 
 
 class WeaviateHybridRerankedProfileV1(StrictModel):
-    """The target primary profile: hybrid retrieval plus learned reranking.
+    """The primary profile: hybrid BM25F + dense retrieval via Weaviate.
 
     Fingerprint inputs: the pinned ``embedding``/``reranker`` model
     identities, the pinned ``index`` identity, the Weaviate hybrid ``alpha``
     (0 = sparse only, 1 = dense only), ``retrieval_limit``, the bounded
-    ``candidate_depth >= rerank_depth >= final_depth`` ladder, and the outer
-    weighted-RRF constants (``rrf_k``, ``original_query_weight``,
-    ``rewritten_query_weight``) that fuse the original-query and
-    rewritten-query searches exactly like the lexical profile fuses its
-    variants. This profile is a configuration contract: no Weaviate or model
-    call exists yet, the runtime rejects selecting it until an adapter
-    implements it, and none of its material settings carry defaults — the
-    depths, weights, and ``rrf_k`` are named explicitly by the adapter's
-    configuration when the profile is built, so no pre-bake-off value is
-    committed as if reviewed.
+    ``candidate_depth >= rerank_depth >= final_depth`` ladder, the BM25F
+    property set (the field-boost contract; weaviate-client 4.23 exposes
+    property names only, so the set IS the boost decision), the
+    ``vector_threshold`` (minimum bounded hybrid score a candidate needs to
+    survive into fusion), and the outer weighted-RRF constants (``rrf_k``,
+    ``original_query_weight``, ``rewritten_query_weight``) that fuse the
+    original-query and rewritten-query searches exactly like the lexical
+    profile fuses its variants. Values were tuned on the development suite
+    only (never the holdouts) and locked by the promotion evidence.
+    ``rerank_depth`` currently equals ``final_depth``: the rerank stage is
+    finalized by follow-up work, and widening the ladder is a
+    fingerprint-visible change.
     """
 
     schema_version: Literal[1] = PROFILE_SCHEMA_VERSION
@@ -133,6 +132,8 @@ class WeaviateHybridRerankedProfileV1(StrictModel):
     reranker: RerankerModelIdentity
     index: VectorIndexIdentity
     hybrid_alpha: float = Field(ge=0, le=1)
+    bm25f_properties: tuple[str, ...] = ("contextualized", "heading_path")
+    vector_threshold: float = Field(default=0.0, ge=0, le=1)
     retrieval_limit: int = Field(default=4, gt=0)
     candidate_depth: int = Field(gt=0)
     rerank_depth: int = Field(gt=0)

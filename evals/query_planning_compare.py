@@ -253,23 +253,24 @@ def _profile_rows() -> list[dict[str, object]]:
     (``Settings.build_retrieval_profile``) for each id in the production
     vocabulary (``healthcare_rag.retrieval.profiles.PROFILE_IDS``). The
     accepted lexical profile is measured under the comparison backends; the
-    weaviate profile is declared in the vocabulary but its factory fails
-    closed (no adapter exists yet), so it is reported as
-    ``declared-not-runnable`` and is never measured or implied to be.
+    weaviate profile is runnable (built by the factory) but is not part of
+    this query-planning comparison, so it is reported as ``runnable`` with
+    no comparison backends and is never measured or implied to be.
     """
     rows: list[dict[str, object]] = []
     for profile_id in PROFILE_IDS:
         try:
-            profile = Settings().build_retrieval_profile()
+            profile = Settings(retrieval_profile=profile_id).build_retrieval_profile()
         except ValueError:
             profile = None
         if profile is not None and profile.kind == profile_id:
+            status = "measured" if profile_id == "lexical-baseline-v1" else "runnable"
             rows.append(
                 {
                     "profile_id": profile_id,
-                    "status": "measured",
+                    "status": status,
                     "fingerprint": profile.fingerprint,
-                    "comparison_backends": list(MEASURED_BACKENDS),
+                    "comparison_backends": list(MEASURED_BACKENDS) if status == "measured" else [],
                 }
             )
         else:

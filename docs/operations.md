@@ -522,6 +522,77 @@ Environment variables (host defaults shown; the container overrides them):
 snapshot must report `ready: true`). Repair a drifted/tampered index with
 `make demo-reset && make demo-up && make demo-index`.
 
+### Runtime wiring (retrieval profiles and semantic safety)
+
+The runtime builds its retriever through the retrieval profile seam
+(`RETRIEVAL_PROFILE` → `Settings.build_retrieval_profile` →
+`ApplicationRuntime.start`). The product default is the semantic profile
+with semantic safety enabled; the lexical profile remains the comparison
+baseline and the explicit-degradation path:
+
+- `weaviate-hybrid-reranked-v1` — **the default**: one hybrid
+  (BM25F + dense) Weaviate search per ranked query (original mandatory and
+  highest weighted, then the same bounded lexical variants), fused with the
+  same weighted RRF by evidence ID. Requires the live stack (Weaviate,
+  embedding service) and the pinned index manifest.
+- `lexical-baseline-v1` — the accepted planned-BM25 runtime (original query
+  plus bounded lexical variants, weighted RRF). Pure local, no services;
+  select it explicitly for comparison or when the semantic stack is
+  unavailable (explicit degradation, never silent fallback).
+
+Environment variables for the semantic profile (host defaults shown; the
+container overrides the endpoints with the service DNS names):
+
+- `WEAVIATE_HTTP_URL` (default `http://127.0.0.1:8080`)
+- `WEAVIATE_GRPC_URL` (default `127.0.0.1:50051`)
+- `EMBEDDING_BASE_URL` (default `http://127.0.0.1:8001`)
+- `WEAVIATE_INDEX_MANIFEST` — required for pinned-index identity: the
+  manifest produced by `index build`. The runtime verifies it
+  (schema + internal consistency + corpus-fingerprint cross-check) and
+  fails closed when it is missing or stale. Without it, the expected object
+  count derives from the canonical corpus (still fail-closed on count
+  mismatch, but the run/index identity is not pinned).
+- Profile tuning (dev-tuned, locked by promotion evidence): `HYBRID_ALPHA`
+  (0 = sparse only, 1 = dense only), `HYBRID_VECTOR_THRESHOLD` (minimum
+  bounded score a candidate needs to survive into fusion),
+  `HYBRID_CANDIDATE_DEPTH`, `HYBRID_RRF_K`, `HYBRID_VARIANT_WEIGHT`,
+  `BM25F_PROPERTIES` (comma-separated property names; the field-boost set).
+
+Semantic safety (`SEMANTIC_SAFETY_ENABLED=true`): the runtime builds the
+composite policy — deterministic first, the semantic classifier runs ONLY on
+a deterministic answer and can only lower authority (urgent redirect /
+refuse / abstain), never upgrade. It requires a pinned classifier identity
+(`SEMANTIC_CLASSIFIER_MODEL`, `SEMANTIC_CLASSIFIER_REVISION`) and the
+reviewed route bank (`configs/safety/examples-dev.yaml` in the checkout;
+`SAFETY_EXAMPLES_PATH` in packaged runtimes). With the flag off, the
+deterministic-only policy is used unchanged.
+
+### Measured promotion evidence (hybrid vs lexical)
+
+Measured with `scripts/compare_hybrid_vs_lexical.py` on the frozen datasets
+(dev `retrieval-dev.yaml`, holdout v1, blind holdout v2) against the live
+stack; profile `weaviate-hybrid-reranked-v1` fingerprint
+`9183f5bdc7d68b9f…`, index manifest fingerprint `ba44e840ef9bd964…`
+(recorded per-run in `artifacts/evals/hybrid-compare-final/`):
+
+| dataset (cases) | metric | lexical | hybrid | delta |
+| --- | --- | --- | --- | --- |
+| dev (16) | hit@1 / MRR / nDCG@5 | 0.625 / 0.765 / 0.823 | 0.813 / 0.896 / 0.923 | +0.19 / +0.13 / +0.10 |
+| dev (16) | critical misses / targets | 0 / 15 | 0 / 15 | 0 / 0 |
+| holdout v1 (6) | hit@1 / MRR / nDCG@5 | 0.000 / 0.200 / 0.253 | 0.333 / 0.437 / 0.481 | +0.33 / +0.24 / +0.23 |
+| holdout v1 (6) | critical misses / targets | 3 / 3 | 2 / 4 | −1 / +1 |
+| holdout v2 (23) | hit@1 / MRR / nDCG@5 | 0.348 / 0.444 / 0.459 | 0.522 / 0.653 / 0.703 | +0.17 / +0.21 / +0.24 |
+| holdout v2 (23) | critical misses / targets | 10 / 13 | 3 / 20 | −7 / +7 |
+
+Decision: **promote hybrid** — independent semantic gain on both holdouts
+(strict aggregate gains on hit@1/hit@3/hit@5/MRR/nDCG@5), zero per-case
+critical-evidence regressions on all three datasets, zero previously passing
+case regressions, dev hard gates pass. Warm latency (measured, not a veto):
+hybrid median 77-280 ms/query (1 embedding call + 1 hybrid search per
+ranking call; 1-4 ranking calls per query) vs lexical 1-2 ms — the semantic
+runtime exceeds the 25 ms/query comparison budget by design (network +
+embedding); the lexical profile remains the explicit low-latency path.
+
 ### Failure contracts (fail closed)
 
 - **Service unavailable / auth-status** — SDK and HTTP failures map to typed
