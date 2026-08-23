@@ -1,15 +1,22 @@
-"""CLI adapter that renders only final policy-checked responses."""
+"""CLI adapter that renders only final policy-checked responses.
+
+Supports a stable machine format (``--format json``) that serializes every
+final outcome through :func:`healthcare_rag.domain.outcome_envelope.serialize_outcome`;
+the text format remains the default and is byte-for-byte unchanged.
+"""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import sys
 import uuid
 from typing import assert_never
 
 from healthcare_rag.bootstrap import ApplicationRuntime
+from healthcare_rag.domain.outcome_envelope import serialize_outcome
 from healthcare_rag.domain.outcomes import (
     Abstained,
     Answered,
@@ -53,7 +60,7 @@ async def _run_query(query: str, settings: Settings) -> AssistantOutcome:
         )
 
 
-async def _interactive(settings: Settings) -> None:
+async def _interactive(settings: Settings, output_format: str = "text") -> None:
     """Serve the local prompt loop until EOF or an explicit quit command."""
     async with ApplicationRuntime(settings) as runtime:
         print("Monograph information assistant. Type 'quit' to exit.")
@@ -70,7 +77,14 @@ async def _interactive(settings: Settings) -> None:
             response = await runtime.service.answer(
                 UserRequest(query=query, correlation_id=f"cli-{uuid.uuid4().hex[:12]}")
             )
-            print(_render(response))
+            print(_emit(response, output_format))
+
+
+def _emit(response: AssistantOutcome, output_format: str) -> str:
+    """Render one final outcome in the requested format; exhaustive match."""
+    if output_format == "json":
+        return json.dumps(serialize_outcome(response).model_dump(mode="json"), sort_keys=True)
+    return _render(response)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -81,6 +95,12 @@ def _parser() -> argparse.ArgumentParser:
         "--generator",
         choices=("extractive", "openai"),
         help="Override GENERATOR (default: extractive)",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="Output format: human text (default) or the stable versioned JSON envelope",
     )
     return parser
 
@@ -98,9 +118,9 @@ def main() -> None:
         settings = settings.model_copy(update={"generator": args.generator})
     try:
         if args.query:
-            print(_render(asyncio.run(_run_query(args.query, settings))))
+            print(_emit(asyncio.run(_run_query(args.query, settings)), args.format))
         else:
-            asyncio.run(_interactive(settings))
+            asyncio.run(_interactive(settings, args.format))
     except (OSError, ValueError) as error:
         raise SystemExit(f"Configuration error: {error}") from error
     except Exception as error:
