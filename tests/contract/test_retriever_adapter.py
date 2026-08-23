@@ -25,7 +25,7 @@ async def test_adapter_returns_canonical_evidence_ids(tmp_path: Path) -> None:
     assert evidence
     canonical_ids = {
         record["chunk_id"]
-        for record in json.loads(paths.data_dir.joinpath("chunks_lipitor.json").read_text())[
+        for record in json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())[
             "chunks"
         ]
     }
@@ -61,7 +61,7 @@ async def test_adapter_request_path_does_no_file_io(
 
 def test_loader_stale_corpus_maps_to_corpus_unavailable(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
-    canonical = paths.data_dir.joinpath("chunks_lipitor.json")
+    canonical = paths.chunks_dir.joinpath("chunks_lipitor.json")
     canonical.write_text(canonical.read_text() + " ")
     with pytest.raises(CorpusUnavailable, match="stale"):
         load_local_corpus(paths.data_dir, paths.docs_dir)
@@ -69,7 +69,7 @@ def test_loader_stale_corpus_maps_to_corpus_unavailable(tmp_path: Path) -> None:
 
 def test_loader_legacy_rows_maps_to_corpus_unavailable(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(
         json.dumps([{"id": 0, "text": "legacy", "contextualized": "legacy"}])
     )
     with pytest.raises(CorpusUnavailable) as info:
@@ -80,7 +80,7 @@ def test_loader_legacy_rows_maps_to_corpus_unavailable(tmp_path: Path) -> None:
 
 def test_loader_error_message_never_contains_corpus_content(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
-    canonical = paths.data_dir.joinpath("chunks_lipitor.json")
+    canonical = paths.chunks_dir.joinpath("chunks_lipitor.json")
     secret = "SECRET_MEDICAL_EVIDENCE_PAYLOAD"
     canonical.write_text(f'{{"{secret}": "broken json')
     with pytest.raises(CorpusUnavailable) as info:

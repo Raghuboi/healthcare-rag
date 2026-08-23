@@ -105,7 +105,10 @@ Model output cannot bypass hard policy or exact-span citation validation.
 Migrate a reviewed legacy chunk file to the canonical provenance envelope:
 
 ```bash
-uv run healthcare-rag-migrate-chunks /tmp/legacy-lipitor.json docs/lipitor.pdf /tmp/out.json --product lipitor
+uv run healthcare-rag-migrate-chunks /tmp/legacy-lipitor.json corpus/sources/lipitor.pdf \
+  corpus/chunks/chunks_lipitor.json --product lipitor \
+  --map-output corpus/chunks/migration-map-lipitor.json \
+  --manifest-output corpus/manifest.json
 ```
 
 ## 3. Architecture

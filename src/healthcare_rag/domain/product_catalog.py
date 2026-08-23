@@ -1,0 +1,114 @@
+"""Data-driven product catalog: names, aliases, source identity, index filter.
+
+The catalog is the reviewed product boundary for ingestion and packaging:
+adding a supported monograph means adding one catalog entry (and its
+``Product`` enum member in ``domain.products``) after human review
+(ADR-0001).  Direct aliases here must mirror the reviewed routing boundary in
+``safety.routing``; broadening them requires the same review.  Runtime
+query-to-product routing stays in ``safety.routing``; this module owns the
+product DATA that ingestion, packaging, and index administration read.
+
+Every entry is validated at import time: the product id must be a supported
+``Product`` member, the product id must be its own direct alias, all terms
+must be lowercase and non-empty, and aliases must never overlap non-aliases.
+The catalog is immutable and small; there is deliberately no loader, schema
+file, or registry indirection (smallest abstraction that expresses the
+approved product rule).
+"""
+
+from __future__ import annotations
+
+from typing import Self
+
+from pydantic import Field, model_validator
+
+from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.strict import StrictModel
+
+
+class ProductCatalogEntry(StrictModel):
+    """One supported monograph's catalog record (immutable, validated).
+
+    ``aliases`` is the complete direct-routing vocabulary for the product,
+    including the product id itself, matching the reviewed routing table in
+    ``safety.routing``.  ``non_aliases`` lists terms that must never route to
+    this product even when they appear in the same query.  Source identity
+    (filename, SHA-256, 16-character revision) is declared here and verified
+    against the tracked corpus by the packaging/corpus integrity tests.
+    """
+
+    product_id: Product
+    display_name: str = Field(min_length=1)
+    generic_name: str = Field(min_length=1)
+    aliases: tuple[str, ...] = Field(min_length=1)
+    non_aliases: tuple[str, ...] = ()
+    source_filename: str = Field(min_length=1)
+    source_sha256: str = Field(min_length=64, max_length=64)
+    source_revision: str = Field(min_length=16, max_length=16)
+    chunk_filename: str = Field(min_length=1)
+    weaviate_filter_value: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate_vocabulary(self) -> Self:
+        """Require a lowercase, disjoint, id-inclusive alias vocabulary."""
+        if self.product_id.value not in self.aliases:
+            raise ValueError(
+                f"product id {self.product_id.value!r} must be listed as a direct alias"
+            )
+        all_terms = (*self.aliases, *self.non_aliases)
+        if any(term != term.lower() for term in all_terms):
+            raise ValueError("aliases and non-aliases must be lowercase")
+        if any(not term for term in all_terms):
+            raise ValueError("aliases and non-aliases must be non-empty")
+        if len(set(all_terms)) != len(all_terms):
+            raise ValueError("aliases and non-aliases must not repeat or overlap")
+        return self
+
+
+#: Reviewed catalog for the bundled monograph corpus, in stable id order.
+#: Adding a product is a reviewed change: enum member + this entry + the
+#: routing boundary in ``safety.routing`` stay in agreement.
+PRODUCT_CATALOG: tuple[ProductCatalogEntry, ...] = (
+    ProductCatalogEntry(
+        product_id=Product.LIPITOR,
+        display_name="Lipitor",
+        generic_name="atorvastatin",
+        aliases=("lipitor", "atorvastatin"),
+        non_aliases=(),
+        source_filename="lipitor.pdf",
+        source_sha256=("7442c42def04276299a0a533f8626d11c76f2dfa00841b27a65300ddf036a382"),
+        source_revision="7442c42def042762",
+        chunk_filename="chunks_lipitor.json",
+        weaviate_filter_value="lipitor",
+    ),
+    ProductCatalogEntry(
+        product_id=Product.METFORMIN,
+        display_name="Metformin",
+        generic_name="metformin",
+        aliases=("metformin", "glucophage"),
+        non_aliases=(),
+        source_filename="metformin.pdf",
+        source_sha256=("da7b2b5b33620bd3e804e2d955d5905ae6a46d24ce1d21bca18ae80a932a1f93"),
+        source_revision="da7b2b5b33620bd3",
+        chunk_filename="chunks_metformin.json",
+        weaviate_filter_value="metformin",
+    ),
+)
+
+
+def product_catalog() -> tuple[ProductCatalogEntry, ...]:
+    """Immutable catalog snapshot in stable product-id order."""
+    return PRODUCT_CATALOG
+
+
+def product_ids() -> tuple[str, ...]:
+    """Stable product-id vocabulary in catalog order (manifest key contract)."""
+    return tuple(entry.product_id.value for entry in PRODUCT_CATALOG)
+
+
+def entry_for(product: Product) -> ProductCatalogEntry:
+    """The validated catalog entry for one product id."""
+    for entry in PRODUCT_CATALOG:
+        if entry.product_id is product:
+            return entry
+    raise KeyError(f"product {product.value!r} has no catalog entry")

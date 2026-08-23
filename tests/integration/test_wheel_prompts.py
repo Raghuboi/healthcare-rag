@@ -23,12 +23,12 @@ _REQUIRED_RESOURCE_PATHS = {
     "healthcare_rag/resources/prompts/manifest.json",
     "healthcare_rag/resources/prompts/answer/system.txt",
     "healthcare_rag/resources/prompts/answer/user.txt",
-    # Corpus resources (healthcare_rag/corpus/data + corpus/docs).
-    "healthcare_rag/corpus/data/manifest.json",
-    "healthcare_rag/corpus/data/chunks_lipitor.json",
-    "healthcare_rag/corpus/data/chunks_metformin.json",
-    "healthcare_rag/corpus/docs/lipitor.pdf",
-    "healthcare_rag/corpus/docs/metformin.pdf",
+    # Corpus resources (healthcare_rag/corpus: manifest + chunks + sources).
+    "healthcare_rag/corpus/manifest.json",
+    "healthcare_rag/corpus/chunks/chunks_lipitor.json",
+    "healthcare_rag/corpus/chunks/chunks_metformin.json",
+    "healthcare_rag/corpus/sources/lipitor.pdf",
+    "healthcare_rag/corpus/sources/metformin.pdf",
     # Eval dataset (healthcare_rag/corpus/evals): strict YAML cases + schema.
     "healthcare_rag/corpus/evals/cases.yaml",
     "healthcare_rag/corpus/evals/schema.json",

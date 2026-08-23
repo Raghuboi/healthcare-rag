@@ -28,7 +28,7 @@ async def test_startup_missing_corpus_raises_typed_error(tmp_path: Path) -> None
 @pytest.mark.asyncio
 async def test_startup_stale_corpus_raises_typed_error(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
-    canonical = paths.data_dir.joinpath("chunks_lipitor.json")
+    canonical = paths.chunks_dir.joinpath("chunks_lipitor.json")
     canonical.write_text(canonical.read_text() + " ")
     runtime = ApplicationRuntime(_settings(paths.data_dir, paths.docs_dir))
     with pytest.raises(CorpusUnavailable):
@@ -38,7 +38,7 @@ async def test_startup_stale_corpus_raises_typed_error(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_startup_legacy_rows_rejected(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
-    paths.data_dir.joinpath("chunks_lipitor.json").write_text(
+    paths.chunks_dir.joinpath("chunks_lipitor.json").write_text(
         json.dumps([{"id": 0, "text": "legacy", "contextualized": "legacy"}])
     )
     runtime = ApplicationRuntime(_settings(paths.data_dir, paths.docs_dir))
