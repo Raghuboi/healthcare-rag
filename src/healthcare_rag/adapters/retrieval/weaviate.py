@@ -1,0 +1,692 @@
+"""Weaviate hybrid retrieval adapter and SDK gateway.
+
+This module is the single home of the Weaviate SDK import in the repository
+(provider-sdk-confinement): the SDK-backed gateway implements the
+``WeaviateGateway`` protocol defined in ``ingestion/weaviate_index.py``, and
+the async :class:`WeaviateHybridRetriever` implements the application
+``Retriever`` port plus the ``EmbeddingClient`` protocol for the pinned
+embedding identity.
+
+Failure contracts (all fail closed, typed, and never silently serving a
+stale index):
+
+- service unavailable / auth-status errors from the SDK are translated into
+  the ingestion taxonomy (``WeaviateUnavailableError`` / ``WeaviateAuthError``)
+  at the gateway boundary;
+- a missing or schema-mismatched collection, or an object count that
+  disagrees with the manifest, raises :class:`WeaviateSchemaError` at open
+  time — a stale index is never served;
+- non-finite or malformed hits raise :class:`MalformedObjectError` before any
+  score reaches fusion or the application;
+- task cancellation (``asyncio.CancelledError``) propagates unchanged and is
+  never swallowed;
+- every adapter-typed failure maps to ``RetrievalUnavailable`` at the
+  ``retrieve`` port boundary so the application abstains with a stable
+  reason code.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import math
+import urllib.parse
+from collections.abc import Sequence
+from typing import Any
+
+import weaviate
+from pydantic import Field, field_validator
+from weaviate.classes.init import AdditionalConfig, Timeout
+from weaviate.collections.classes.config import (
+    Configure,
+    DataType,
+    Property,
+    VectorDistances,
+)
+from weaviate.collections.classes.data import DataObject
+from weaviate.collections.classes.filters import Filter
+from weaviate.collections.classes.grpc import MetadataQuery
+from weaviate.exceptions import (
+    UnexpectedStatusCodeError,
+    WeaviateBaseError,
+    WeaviateConnectionError,
+    WeaviateInvalidInputError,
+)
+
+from healthcare_rag.application.errors import RetrievalUnavailable
+from healthcare_rag.domain.evidence import Evidence
+from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.strict import StrictModel
+from healthcare_rag.ingestion.weaviate_index import (
+    VECTOR_NAME,
+    GatewayHit,
+    GatewayObject,
+    MonographEvidenceSchema,
+    TEIEmbedder,
+    WeaviateAuthError,
+    WeaviateGateway,
+    WeaviateIndexConfig,
+    WeaviateIndexError,
+    WeaviateSchemaError,
+    WeaviateUnavailableError,
+)
+from healthcare_rag.retrieval.candidates import CandidateHit
+from healthcare_rag.retrieval.fusion import reciprocal_rank_fusion
+from healthcare_rag.retrieval.query_planning import (
+    ORIGINAL_WEIGHT,
+    RRF_K,
+    VARIANT_WEIGHT,
+    QueryPlanner,
+)
+
+_DATA_TYPE_MAP = {
+    "text": DataType.TEXT,
+    "int": DataType.INT,
+    "text[]": DataType.TEXT_ARRAY,
+}
+
+_PROPERTY_NAMES = (
+    "evidence_id",
+    "product",
+    "source_sha256",
+    "source_revision",
+    "page",
+    "page_numbers",
+    "heading_path",
+    "section",
+    "chunk_text",
+    "contextualized",
+)
+
+# BM25F properties (the lexical index ranks the same retrieval text). The
+# weaviate-client 4.23 hybrid surface exposes property NAMES only (no
+# per-property weights), so both fields participate with the server-default
+# equal weighting; the canonical ranking text dominates by content.
+BM25F_PROPERTIES = ("contextualized", "heading_path")
+
+
+class MalformedObjectError(WeaviateIndexError):
+    """A live object/hit is missing required properties or has invalid scores."""
+
+
+def _split_endpoint(url: str) -> tuple[str, int]:
+    """Split ``host:port`` or ``scheme://host:port`` into (host, port)."""
+    if "://" in url:
+        parsed = urllib.parse.urlparse(url)
+        host = parsed.hostname
+        port = parsed.port
+    else:
+        host, separator, port_text = url.partition(":")
+        port = int(port_text) if separator else None
+    if not host or port is None:
+        raise ValueError(f"endpoint URL is missing host or port: {url!r}")
+    return host, port
+
+
+def _translate_sdk_error(error: Exception) -> WeaviateIndexError:
+    """Translate an SDK exception into the ingestion failure taxonomy."""
+    if isinstance(error, WeaviateInvalidInputError):
+        return WeaviateSchemaError("collection configuration was rejected by the client SDK")
+    if isinstance(error, UnexpectedStatusCodeError):
+        status = getattr(error, "status_code", None)
+        if status in (401, 403):
+            return WeaviateAuthError("weaviate rejected the connection credentials")
+        return WeaviateUnavailableError(f"weaviate returned status {status}")
+    if isinstance(error, (WeaviateConnectionError, WeaviateBaseError, OSError, TimeoutError)):
+        return WeaviateUnavailableError("weaviate service is unreachable")
+    return WeaviateUnavailableError("weaviate operation failed")
+
+
+class SdkWeaviateGateway:
+    """SDK-backed implementation of the ``WeaviateGateway`` protocol.
+
+    Every SDK exception is translated into the ingestion typed taxonomy at
+    this boundary; callers never see the SDK exception surface.
+    """
+
+    def __init__(self, client: weaviate.WeaviateClient, collection: str) -> None:
+        self._client = client
+        self._collection_name = collection
+
+    @classmethod
+    def connect(cls, config: WeaviateIndexConfig) -> SdkWeaviateGateway:
+        """Connect to a custom Weaviate endpoint from the index config."""
+        http_host, http_port = _split_endpoint(config.weaviate_http_url)
+        grpc_host, grpc_port = _split_endpoint(config.weaviate_grpc_url)
+        client = weaviate.connect_to_custom(
+            http_host=http_host,
+            http_port=http_port,
+            http_secure=False,
+            grpc_host=grpc_host,
+            grpc_port=grpc_port,
+            grpc_secure=False,
+            additional_config=AdditionalConfig(
+                timeout=Timeout(
+                    init=config.timeout_seconds,
+                    query=config.timeout_seconds,
+                    insert=config.timeout_seconds,
+                )
+            ),
+        )
+        return cls(client, config.collection)
+
+    def _collection(self) -> Any:
+        """The live collection handle (lazy; the SDK never connects here)."""
+        return self._client.collections.get(self._collection_name)
+
+    @property
+    def client(self) -> weaviate.WeaviateClient:
+        """The underlying SDK client (advanced operator/test access only)."""
+        return self._client
+
+    def is_ready(self) -> bool:
+        """Live readiness probe (``/v1/.well-known/ready``)."""
+        try:
+            return bool(self._client.is_ready())
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+
+    def server_version(self) -> str:
+        """Weaviate server version from ``/v1/meta``."""
+        try:
+            meta = self._client.get_meta()
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+        version = meta.get("version") if isinstance(meta, dict) else None
+        if not isinstance(version, str) or not version:
+            raise WeaviateUnavailableError("weaviate /v1/meta carries no version")
+        return version
+
+    def collection_exists(self, name: str) -> bool:
+        """True when the named collection exists."""
+        try:
+            return bool(self._client.collections.exists(name))
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+
+    def collection_config(self, name: str) -> dict[str, object]:
+        """Minimal live collection config (only the schema-identity fields)."""
+        try:
+            config = self._client.collections.get(name).config.get(simple=True)
+            properties = [
+                {
+                    "name": property_.name,
+                    "data_type": str(getattr(property_.data_type, "value", property_.data_type)),
+                    "index_filterable": bool(property_.index_filterable),
+                    "index_searchable": bool(property_.index_searchable),
+                }
+                for property_ in config.properties
+            ]
+            vector_config: dict[str, object] = {}
+            for vector_name, vector in (config.vector_config or {}).items():
+                index_config = getattr(vector, "vector_index_config", None)
+                distance = getattr(index_config, "distance_metric", None)
+                vectorizer_config = getattr(vector, "vectorizer", None)
+                vectorizer_value = getattr(vectorizer_config, "vectorizer", vectorizer_config)
+                vector_config[vector_name] = {
+                    "distance": getattr(distance, "value", distance),
+                    "vectorizer": getattr(vectorizer_value, "value", vectorizer_value),
+                }
+            return {
+                "class": name,
+                "vectorizer": getattr(config, "vectorizer", None),
+                "vector_config": vector_config,
+                "properties": properties,
+            }
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+
+    def create_collection(self, schema: MonographEvidenceSchema) -> None:
+        """Create the canonical collection with caller-supplied vectors only."""
+        try:
+            self._client.collections.create(
+                name=schema.class_name,
+                properties=[
+                    Property(
+                        name=property_.name,
+                        data_type=_DATA_TYPE_MAP[property_.data_type],
+                        index_filterable=property_.index_filterable,
+                        index_searchable=property_.index_searchable,
+                    )
+                    for property_ in schema.properties
+                ],
+                vector_config=[
+                    Configure.Vectors.self_provided(
+                        name=schema.vector_name,
+                        vector_index_config=Configure.VectorIndex.hnsw(
+                            distance_metric=VectorDistances.COSINE
+                        ),
+                    ),
+                ],
+            )
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+
+    def upsert_objects(self, objects: Sequence[GatewayObject]) -> None:
+        """Idempotent batch upsert by UUID (existing UUIDs are replaced)."""
+        try:
+            collection = self._collection()
+            payload = [
+                DataObject(
+                    uuid=obj.uuid,
+                    properties=dict(obj.properties),
+                    vector={VECTOR_NAME: list(obj.vector)} if obj.vector is not None else None,
+                )
+                for obj in objects
+            ]
+            # weaviate-client's generic data model cannot express arbitrary
+            # dict properties; the runtime contract is validated by the
+            # reconcile verification step.
+            result = collection.data.insert_many(payload)
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+        if result.has_errors:
+            raise WeaviateIndexError(f"batch upsert failed for {len(result.errors)} objects")
+
+    def fetch_all_objects(self, *, include_vectors: bool) -> tuple[GatewayObject, ...]:
+        """Iterate every object with its canonical properties (optionally vectors)."""
+        fetched: list[GatewayObject] = []
+        try:
+            collection = self._collection()
+            for item in collection.iterator(
+                include_vector=include_vectors,
+                return_properties=list(_PROPERTY_NAMES),
+            ):
+                vector: tuple[float, ...] | None = None
+                if include_vectors:
+                    raw = item.vector.get(VECTOR_NAME) if isinstance(item.vector, dict) else None
+                    if raw is None:
+                        raise WeaviateIndexError("index object carries no monograph vector")
+                    if isinstance(raw, (int, float)):
+                        vector = (float(raw),)
+                    else:
+                        vector = tuple(float(value) for value in raw)
+                fetched.append(
+                    GatewayObject(
+                        uuid=item.uuid,
+                        properties=dict(item.properties or {}),
+                        vector=vector,
+                    )
+                )
+        except WeaviateIndexError:
+            raise
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+        return tuple(fetched)
+
+    def delete_objects_by_id(self, ids: Sequence[object]) -> None:
+        """Delete objects by UUID (used for explicit prune)."""
+        if not ids:
+            return
+        try:
+            collection = self._collection()
+            collection.data.delete_many(
+                where=Filter.by_id().contains_any([str(item) for item in ids])
+            )
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+
+    def count_objects(self) -> int:
+        """Total object count via aggregation."""
+        try:
+            collection = self._collection()
+            total = collection.aggregate.over_all(total_count=True).total_count
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+        if not isinstance(total, int):
+            raise WeaviateUnavailableError("weaviate aggregation returned no total count")
+        return total
+
+    def hybrid_search(
+        self,
+        *,
+        query: str,
+        vector: Sequence[float],
+        alpha: float,
+        limit: int,
+        products: Sequence[Product],
+        query_properties: Sequence[str],
+    ) -> tuple[GatewayHit, ...]:
+        """Hybrid (BM25F + vector) search with a deterministic product filter."""
+        try:
+            collection = self._collection()
+            response = collection.query.hybrid(
+                query=query,
+                vector=list(vector),
+                alpha=alpha,
+                limit=limit,
+                filters=Filter.by_property("product").contains_any(
+                    [product.value for product in products]
+                ),
+                query_properties=list(query_properties),
+                return_metadata=MetadataQuery(score=True, explain_score=True, distance=True),
+            )
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+        hits: list[GatewayHit] = []
+        for obj in response.objects:
+            metadata = obj.metadata
+            score = getattr(metadata, "score", None)
+            if not isinstance(score, (int, float)) or not math.isfinite(float(score)):
+                raise MalformedObjectError("hybrid hit carries a non-finite score")
+            distance = getattr(metadata, "distance", None)
+            explain = getattr(metadata, "explain_score", None)
+            hits.append(
+                GatewayHit(
+                    uuid=obj.uuid,
+                    properties=dict(obj.properties or {}),
+                    score=float(score),
+                    distance=float(distance) if isinstance(distance, (int, float)) else None,
+                    explain=str(explain) if explain is not None else None,
+                )
+            )
+        return tuple(hits)
+
+    def close(self) -> None:
+        """Close the underlying client (idempotent, never masks earlier failures)."""
+        with contextlib.suppress(Exception):
+            self._client.close()
+
+
+def build_gateway(config: WeaviateIndexConfig) -> SdkWeaviateGateway:
+    """Operator composition seam: build the SDK gateway from index config.
+
+    Used by the index CLI (which cannot import adapters statically under the
+    core-lower-bounds contract) and by the live integration suite; the
+    weaviate SDK import remains confined to this module.
+    """
+    return SdkWeaviateGateway.connect(config)
+
+
+class TEIEmbeddingClient:
+    """Async ``EmbeddingClient`` protocol implementation over the TEI embedder.
+
+    Query-time embedding runs the sync TEI client in a worker thread so the
+    event loop is never blocked; vectors are dimension/norm verified by the
+    embedder before they reach the hybrid search.
+    """
+
+    def __init__(self, embedder: TEIEmbedder) -> None:
+        self._embedder = embedder
+
+    async def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+        """Return one finite, normalized vector per input text, in order."""
+        return await asyncio.to_thread(self._embedder.embed, texts)
+
+
+class HybridHit(StrictModel):
+    """One validated hybrid-search hit with canonical metadata and diagnostics."""
+
+    evidence_id: str
+    product: Product
+    source_sha256: str
+    source_revision: str
+    page_numbers: tuple[int, ...] = ()
+    heading_path: tuple[str, ...] = ()
+    section: str | None = None
+    text: str
+    source_rank: int
+    raw_score: float
+    normalized_score: float = Field(ge=0, le=1)
+    distance: float | None = None
+    explain: str | None = None
+
+    @field_validator("raw_score")
+    @classmethod
+    def _finite_raw_score(cls, value: float) -> float:
+        """Reject non-finite native scores before they reach any arithmetic."""
+        if not math.isfinite(value):
+            raise ValueError("raw_score must be finite")
+        return value
+
+
+def normalize_hybrid_score(raw_score: float) -> float:
+    """Deterministic bounded projection of a hybrid fusion score.
+
+    Weaviate hybrid scores are finite fusion values; the projection keeps
+    the diagnostic in ``[0, 1]``: scores already in range pass through, larger
+    scores are mapped with ``1 / (1 + raw)``, and negative scores clamp to 0.
+    Non-finite input raises :class:`MalformedObjectError` (fail closed).
+    """
+    if not math.isfinite(raw_score):
+        raise MalformedObjectError("hybrid score must be finite")
+    if raw_score <= 0:
+        return 0.0
+    if raw_score <= 1:
+        return raw_score
+    return 1.0 / (1.0 + raw_score)
+
+
+def _hit_from_gateway(hit: GatewayHit, rank: int) -> HybridHit:
+    """Map one gateway hit to a validated typed hit (fail closed on malformed)."""
+    properties = hit.properties
+    evidence_id = properties.get("evidence_id")
+    product = properties.get("product")
+    chunk_text = properties.get("chunk_text")
+    source_revision = properties.get("source_revision")
+    if not isinstance(evidence_id, str) or not evidence_id:
+        raise MalformedObjectError("hybrid hit is missing its evidence_id")
+    if not isinstance(product, str) or not product:
+        raise MalformedObjectError("hybrid hit is missing its product")
+    if not isinstance(chunk_text, str) or not chunk_text:
+        raise MalformedObjectError("hybrid hit is missing its chunk text")
+    if not isinstance(source_revision, str) or not source_revision:
+        raise MalformedObjectError("hybrid hit is missing its source revision")
+    raw_pages = properties.get("page_numbers", ())
+    if raw_pages:
+        if not isinstance(raw_pages, (list, tuple)):
+            raise MalformedObjectError("hybrid hit carries malformed page numbers")
+        try:
+            page_numbers = tuple(int(page) for page in raw_pages)
+        except (TypeError, ValueError) as error:
+            raise MalformedObjectError("hybrid hit carries malformed page numbers") from error
+    else:
+        page_numbers = ()
+    heading_path = properties.get("heading_path", "")
+    heading = tuple(part for part in str(heading_path).split("/") if part) if heading_path else ()
+    section = properties.get("section")
+    return HybridHit(
+        evidence_id=evidence_id,
+        product=Product(product),
+        source_sha256=str(properties.get("source_sha256", "")),
+        source_revision=source_revision,
+        page_numbers=page_numbers,
+        heading_path=heading,
+        section=str(section) if section else None,
+        text=chunk_text,
+        source_rank=rank,
+        raw_score=hit.score,
+        normalized_score=normalize_hybrid_score(hit.score),
+        distance=hit.distance,
+        explain=hit.explain,
+    )
+
+
+def to_candidate(hit: HybridHit) -> CandidateHit:
+    """Map a validated hit to the shared typed candidate contract."""
+    return CandidateHit(
+        evidence_id=hit.evidence_id,
+        source="hybrid",
+        source_rank=hit.source_rank,
+        raw_score=hit.raw_score,
+        normalized_score=hit.normalized_score,
+    )
+
+
+def to_evidence(hit: HybridHit) -> Evidence:
+    """Map a validated hit to the application evidence contract."""
+    return Evidence(
+        evidence_id=hit.evidence_id,
+        product=hit.product,
+        source_revision=hit.source_revision,
+        page_numbers=hit.page_numbers,
+        section=hit.section,
+        text=hit.text,
+        score=hit.raw_score,
+    )
+
+
+class WeaviateHybridRetriever:
+    """Hybrid (BM25F + vector) retriever over the canonical collection.
+
+    Construction is pure configuration; :meth:`open` performs the fail-closed
+    readiness contract (connection, schema identity, object count vs the
+    manifest) and must complete before any query. Every query embeds the
+    query text through the pinned embedding identity, runs a hybrid search
+    with the requested product filter, and maps hits to validated evidence
+    with finite scores and explain diagnostics.
+    """
+
+    def __init__(
+        self,
+        *,
+        config: WeaviateIndexConfig,
+        alpha: float,
+        retrieval_limit: int = 4,
+        candidate_depth: int = 20,
+        rrf_k: int = RRF_K,
+        original_query_weight: float = ORIGINAL_WEIGHT,
+        rewritten_query_weight: float = VARIANT_WEIGHT,
+        planner: QueryPlanner | None = None,
+        gateway: WeaviateGateway | None = None,
+        embedder: TEIEmbedder | None = None,
+        expected_object_count: int | None = None,
+        schema: MonographEvidenceSchema | None = None,
+    ) -> None:
+        if (
+            not isinstance(alpha, (int, float))
+            or not math.isfinite(float(alpha))
+            or not 0 <= float(alpha) <= 1
+        ):
+            raise ValueError("hybrid alpha must be a finite value in [0, 1]")
+        if retrieval_limit <= 0 or candidate_depth < retrieval_limit:
+            raise ValueError("require 0 < retrieval_limit <= candidate_depth")
+        for weight in (original_query_weight, rewritten_query_weight):
+            if (
+                not isinstance(weight, (int, float))
+                or not math.isfinite(float(weight))
+                or float(weight) <= 0
+            ):
+                raise ValueError("query weights must be positive finite numbers")
+        self._config = config
+        self._alpha = float(alpha)
+        self._retrieval_limit = retrieval_limit
+        self._candidate_depth = candidate_depth
+        self._rrf_k = rrf_k
+        self._original_weight = float(original_query_weight)
+        self._rewritten_weight = float(rewritten_query_weight)
+        self._planner = planner
+        self._expected_object_count = expected_object_count
+        self._schema = schema if schema is not None else MonographEvidenceSchema()
+        self._embedder = (
+            embedder
+            if embedder is not None
+            else TEIEmbedder(
+                config.embedding_base_url,
+                max_retries=config.max_retries,
+                timeout=config.timeout_seconds,
+            )
+        )
+        self._gateway = gateway
+        self._closed = False
+
+    def open(self) -> None:
+        """Fail-closed readiness: connect, schema identity, object count.
+
+        Raises :class:`WeaviateSchemaError` when the collection is missing,
+        its schema does not match the canonical schema, or its object count
+        disagrees with the expected manifest count — a stale index is never
+        silently served.
+        """
+        if self._gateway is None:
+            raise WeaviateUnavailableError("no gateway configured for the retriever")
+        if not self._gateway.is_ready():
+            raise WeaviateUnavailableError("weaviate is not ready")
+        name = self._config.collection
+        if not self._gateway.collection_exists(name):
+            raise WeaviateSchemaError(
+                f"collection {name} does not exist; run 'index reconcile' first"
+            )
+        if not self._schema.matches_server(self._gateway.collection_config(name)):
+            raise WeaviateSchemaError(
+                f"collection {name} schema does not match the canonical schema"
+            )
+        if self._expected_object_count is not None:
+            count = self._gateway.count_objects()
+            if count != self._expected_object_count:
+                raise WeaviateSchemaError(
+                    f"collection {name} object count {count} disagrees with the "
+                    f"expected {self._expected_object_count}; reconcile the index"
+                )
+
+    def close(self) -> None:
+        """Close the gateway when this retriever owns it (idempotent)."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._gateway is not None:
+            self._gateway.close()
+
+    async def _embed_query(self, query: str) -> tuple[float, ...]:
+        """Embed one query text; typed failures map to RetrievalUnavailable."""
+        try:
+            vectors = await asyncio.to_thread(self._embedder.embed, (query,))
+        except WeaviateIndexError as error:
+            raise RetrievalUnavailable("query embedding failed") from error
+        return vectors[0]
+
+    async def search_hybrid(
+        self,
+        query: str,
+        products: tuple[Product, ...],
+        *,
+        limit: int | None = None,
+    ) -> tuple[HybridHit, ...]:
+        """One hybrid search over the original query with explain diagnostics."""
+        if not products:
+            return ()
+        if self._gateway is None:
+            raise WeaviateUnavailableError("no gateway configured for the retriever")
+        vector = await self._embed_query(query)
+        try:
+            hits = self._gateway.hybrid_search(
+                query=query,
+                vector=vector,
+                alpha=self._alpha,
+                limit=limit if limit is not None else self._candidate_depth,
+                products=products,
+                query_properties=BM25F_PROPERTIES,
+            )
+        except WeaviateIndexError as error:
+            raise RetrievalUnavailable("hybrid search failed") from error
+        return tuple(_hit_from_gateway(hit, rank) for rank, hit in enumerate(hits, start=1))
+
+    async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
+        """Rank evidence with hybrid search (optionally variant-fused)."""
+        if not products:
+            return ()
+        try:
+            rankings: list[tuple[HybridHit, ...]] = [await self.search_hybrid(query, products)]
+            if self._planner is not None:
+                plan = self._planner.plan(query)
+                for variant in plan.variants:
+                    variant_text = " ".join(variant.tokens)
+                    rankings.append(
+                        await self.search_hybrid(
+                            variant_text, products, limit=self._candidate_depth
+                        )
+                    )
+            if len(rankings) == 1:
+                return tuple(to_evidence(hit) for hit in rankings[0][: self._retrieval_limit])
+            weights = [self._original_weight] + [self._rewritten_weight] * (len(rankings) - 1)
+            fused = reciprocal_rank_fusion(
+                [tuple(to_evidence(hit) for hit in ranking) for ranking in rankings],
+                rrf_k=self._rrf_k,
+                weights=weights,
+                candidate_depth=self._candidate_depth,
+            )
+            return fused[: self._retrieval_limit]
+        except asyncio.CancelledError:
+            raise
+        except WeaviateIndexError as error:
+            raise RetrievalUnavailable("weaviate retrieval failed") from error
