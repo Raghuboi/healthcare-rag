@@ -452,7 +452,8 @@
       "description": "A monograph product the assistant is allowed to answer about.\n\nValues are stable wire identifiers used in evidence, decisions, eval\ndatasets, and serialized outcomes; renaming one is a cross-cutting change.",
       "enum": [
         "lipitor",
-        "metformin"
+        "metformin",
+        "luxturna"
       ],
       "title": "Product",
       "type": "string"
