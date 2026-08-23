@@ -189,11 +189,25 @@ def test_migration_manifest_is_valid_and_validates(tmp_path: Path) -> None:
         manifest_path=paths["manifest"],
         force=True,
     )
+    luxturna_source = paths["sources"] / "luxturna.pdf"
+    luxturna_source.write_bytes(b"source-pdf-bytes")
+    luxturna_legacy = tmp_path / "legacy-luxturna.json"
+    luxturna_legacy.write_text(json.dumps(LEGACY_ROWS))
+    migrate(
+        luxturna_legacy,
+        luxturna_source,
+        paths["chunks"] / "chunks_luxturna.json",
+        Product.LUXTURNA,
+        map_path=paths["chunks"] / "migration-map-luxturna.json",
+        manifest_path=paths["manifest"],
+        force=True,
+    )
     manifest = load_manifest(paths["manifest"])
     records = validate_corpus(manifest, paths["corpus"], paths["sources"])
-    assert len(records) == 4
+    assert len(records) == 6
     assert manifest.products["lipitor"].chunk_count == 2
     assert manifest.products["metformin"].chunk_count == 2
+    assert manifest.products["luxturna"].chunk_count == 2
 
 
 def test_migration_writes_no_partial_artifacts(tmp_path: Path) -> None:

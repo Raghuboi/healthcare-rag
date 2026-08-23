@@ -248,8 +248,8 @@ class TestManifest:
         schema = MonographEvidenceSchema()
         vectors = tuple(tuple(unit_vector(slot=i)) for i in range(len(records)))
         manifest = build_manifest(records, corpus_manifest, schema, vectors)
-        assert manifest.object_count == len(records) == 4
-        assert manifest.products == {"lipitor": 2, "metformin": 2}
+        assert manifest.object_count == len(records) == 6
+        assert manifest.products == {"lipitor": 2, "luxturna": 2, "metformin": 2}
         ordered = canonical_record_order(records)
         assert manifest.evidence_ids == tuple(record.chunk_id for record in ordered)
         assert manifest.corpus_fingerprint == corpus_manifest.corpus_fingerprint
@@ -591,12 +591,12 @@ class TestReconcile:
         gateway = FakeGateway()
         report = self._manager(gateway).reconcile(manifest, records, vectors)
         assert report.created_collection is True
-        assert report.upserted == 4
+        assert report.upserted == 6
         assert report.pruned == 0
-        assert report.verified_count == 4
+        assert report.verified_count == 6
         assert report.checksum_verified is True
         assert report.schema_hash == SCHEMA_HASH
-        assert report.products == {"lipitor": 2, "metformin": 2}
+        assert report.products == {"lipitor": 2, "luxturna": 2, "metformin": 2}
         assert gateway.created_collections == ["MonographEvidence"]
         for record in records:
             obj_uuid = evidence_uuid(record.chunk_id)
@@ -615,8 +615,8 @@ class TestReconcile:
         assert first.created_collection is True
         assert second.created_collection is False
         assert second.pruned == 0
-        assert second.verified_count == 4
-        assert gateway.count_objects() == 4
+        assert second.verified_count == 6
+        assert gateway.count_objects() == 6
 
     def test_reconcile_prunes_orphans_and_duplicates(self, tmp_path: Path) -> None:
         manifest, records, vectors = self._manifest_and_records(tmp_path)
@@ -637,7 +637,7 @@ class TestReconcile:
         )
         report = manager.reconcile(manifest, records, vectors)
         assert report.pruned == 2
-        assert gateway.count_objects() == 4
+        assert gateway.count_objects() == 6
         assert evidence_uuid(stale_id) not in gateway.objects
         assert foreign_uuid not in gateway.objects
 
@@ -729,8 +729,8 @@ class TestHealth:
         assert health.server_version == "1.39.0"
         assert health.collection_exists is True
         assert health.schema_matches is True
-        assert health.object_count == 4
-        assert health.expected_count == 4
+        assert health.object_count == 6
+        assert health.expected_count == 6
         assert health.counts_match is True
         assert health.embedding_service is True
         assert health.embedding_dimension == EMBEDDING_DIMENSION
@@ -839,8 +839,8 @@ class TestIndexCli:
     ) -> None:
         output = self._build_manifest(tmp_path, monkeypatch)
         manifest = load_index_manifest(output)
-        assert manifest.object_count == 4
-        assert manifest.products == {"lipitor": 2, "metformin": 2}
+        assert manifest.object_count == 6
+        assert manifest.products == {"lipitor": 2, "luxturna": 2, "metformin": 2}
 
     def test_cli_reconcile_idempotent_with_prune(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -857,7 +857,7 @@ class TestIndexCli:
 
         first = index_main(["reconcile", "--manifest", str(output)], gateway_factory=factory)
         assert first == 0
-        assert gateway.count_objects() == 4
+        assert gateway.count_objects() == 6
         stale_id = "f" * 24
         gateway.objects[evidence_uuid(stale_id)] = (
             {"evidence_id": stale_id, "product": "lipitor"},
@@ -865,7 +865,7 @@ class TestIndexCli:
         )
         second = index_main(["reconcile", "--manifest", str(output)], gateway_factory=factory)
         assert second == 0
-        assert gateway.count_objects() == 4
+        assert gateway.count_objects() == 6
         third = index_main(["reconcile", "--manifest", str(output)], gateway_factory=factory)
         assert third == 0
         assert gateway.created_collections == ["MonographEvidence"]

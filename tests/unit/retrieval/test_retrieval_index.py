@@ -25,7 +25,7 @@ def test_index_builds_from_canonical_records(tmp_path: Path) -> None:
     manifest = load_manifest(paths.manifest_path)
     records = validate_corpus(manifest, paths.data_dir, paths.docs_dir)
     index = LocalCorpusIndex.from_records(records, manifest)
-    assert len(index.documents) == 4
+    assert len(index.documents) == 6
     assert index.corpus_fingerprint == manifest.corpus_fingerprint
 
 

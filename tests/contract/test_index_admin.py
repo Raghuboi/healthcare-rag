@@ -114,12 +114,12 @@ def test_doctor_payload_is_the_versioned_health_schema(
     assert envelope.model.status == "ready"
     assert envelope.readiness.ready is True
     assert envelope.readiness.checks.corpus is True
-    assert set(envelope.products) == {"lipitor", "metformin"}
+    assert set(envelope.products) == {"lipitor", "luxturna", "metformin"}
     lipitor = envelope.products["lipitor"]
     assert lipitor.chunk_count == 119
     assert len(lipitor.source_revision) == 16
     assert len(lipitor.source_sha256) == 64
-    assert set(envelope.product_chunk_counts) == {"lipitor", "metformin"}
+    assert set(envelope.product_chunk_counts) == {"lipitor", "luxturna", "metformin"}
 
 
 def test_health_schema_rejects_unknown_fields_and_wrong_version() -> None:

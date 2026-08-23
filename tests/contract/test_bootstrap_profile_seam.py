@@ -231,7 +231,7 @@ async def test_weaviate_profile_builds_the_primary_retriever_and_closes_it(
         assert isinstance(seen["profile"], WeaviateHybridRerankedProfileV1)
         assert seen["limit"] == 4
         assert isinstance(seen["corpus_fingerprint"], str)
-        assert seen["document_count"] == 4
+        assert seen["document_count"] == 6
         assert fake.closed is False
     assert fake.closed is True
 

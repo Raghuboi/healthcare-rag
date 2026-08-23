@@ -195,4 +195,4 @@ class TestHealthParity:
         cli_payload = _cli_doctor_payload(capsys)
         mcp_payload = _mcp_health()
         assert sorted(cli_payload["products"]) == sorted(mcp_payload["supported_products"])
-        assert sorted(mcp_payload["supported_products"]) == ["lipitor", "metformin"]
+        assert sorted(mcp_payload["supported_products"]) == ["lipitor", "luxturna", "metformin"]
