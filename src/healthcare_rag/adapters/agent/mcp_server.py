@@ -70,13 +70,15 @@ from healthcare_rag.ingestion.weaviate_index import (
     WeaviateIndexConfig,
     WeaviateIndexManager,
 )
-from healthcare_rag.retrieval.profiles import (
-    PROFILE_IDS,
+from healthcare_rag.retrieval.candidates import (
     EmbeddingModelIdentity,
-    LexicalBaselineProfileV1,
-    ProfileId,
     RerankerModelIdentity,
     VectorIndexIdentity,
+)
+from healthcare_rag.retrieval.profiles import (
+    PROFILE_IDS,
+    LexicalBaselineProfileV1,
+    ProfileId,
     WeaviateHybridRerankedProfileV1,
 )
 from healthcare_rag.retrieval.query_planning import ORIGINAL_WEIGHT, planner_sha256
