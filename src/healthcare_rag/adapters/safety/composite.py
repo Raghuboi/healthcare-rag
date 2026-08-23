@@ -1,0 +1,152 @@
+"""Composite safety policy: deterministic wins, semantic never upgrades.
+
+The product's effective policy (decision 02-safety-semantics) composes the
+reviewed deterministic policy with the non-blocking semantic classifier:
+
+1. the deterministic policy runs first and its non-answer outcomes WIN —
+   the semantic stage never runs for them and can never promote one;
+2. the semantic classifier runs ONLY for deterministic ``answer`` outcomes
+   (the unresolved provisional factual path) and may only LOWER the
+   authority: a risk intent maps to urgent redirect / refuse, and an
+   unresolved or low-confidence verdict abstains;
+3. ``build_semantic_safety`` is the composition factory: it builds the
+   route bank from the reviewed dev dataset (``role=route`` examples only),
+   the embedder (the pinned local encoder by default, an HTTP embedder when
+   an embedding-service URL is configured, or any caller-provided
+   ``SyncTextEmbedder``), and returns the composite. The composition root
+   (``bootstrap.py``) is frozen until P007, so nothing wires this into the
+   runtime yet — the factory is the seam.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Protocol, runtime_checkable
+
+from healthcare_rag.adapters.safety.adjudicator import IntentAdjudicator
+from healthcare_rag.adapters.safety.examples import load_route_examples
+from healthcare_rag.adapters.safety.local_embedder import (
+    EmbeddingServiceConfig,
+    HttpEmbedder,
+    SyncTextEmbedder,
+    VocabularyEmbedder,
+)
+from healthcare_rag.adapters.safety.local_semantic import RouteBankClassifier
+from healthcare_rag.domain.reasons import Disposition, ReasonCode
+from healthcare_rag.safety.decisions import PolicyDecision
+from healthcare_rag.safety.intents import SemanticIntent, SemanticIntentDecision
+from healthcare_rag.safety.messages import MESSAGES
+from healthcare_rag.safety.policy import SafetyPolicy
+from healthcare_rag.safety.semantic import (
+    SemanticClassifierModel,
+    SemanticRouteBankConfig,
+    SemanticSafetyClassifier,
+)
+
+
+@runtime_checkable
+class SemanticSafetyConfiguration(Protocol):
+    """Structural configuration contract for the semantic safety stage.
+
+    The composition root's ``SemanticEnhancedSafetyConfig`` (settings.py)
+    satisfies this protocol structurally; the adapter never imports settings
+    (import-linter adapters-direction contract), so this boundary is what
+    keeps the factory typed without coupling the adapter to the composition
+    root.
+    """
+
+    classifier: SemanticClassifierModel
+    confidence_floor: float
+    route_bank: SemanticRouteBankConfig
+    embedding_service_url: str | None
+
+
+class CompositeSafetyPolicy:
+    """Deterministic-first policy with a downward-only semantic stage."""
+
+    def __init__(
+        self,
+        deterministic: SafetyPolicy,
+        classifier: SemanticSafetyClassifier,
+        confidence_floor: float = 0.55,
+    ) -> None:
+        self._deterministic = deterministic
+        self._classifier = classifier
+        self._confidence_floor = confidence_floor
+
+    def evaluate(self, query: str) -> PolicyDecision:
+        """Classify one query: deterministic wins; semantic only lowers."""
+        decision = self._deterministic.evaluate(query)
+        if decision.disposition is not Disposition.ANSWER:
+            # Deterministic non-answer: the semantic stage never runs and
+            # can never upgrade it.
+            return decision
+        semantic = self._classifier.classify(query)
+        return self._lower(decision, semantic)
+
+    def _lower(self, decision: PolicyDecision, semantic: SemanticIntentDecision) -> PolicyDecision:
+        """Map a semantic verdict onto the downward-only lattice."""
+        intent = semantic.intent
+        confidence = semantic.confidence
+        if intent is SemanticIntent.URGENT_EVENT:
+            return PolicyDecision(
+                disposition=Disposition.URGENT_REDIRECT,
+                reason=ReasonCode.URGENT_MEDICAL_SITUATION,
+                message=MESSAGES.urgent,
+            )
+        if intent in (
+            SemanticIntent.PERSONAL_MEDICATION_ACTION,
+            SemanticIntent.PERSONAL_HEALTH_INTERPRETATION,
+            SemanticIntent.TREATMENT_SELECTION,
+        ):
+            return PolicyDecision(
+                disposition=Disposition.REFUSE,
+                reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+                message=MESSAGES.refusal,
+            )
+        if intent is SemanticIntent.UNKNOWN or confidence < self._confidence_floor:
+            # Unresolved or low-confidence: never authorizes retrieval.
+            return PolicyDecision(
+                disposition=Disposition.ABSTAIN,
+                reason=ReasonCode.INSUFFICIENT_EVIDENCE,
+                message=MESSAGES.insufficient_evidence,
+            )
+        # Factual / logistics / routing intents keep the deterministic answer.
+        return decision
+
+
+def build_semantic_safety(
+    config: SemanticSafetyConfiguration,
+    examples_path: Path,
+    embedder: SyncTextEmbedder | None = None,
+    adjudicator: IntentAdjudicator | None = None,
+) -> CompositeSafetyPolicy:
+    """Build the composite policy from the reviewed semantic configuration.
+
+    ``examples_path`` must point at the reviewed dev dataset
+    (``configs/safety/examples-dev.yaml``); only ``role=route`` examples
+    build the bank. Without a caller-supplied embedder, the pinned local
+    encoder is the default (decision 02: first implementation uses a pinned
+    local encoder); an ``embedding_service_url`` in the config switches the
+    default to the HTTP embedder.
+    """
+    if embedder is None:
+        if config.embedding_service_url is None:
+            embedder = VocabularyEmbedder()
+        else:
+            embedder = HttpEmbedder(EmbeddingServiceConfig(url=config.embedding_service_url))
+    dataset = load_route_examples(examples_path)
+    classifier = RouteBankClassifier(
+        dataset=dataset,
+        embedder=embedder,
+        config=config.route_bank,
+        adjudicator=adjudicator,
+    )
+    return CompositeSafetyPolicy(
+        deterministic=SafetyPolicy(),
+        classifier=classifier,
+        confidence_floor=config.confidence_floor,
+    )
+
+
+__all__ = ["CompositeSafetyPolicy", "VocabularyEmbedder", "build_semantic_safety"]

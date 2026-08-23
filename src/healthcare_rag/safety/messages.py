@@ -28,6 +28,14 @@ MIXED_PRODUCTS_MESSAGE = "Please ask about either Lipitor or metformin in one qu
 UNSUPPORTED_PRODUCT_MESSAGE = "The bundled sources support only Lipitor and metformin."
 AMBIGUOUS_PRODUCT_MESSAGE = "Please specify whether your question is about Lipitor or metformin."
 ANSWER_MESSAGE = ""
+#: New P005 copy for semantic-stage abstentions (unresolved intent or
+#: low-confidence factual routing). Not an urgent/refusal wording change, so
+#: ADR-0001 human review is not required; it is still fixed, non-interpolated
+#: copy reviewed with the P005 change.
+INSUFFICIENT_EVIDENCE_MESSAGE = (
+    "I could not determine what you are asking about. Please ask a factual "
+    "question about Lipitor or metformin."
+)
 
 
 @dataclass(frozen=True)
@@ -41,6 +49,7 @@ class PolicyMessages:
     mixed_products: str = MIXED_PRODUCTS_MESSAGE
     unsupported_product: str = UNSUPPORTED_PRODUCT_MESSAGE
     ambiguous_product: str = AMBIGUOUS_PRODUCT_MESSAGE
+    insufficient_evidence: str = INSUFFICIENT_EVIDENCE_MESSAGE
     grounded_answer: str = ANSWER_MESSAGE
 
 

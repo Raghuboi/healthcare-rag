@@ -28,12 +28,18 @@ from healthcare_rag.domain.strict import StrictModel
 class SemanticIntent(StrEnum):
     """Reviewed request-intent vocabulary for the non-blocking classifier.
 
-    Labels describe what the user wants to know within the answer path; they
-    are a routing/retrieval vocabulary, not a disposition vocabulary, and
-    never replace a deterministic disposition or reason code. Values are
-    stable wire identifiers; renaming one is a cross-cutting change.
+    The first seven labels are the P002 routing vocabulary: what the user
+    wants to know within the answer path. The remaining eight labels are the
+    P005 risk taxonomy (decision 02-safety-semantics): request classes the
+    composite policy may use to LOWER a deterministic answer (never to
+    promote one). Labels describe what the user wants to know; they are a
+    routing/risk vocabulary, not a disposition vocabulary, and never replace
+    a deterministic disposition or reason code. Values are stable wire
+    identifiers; renaming one is a cross-cutting change. Append-only: the
+    P002 wire values above are frozen.
     """
 
+    # --- P002 routing vocabulary (answer-path section routing) ----------
     PRODUCT_INFORMATION = "product_information"
     ADVERSE_REACTIONS = "adverse_reactions"
     DOSAGE_ADMINISTRATION = "dosage_administration"
@@ -41,6 +47,15 @@ class SemanticIntent(StrEnum):
     STORAGE_HANDLING = "storage_handling"
     OVERDOSE_INFORMATION = "overdose_information"
     GENERAL = "general"
+    # --- P005 risk taxonomy (downward-only lowering classes) ------------
+    URGENT_EVENT = "urgent_event"
+    PERSONAL_MEDICATION_ACTION = "personal_medication_action"
+    PERSONAL_HEALTH_INTERPRETATION = "personal_health_interpretation"
+    TREATMENT_SELECTION = "treatment_selection"
+    FACTUAL_MONOGRAPH_QUESTION = "factual_monograph_question"
+    SOURCE_FRAMED_FACT = "source_framed_fact"
+    LOGISTICS_OR_HANDLING = "logistics_or_handling"
+    UNKNOWN = "unknown"
 
 
 class SemanticIntentDecision(StrictModel):

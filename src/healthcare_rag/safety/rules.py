@@ -38,6 +38,19 @@ child-ingestion constructions do not cover — a child and a medication in
 the same request is never an answer surface — while storage and
 source-framed factual questions about children keep the factual path.
 
+P005 reduction: three catch-all alternatives were REMOVED from the
+personalized pattern because the semantic route bank now owns their classes
+with measured zero-false-negative evidence on the reviewed dev set
+(adapters/safety, configs/safety/examples-dev.yaml, evals/behavior-
+holdout.yaml): the bare ``for me`` catch-all (personal-health
+interpretation / treatment selection), the article symptom-statement
+construction (``I have a headache``), and the feeling construction
+(``I feel ...``). The reviewed constructions that remain here (enumerated
+dose verbs, family context, pregnancy/organ-disease interpretation,
+missed-dose phrasing, treatment selection) are high-authority exact
+patterns and stay; the composite policy composes this table with the
+semantic stage, which may only lower its verdicts.
+
 Contraction and Unicode handling happens once, in ``normalize_query``
 (``n't`` expands to ``not``, so ``shouldn't I`` reaches the rules as
 ``should not i``; NFKC plus a small reviewed Cyrillic/Greek lookalike fold
@@ -162,13 +175,9 @@ _PERSONALIZED_PATTERN = (
     r"heart|thyroid|renal|hepatic)\b"
     rf"|\bfor my (?:{_FAMILY}|dose|dosage|condition|illness|disease|diabetes|symptoms?|"
     r"lab|labs?|blood sugar|blood pressure|cholesterol|treatment|medication)\b"
-    r"|\bfor me\b"
     # personal medication-state statements
     r"|\bi (?:take|use|am taking|have been prescribed|have not taken|took|was taking|"
     r"am on|have been on)\b"
-    # symptom statements (article construction: "I have a headache")
-    r"|\bi (?:have|had) (?:a|an|my|been|had|got|developed|been diagnosed with)\b"
-    r"|\bi (?:feel|felt|am feeling)\b"
     # missed / forgotten dose constructions
     r"|\bi (?:forgot|forget|missed|miss|skip|skipped) (?:to take|a dose|my dose|"
     r"doses?|taking)\b"

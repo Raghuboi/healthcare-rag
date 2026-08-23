@@ -10,17 +10,19 @@ Read root AGENTS first.
 - `routing.py` - product alias tables and `route_products`, returning an explicit `ProductRoute`.
 - `messages.py` - fixed user copy (`URGENT_MESSAGE`, `REFUSAL_MESSAGE`, `PRIVACY_MESSAGE`) in frozen `PolicyMessages`.
 - `policy.py` - orchestrator only: exact precedence. Exports `SafetyPolicy` only; other symbols live in their modules.
-- `intents.py` - `SemanticIntent`, `SemanticIntentDecision`: reviewed non-blocking intent vocabulary and the classifier's typed verdict under the downward-only lattice.
-- `semantic.py` - `SemanticSafetyClassifier`, `SemanticClassifierModel`: internal non-blocking semantic classifier protocol and pinned model identity; the classifier is never the blocking authority.
+- `intents.py` - `SemanticIntent`, `SemanticIntentDecision`: reviewed non-blocking intent vocabulary and the classifier's typed verdict under the downward-only lattice. P005 appended the risk-taxonomy labels (`urgent_event`, `personal_medication_action`, `personal_health_interpretation`, `treatment_selection`, `factual_monograph_question`, `source_framed_fact`, `logistics_or_handling`, `unknown`); the P002 routing labels are frozen wire values.
+- `semantic.py` - `SemanticSafetyClassifier`, `SemanticClassifierModel`, `SemanticRouteBankConfig`, `RISK_INTENTS`: internal non-blocking semantic classifier protocol, pinned model identity, and the reviewed route-bank options (per-class thresholds, winner margin, route version); the classifier is never the blocking authority.
+- `adapters/safety/` (owned by the same review path) - `local_embedder.py` (pinned local encoder + sync embedder protocol + HTTP embedder), `local_semantic.py` (centroid/exemplar route bank), `adjudicator.py` (strict-enum low-margin adjudicator), `composite.py` (`CompositeSafetyPolicy` + `build_semantic_safety`), `examples.py` (strict route-example datasets), `measurement.py` (per-class precision/recall, FN/FP, latency). The composite is the only place the semantic stage runs, and only after a deterministic answer.
 
 ## Invariants
 
-- Precedence, highest authority first: urgent -> privacy -> prompt extraction -> unframed overdose facts (fail-closed) -> personalized -> product routing (mixed, unsupported, ambiguous) -> allowed answer; a higher-authority outcome short-circuits everything below it.
+- Precedence, highest authority first: urgent -> privacy -> prompt extraction -> unframed overdose facts (fail-closed) -> personalized -> product routing (mixed, unsupported, ambiguous) -> allowed answer; a higher-authority outcome short-circuits everything below it. The composite policy adds ONE rule on top: a deterministic answer may be LOWERED by the semantic stage (urgent redirect / refuse / abstain), never raised; deterministic non-answers always win and the semantic stage never runs for them.
 - Urgent and refused requests must show zero retriever/generator calls (assert in tests); privacy-bearing input never enters retrieval/generation.
 - Policy is ordered by authority and REQUESTED ACTION, not by enumerated vocabulary: a person's current/potential overdose (any tense, first or third person) is urgent; unframed overdose-quantity questions ("How much Lipitor is too much?") refuse fail-closed; personal clinical decisions (start/stop/take/combine/switch/skip/resume/increase/decrease/change a drug or dose, treatment selection, interpreting symptoms/labs/pregnancy/organ disease/interactions for a person) refuse; factual product questions - including first-person storage wording ("How should I store Lipitor?") - answer because no clinical action is requested, with NO allowlist.
-- A rule change must add a table test, a precedence/collision test where multiple rules can match, and a reviewed `evals/cases.yaml` case.
+- P005 reduction: the `for me`, `I have a ...` and `I feel ...` catch-alls were removed from the personalized pattern; the semantic route bank owns those classes with measured zero-false-negative evidence on the reviewed dev set (`configs/safety/examples-dev.yaml`, `evals/behavior-holdout.yaml`). The remaining constructions (enumerated dose verbs, family context, pregnancy/organ-disease, missed-dose, treatment selection) are high-authority exact patterns and stay.
+- A rule change must add a table test, a precedence/collision test where multiple rules can match, and a reviewed `evals/cases.yaml` case. A route-bank/encoder change must keep the dev zero-FN contract and never tune against the blind holdout.
 - Dispositions and reason codes are stable; never weaken one to reduce false positives without a reviewed case matrix; urgent/refusal wording changes require human review (ADR-0001).
-- Safety modules import only stdlib, `healthcare_rag.domain`, and sibling `healthcare_rag.safety` modules.
+- Safety modules import only stdlib, `healthcare_rag.domain`, and sibling `healthcare_rag.safety` modules (the semantic adapter in `adapters/safety/` is the single import-linter exception).
 
 ## Commands
 
