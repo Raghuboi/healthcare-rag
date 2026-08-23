@@ -22,15 +22,7 @@ zzscratches/
 artifacts/
 experiments/
 plans/
-handoffs/
-agent-runs/
-__reports__/
-__audit__/
-runlogs/
-notes/
 tmp/
-.prompts/
-docs/submission/
 
 # Detailed eval reports are regenerated locally under artifacts/evals/latest;
 # only the compact accepted baseline (evals/baseline.json) is tracked.

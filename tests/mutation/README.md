@@ -1,4 +1,4 @@
-# Mutation probes (R006)
+# Mutation probes
 
 `test_mutation_probes.py` proves the slimmed suite still catches five
 dangerous change classes. Each probe copies the production tree (`src/`),
@@ -40,7 +40,10 @@ loudly instead of silently weakening it.
   reason when retrieval/generation fails; answering anyway is the fail-open
   regression the typed-error contract pins.
 
-## Recorded evidence (2026-08-22, base chore/final-polish @ 35287f7)
+## Recorded evidence (2026-08-22)
+
+Reproduce with `make mutation-probes`. Every protected class must be
+detected; a missing probe class is a regression in the probe suite itself.
 
 ```
 $ uv run pytest tests/mutation -q

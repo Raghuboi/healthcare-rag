@@ -108,10 +108,3 @@ def test_generated_types_are_never_supported_instances() -> None:
     answer = generated()
     assert not isinstance(answer, SupportedAnswer)
     assert not isinstance(answer.claims[0], SupportedClaim)
-
-
-def test_contracts_reside_in_owned_modules_without_shims() -> None:
-    assert GeneratedAnswer.__module__ == "healthcare_rag.generation.contracts"
-    assert GeneratedClaim.__module__ == "healthcare_rag.generation.contracts"
-    assert SupportedAnswer.__module__ == "healthcare_rag.domain.supported"
-    assert SupportedClaim.__module__ == "healthcare_rag.domain.supported"

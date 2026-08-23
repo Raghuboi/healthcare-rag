@@ -242,10 +242,13 @@ Measured candidates were compared on the same frozen suite with pinned models
 and full provenance. None was promoted because none passed every blocking gate
 without regressing the accepted baseline.
 
-**Structured chunking** (Docling + HybridChunker at 384/512/768 tokens)
-preserved page/heading provenance but every candidate failed the hard gates
-and increased critical misses from one to two cases while reducing hit@5, MRR,
-and nDCG@5. The accepted legacy chunking remains the default.
+**Structured chunking** (Docling + HybridChunker re-chunking at 384/512/768
+tokens) preserved page/heading provenance but every candidate failed the hard
+gates and increased critical misses from one to two cases while reducing hit@5,
+MRR, and nDCG@5. The bundled canonical corpus — precomputed Docling-derived
+chunks (parser `docling-2`, chunker `hybrid-1`, 512-token target, 64-token
+overlap) — remains the accepted default; only the alternative runtime
+re-chunking configurations were rejected.
 
 **Dense retrieval** (all-MiniLM-L6-v2, 384-dim, immutable revision) failed the
 blocking gates with 4 critical misses and regressed 3 BM25-pass cases.

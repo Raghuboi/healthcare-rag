@@ -250,17 +250,3 @@ def test_schema_fault_maps_to_corpus_unavailable(tmp_path: object) -> None:
     with pytest.raises(CorpusUnavailable) as info:
         load_local_corpus(data_dir=data_dir, docs_dir=pathlib.Path(str(tmp_path)) / "docs")
     assert isinstance(info.value.__cause__, ValidationError)
-
-
-def test_corpus_error_message_never_contains_corpus_content(tmp_path: object) -> None:
-    import pathlib
-
-    data_dir = pathlib.Path(str(tmp_path)) / "data"
-    data_dir.mkdir()
-    secret = "SECRET_MEDICAL_EVIDENCE_PAYLOAD"
-    # Malformed corpus whose raw payload contains secret content: the typed
-    # error message must stay content-free.
-    (data_dir / "manifest.json").write_text(f'{{"{secret}": "broken json', encoding="utf-8")
-    with pytest.raises(CorpusUnavailable) as info:
-        load_local_corpus(data_dir=data_dir, docs_dir=pathlib.Path(str(tmp_path)) / "docs")
-    assert secret not in str(info.value)

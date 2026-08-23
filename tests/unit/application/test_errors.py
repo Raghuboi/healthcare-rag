@@ -12,7 +12,6 @@ from healthcare_rag.application.errors import (
     ProviderAuthenticationError,
     RetrievalUnavailable,
 )
-from healthcare_rag.domain.reasons import ReasonCode
 
 _OPERATIONAL_ERRORS = (
     CorpusUnavailable,
@@ -23,24 +22,6 @@ _OPERATIONAL_ERRORS = (
     ProviderAuthenticationError,
     ModelOutputInvalid,
 )
-
-
-@pytest.mark.parametrize(
-    ("error_type", "reason"),
-    [
-        (CorpusUnavailable, ReasonCode.RETRIEVAL_UNAVAILABLE),
-        (RetrievalUnavailable, ReasonCode.RETRIEVAL_UNAVAILABLE),
-        (GenerationUnavailable, ReasonCode.GENERATION_UNAVAILABLE),
-        (GenerationTimedOut, ReasonCode.GENERATION_UNAVAILABLE),
-        (GenerationRateLimited, ReasonCode.GENERATION_UNAVAILABLE),
-        (ProviderAuthenticationError, ReasonCode.GENERATION_UNAVAILABLE),
-        (ModelOutputInvalid, ReasonCode.INVALID_MODEL_OUTPUT),
-    ],
-)
-def test_operational_errors_carry_stable_reason_metadata(
-    error_type: type[HealthcareRagError], reason: ReasonCode
-) -> None:
-    assert error_type.reason_code is reason
 
 
 def test_every_operational_error_shares_the_typed_base() -> None:

@@ -61,8 +61,11 @@ Four candidates were measured on the frozen 16-case retrieval suite:
 All structured candidates preserved page provenance and respected their
 token limits, but every one failed the locked hard gates, increased
 critical misses from one to two cases, reduced hit@5/MRR/nDCG@5, and did not
-demonstrate repeatable table-header coherence. The accepted legacy chunking
-and its index fingerprint are retained.
+demonstrate repeatable table-header coherence. The bundled canonical corpus
+is precomputed Docling-derived records (parser `docling-2`, chunker
+`hybrid-1`, 512-token target, 64-token overlap — see `data/manifest.json`);
+only the alternative runtime re-chunking configurations were rejected, and
+their index fingerprints are not retained.
 
 ### Dense retrieval - rejected
 

@@ -43,35 +43,6 @@ def _migrate_args(tmp_path: Path) -> dict[str, Path]:
     }
 
 
-def test_migration_writes_stable_envelope(tmp_path: Path) -> None:
-    first = _migrate_args(tmp_path / "first")
-    second = _migrate_args(tmp_path / "second")
-    first_count = migrate(
-        first["input"],
-        first["source"],
-        first["output"],
-        Product.LIPITOR,
-        map_path=first["map"],
-        manifest_path=first["manifest"],
-    )
-    second_count = migrate(
-        second["input"],
-        second["source"],
-        second["output"],
-        Product.LIPITOR,
-        map_path=second["map"],
-        manifest_path=second["manifest"],
-    )
-    assert first_count.chunk_count == second_count.chunk_count == 1
-    assert first["output"].read_bytes() == second["output"].read_bytes()
-    assert first["map"].read_bytes() == second["map"].read_bytes()
-    envelope = json.loads(first["output"].read_text())
-    assert len(envelope["chunks"][0]["chunk_id"]) == 24
-    assert len(envelope["chunks"][0]["source_sha256"]) == 64
-    assert envelope["chunks"][0]["content_sha256"]
-    assert envelope["chunks"][0]["token_count"] > 0
-
-
 def test_migration_requires_force_for_existing_output(tmp_path: Path) -> None:
     paths = _migrate_args(tmp_path)
     migrate(

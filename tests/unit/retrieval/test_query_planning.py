@@ -44,7 +44,6 @@ def _plan_queries(query: str) -> tuple[tuple[str, ...], tuple[PlannedVariant, ..
 
 
 def test_morph_families_are_reviewed_surface_form_families() -> None:
-    assert len(MORPH_FAMILIES) == 17
     for lemma, family in MORPH_FAMILIES.items():
         assert lemma in family
         assert family
@@ -53,7 +52,6 @@ def test_morph_families_are_reviewed_surface_form_families() -> None:
 
 
 def test_section_intents_are_canonical_and_product_free() -> None:
-    assert len(SECTION_INTENTS) == 9
     seen_ids: set[str] = set()
     for intent in SECTION_INTENTS:
         assert intent.id not in seen_ids

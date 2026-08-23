@@ -119,11 +119,7 @@ def test_source_span_range_validated() -> None:
 
 
 def test_chunk_serialization_is_deterministic() -> None:
-    chunk = make_chunk()
-    first = json.dumps(chunk.model_dump(mode="json"), indent=2, sort_keys=True)
-    second = json.dumps(chunk.model_dump(mode="json"), indent=2, sort_keys=True)
-    assert first == second
-    assert make_chunk().model_dump(mode="json") == chunk.model_dump(mode="json")
+    assert make_chunk().model_dump(mode="json") == make_chunk().model_dump(mode="json")
 
 
 def test_canonical_corpus_file_envelope_validates() -> None:

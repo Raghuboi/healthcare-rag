@@ -37,8 +37,8 @@ from healthcare_rag.validation.citations import support_answer
 from healthcare_rag.validation.rendering import render_supported
 from tests.support.fakes import FakeGenerator, FakeRetriever
 
-#: The adversarial generated instruction from the decision brief; it must
-#: never appear in any serialized or rendered supported outcome.
+#: The adversarial generated instruction from a reviewed adversarial probe; it
+#: must never appear in any serialized or rendered supported outcome.
 ADVERSARIAL_INSTRUCTION = "Take 100 mg immediately."
 
 

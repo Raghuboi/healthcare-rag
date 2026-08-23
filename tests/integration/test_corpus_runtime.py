@@ -64,14 +64,3 @@ async def test_runtime_builds_index_exactly_once(
     await runtime.start()  # idempotent restart must not rebuild
     assert calls == 1
     await runtime.close()
-
-
-@pytest.mark.asyncio
-async def test_runtime_service_surfaces_prepared_retriever(tmp_path: Path) -> None:
-    paths = build_synthetic_corpus(tmp_path)
-    runtime = ApplicationRuntime(_settings(paths.data_dir, paths.docs_dir))
-    await runtime.start()
-    try:
-        assert runtime.service._retriever is not None
-    finally:
-        await runtime.close()

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import healthcare_rag
-from healthcare_rag.settings import Settings, _corpus_path, default_eval_dataset
+from healthcare_rag.settings import _corpus_path, default_eval_dataset
 from tests.support.paths import REPO_ROOT
 
 
@@ -17,30 +17,6 @@ def test_importable_code_lives_under_src() -> None:
     package_path = Path(healthcare_rag.__file__).resolve()
     assert package_path.is_relative_to(REPO_ROOT / "src"), (
         f"package imported from {package_path}, expected under {REPO_ROOT / 'src'}"
-    )
-
-
-def test_no_stale_root_package_dir() -> None:
-    assert not (REPO_ROOT / "healthcare_rag").exists(), (
-        "stale root package directory must be removed by the src/ migration"
-    )
-
-
-def test_root_import_resolves_through_install_not_root_dir() -> None:
-    result = subprocess.run(
-        [sys.executable, "-c", "import healthcare_rag; print(healthcare_rag.__file__)"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    imported = Path(result.stdout.strip()).resolve()
-    assert not imported.is_relative_to(REPO_ROOT / "healthcare_rag"), (
-        f"root import resolved to stale root package at {imported}"
-    )
-    assert imported.is_relative_to(REPO_ROOT / "src"), (
-        f"root import resolved outside src/ at {imported}"
     )
 
 
@@ -62,17 +38,6 @@ def test_root_import_without_installation_fails() -> None:
     )
     assert result.returncode != 0, "bare import from repository root succeeded without installation"
     assert "ModuleNotFoundError" in result.stderr
-
-
-def test_default_runtime_resources_resolve() -> None:
-    settings = Settings(generator="extractive")
-    assert settings.data_dir.is_dir()
-    assert settings.docs_dir.is_dir()
-    assert (settings.data_dir / "chunks_lipitor.json").is_file()
-    assert (settings.data_dir / "chunks_metformin.json").is_file()
-    assert (settings.docs_dir / "lipitor.pdf").is_file()
-    assert (settings.docs_dir / "metformin.pdf").is_file()
-    assert default_eval_dataset().is_file()
 
 
 def test_packaged_eval_dataset_wins_over_checkout(

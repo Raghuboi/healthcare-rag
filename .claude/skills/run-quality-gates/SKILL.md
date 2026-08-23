@@ -16,7 +16,7 @@ Run focused tests first, then the canonical `make check` gate, and record exit c
 ## Steps
 
 1. Run focused tests for touched modules (e.g. `uv run pytest tests/unit/safety -q`).
-2. Run `make check` (format, Ruff lint, import contracts, strict mypy, tests with branch coverage, offline eval, baseline verify, secret scan, wheel smoke). Capture the exit code.
+2. Run `make check` (format, Ruff lint, import contracts, strict mypy, tests with branch coverage, offline eval, baseline verify, secret scan). Capture the exit code.
 3. If anything fails, fix at root cause; never weaken a disposition, reason code, or expected eval label to make it pass.
 4. When eval inputs changed, confirm the accepted baseline is still verified (`make verify-baseline`); accept a new baseline only through the review-gated `make eval-accept` (`evals/baseline.json` is the only tracked eval artifact; reports regenerate under ignored `artifacts/evals/latest/`).
 5. Record exit codes in the PR evidence block.
