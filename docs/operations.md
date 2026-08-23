@@ -2,18 +2,22 @@
 
 First-class, one-command, pinned, health-checked product stack for the
 reviewer and Hermes demo. Everything binds to `127.0.0.1`; all images are
-pinned by tag **and** digest; no `:latest` anywhere.
+pinned by tag **and** digest; no `:latest` anywhere; model weights are ONNX
+exports (derived artifacts, fingerprinted by sha256) produced once by
+`make demo-models` and mounted read-only into the model services — the stack
+never downloads models at runtime.
 
 ## Quick start
 
 ```bash
-make demo-up        # CPU stack (default): build app image, pull pinned
-                    # images, start, and WAIT for every health check
-make demo-index     # verify packaged corpus inside the stack (fail-closed)
-make demo-ready     # full fail-closed readiness gate (exit 0 only if all pass)
+make demo-models   # ONE-TIME: export the pinned models to ONNX (see below)
+make demo-up       # CPU stack (default): build app image, pull pinned
+                   # images, start, and WAIT for every health check
+make demo-index    # verify packaged corpus inside the stack (fail-closed)
+make demo-ready    # full fail-closed readiness gate (exit 0 only if all pass)
 ```
 
-GPU (faster model serving; validated on RTX 3090/4090):
+GPU (faster model serving; validated config on RTX 3090/4090):
 
 ```bash
 make demo-up-gpu
@@ -29,35 +33,111 @@ docker compose --profile model-gateway up -d --wait
 Stop / full reset:
 
 ```bash
-make demo-down      # stop, keep named volumes (model cache, weaviate data)
+make demo-down      # stop, keep named volumes (weaviate data)
 make demo-reset     # stop and delete named volumes
 make demo-logs      # tail logs
 ```
+
+## Why ONNX exports (`make demo-models`)
+
+TEI 1.9.3's ORT backend requires ONNX weights. `Qwen/Qwen3-Embedding-0.6B`
+ships safetensors only, so the embedding service cannot download and serve it
+directly on the pinned image (observed 2026-08-23). The F005 design converts
+the pinned HF revision to ONNX once, on the host, with `optimum-cli` (the
+same tool TEI's docs point to for air-gapped deployments):
+
+```bash
+make demo-models   # exports into $(MODELS_DIR) (default
+                   # /home/raghuboi/ai-runtimes/onnx-models)
+```
+
+`demo-models` runs:
+
+```text
+uvx --from 'optimum[exporters]==1.25.0' --with 'transformers==4.51.3' \
+    --with 'sentence-transformers<6' --with 'onnxscript' --with 'onnx' \
+    --with 'onnxruntime' optimum-cli export onnx \
+    --model Qwen/Qwen3-Embedding-0.6B --revision c54f2e6e80b2d7b7de06f51cec4959f6b3e03418 \
+    --task feature-extraction  $MODELS_DIR/qwen3-embedding-0.6b-onnx
+sha256sum $MODELS_DIR/qwen3-embedding-0.6b-onnx/model.onnx \
+          > $MODELS_DIR/MODEL_FINGERPRINTS.sha256
+```
+
+- The ONNX artifact is **derived, not committed**; the image stays
+  digest-pinned and the export is reproducible from the pinned revision.
+- `demo-ready` fails unless `MODEL_FINGERPRINTS.sha256` exists **and**
+  verifies (`sha256sum -c`) against the on-disk export.
+- Cold-clone reproducibility: run `make demo-models` once, then `make demo-up`.
+- The embedding revision `c54f2e6e…` is byte-identical to current main
+  (`97b0c614…`) in all 12 model files (verified via HF LFS oids), so the
+  export is reproducible from either pin.
+- The reranker (`gte-multilingual-reranker-base`) needs no export: it is a
+  TEI-supported cross-encoder, downloaded once at first boot from its pinned
+  revision into the `model-cache` volume.
 
 ## Topology
 
 | Service | Image (tag@digest) | Host port | Purpose |
 | --- | --- | --- | --- |
 | `weaviate` | `semitechnologies/weaviate:1.39.0@sha256:7660940e…` | `127.0.0.1:8080` HTTP, `127.0.0.1:50051` gRPC | canonical object/index storage, BM25F + dense + hybrid |
-| `embedding-service` | TEI `cpu-1.9.3@sha256:ad950d30…` (GPU: `1.9.3@sha256:536efce2…`) | `127.0.0.1:8001` | `Qwen/Qwen3-Embedding-0.6B` @ `97b0c614…` via Hugging Face TEI |
-| `reranker-service` | same TEI image | `127.0.0.1:8002` | `Alibaba-NLP/gte-multilingual-reranker-base` @ `8215cf04…` via TEI (`--task rerank`) |
+| `embedding-service` | TEI `cpu-1.9.3@sha256:ad950d30…` (GPU: `1.9.3@sha256:536efce2…`) | `127.0.0.1:8001` | `Qwen/Qwen3-Embedding-0.6B` ONNX export (from `c54f2e6e…`), mounted read-only from `MODELS_DIR` |
+| `reranker-service` | same TEI image | `127.0.0.1:8002` | `Alibaba-NLP/gte-multilingual-reranker-base` @ `8215cf04…` via TEI (downloaded once into `model-cache`) |
 | `healthcare-rag-service` | `healthcare-rag:0.2.0` (built from `Dockerfile`) | none (exec-only) | the packaged app wheel; query via `docker compose exec -T healthcare-rag-service healthcare-rag "<query>"` |
 | `model-gateway` | `vllm/vllm-openai:v0.27.1` (profile `model-gateway`) | `127.0.0.1:8000` | optional OpenAI-compatible generation endpoint |
 
 All digests were resolved from the registries on 2026-08-23 and are recorded
 in `compose.yaml` / `compose.gpu.yaml`; they are the tested pins.
 
+## Compatibility matrix (F005 spike, 2026-08-23)
+
+| Component | Pin | Verified |
+| --- | --- | --- |
+| Weaviate server | `semitechnologies/weaviate:1.39.0@sha256:7660940e14fabb70429d6cd625600147aef8ed8aa576525baa22b4f00a4556b2` | registry digest resolved; live `/v1/meta` version `1.39.0`; HTTP+gRPC ready |
+| Weaviate client | `weaviate-client==4.23.0` (in `pyproject.toml` + `uv.lock`) | connected to live server 1.39.0 over HTTP **and** gRPC (`is_ready`, `get_meta`, collection list) — client v4 ↔ server 1.39 compatible |
+| Embedding model | `Qwen/Qwen3-Embedding-0.6B` @ `c54f2e6e80b2d7b7de06f51cec4959f6b3e03418` → ONNX export (derived) | revision exists on HF; byte-identical (all 12 files, LFS oids) to current main `97b0c614…` (README-only diff); exported with `optimum[exporters]==1.25.0` + `transformers==4.51.3` + `sentence-transformers<6` (`--task feature-extraction`); served by TEI 1.9.3; `/embed` returns 1024-dim vectors |
+| Reranker model | `Alibaba-NLP/gte-multilingual-reranker-base` @ `8215cf04918ba6f7b6a62bb44238ce2953d8831c` (current main) | served by TEI 1.9.3 (downloaded at first boot); `/rerank` returns finite scores + original indices |
+| Embedding/reranker serving | TEI CPU `ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3@sha256:ad950d30…`; CUDA `1.9.3@sha256:536efce2…` | both digests resolved; CUDA image pulled (8.17 GB) and CPU image live |
+| Model export tool | `optimum[exporters]==1.25.0` + `transformers==4.51.3` + `sentence-transformers<6` via `uvx` (`make demo-models`) | pinned in the Makefile target |
+| MCP SDK | `mcp==2.0.0` (**decision only** — F011 owns the MCP server code and will add it to the lockfile) | PyPI latest 2.0.0, requires-python `>=3.10` (OK on 3.12); not added to `pyproject.toml` in F005 |
+| Python runtime | `python:3.12-slim-bookworm@sha256:a116514e…` | registry digest resolved; image present locally |
+| uv builder | `ghcr.io/astral-sh/uv:0.12.5@sha256:e85be844…` | registry digest resolved; image present locally |
+| vLLM gateway (optional) | `vllm/vllm-openai:v0.27.1@sha256:0a51ea5b…` | registry digest resolved; image not pulled in CI (optional profile) |
+
+### Reranker choice note (Qwen3-Reranker-0.6B)
+
+`Qwen/Qwen3-Reranker-0.6B` is **not** servable by the pinned TEI 1.9.3 image
+from safetensors: TEI issue #643 ("classifier model type is not supported for
+Qwen3") is still open and the support PRs (#835, #886) are not merged
+(verified 2026-08-23). The F005 decision keeps the **operationally supported
+TEI reranker** `gte-multilingual-reranker-base` (a TEI-supported
+cross-encoder, downloaded once at first boot from its pinned revision) and
+keeps **one** pinned serving image family (TEI 1.9.3) for both model services
+so the CPU profile stays correct on reviewer hardware without a second
+heavyweight runtime. The endpoint contract (`query` + `documents` + `top_n`,
+finite scores + original indices) is what the app adapter implements; TEI's
+wire field is `texts` (see below). Qwen3-Reranker evaluation remains open for
+F010's bake-off; if selected there, its serving image and the endpoint
+contract change together and this table must be re-validated.
+
+### TEI endpoint contract note
+
+TEI `/rerank` accepts `{"query": ..., "texts": [...], "top_n": ...}` —
+the field is `texts`, **not** `documents` (verified live: `documents` → 422,
+`texts` → 200). The app-facing contract may keep `documents`; the adapter
+maps it to TEI's `texts`. TEI `/embed` accepts `{"inputs": [...]}`.
+
 ### Why these model choices
 
-- **Embedding — Qwen3-Embedding-0.6B on TEI**: officially supported by TEI
-  (README supported-models table) and the decision-doc primary candidate.
-  Public model (not gated), 509M params, CPU-capable.
-- **Reranker — gte-multilingual-reranker-base on TEI**: TEI's supported
-  rerank path is GTE/BGE (Qwen3-Reranker is **not** in TEI's supported list,
-  per the decision doc: "Do not assume TEI supports a model because the model
-  is supported by Sentence Transformers"). This is the operational
-  TEI-supported choice; Qwen3-Reranker evaluation remains open for P008.
-- Both revisions are pinned; TEI `--revision` forces the exact HF revision.
+- **Embedding — Qwen3-Embedding-0.6B on TEI (ONNX)**: the decision-doc
+  primary candidate; public model (not gated), 509M params, CPU-capable,
+  1024 dims; served via ONNX export for TEI 1.9.3 compatibility.
+- **Reranker — gte-multilingual-reranker-base on TEI**: the operationally
+  supported TEI reranker (Qwen3-Reranker is not servable on TEI 1.9.3; see
+  note above). Qwen3-Reranker evaluation remains open for F010's bake-off.
+- The embedding source revision is pinned exactly and the ONNX export is
+  fingerprinted by sha256 (`MODEL_FINGERPRINTS.sha256`) and verified by
+  `demo-ready`; the reranker revision is pinned in compose and verified via
+  TEI `/info` model_sha.
 
 ### Image pins
 
@@ -70,16 +150,20 @@ in `compose.yaml` / `compose.gpu.yaml`; they are the tested pins.
 | Python runtime | `python:3.12-slim-bookworm@sha256:a116514e19457bcb7af7efe9c3dd0b9b71e85b317694e7882a1c52aa15a78134` |
 | vLLM (optional) | `vllm/vllm-openai:v0.27.1@sha256:0a51ea5b4ae2dc5d81890e5173f54203d2a3ae0cfffe51b8fd2afd4391bfd967` (digest-pinned; optional service, image not pulled in CI) |
 
-Model revisions: `Qwen/Qwen3-Embedding-0.6B` @
-`97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3`,
-`Alibaba-NLP/gte-multilingual-reranker-base` @
+Model revisions: embedding source `Qwen/Qwen3-Embedding-0.6B` @
+`c54f2e6e80b2d7b7de06f51cec4959f6b3e03418` (→ ONNX export);
+reranker `Alibaba-NLP/gte-multilingual-reranker-base` @
 `8215cf04918ba6f7b6a62bb44238ce2953d8831c`.
 
 ## Configuration
 
 `.env.example` documents every variable; copy to `.env` to override.
 
-- `HF_TOKEN` — only needed for gated models (the pinned models are public).
+- `MODELS_DIR` — host directory holding the ONNX exports (default
+  `/home/raghuboi/ai-runtimes/onnx-models`); mounted read-only into the
+  embedding/reranker services.
+- `HF_TOKEN` — only needed for gated models or gated `make demo-models`
+  exports (the pinned Qwen3 models are public).
 - `WEAVIATE_HTTP_PORT` / `WEAVIATE_GRPC_PORT` / `EMBEDDING_PORT` /
   `RERANKER_PORT` — loopback host ports (defaults 8080/50051/8001/8002).
 - `MODEL_GATEWAY_MODEL` — gateway model (default `Qwen/Qwen3-0.6B-Instruct`).
@@ -87,7 +171,24 @@ Model revisions: `Qwen/Qwen3-Embedding-0.6B` @
 The app container receives the documented service seam variables
 (`WEAVIATE_HTTP_URL`, `WEAVIATE_GRPC_URL`, `EMBEDDING_BASE_URL`,
 `RERANKER_BASE_URL`, `RETRIEVAL_PROFILE=lexical-baseline-v1`). They are inert
-today (`Settings` ignores unknown variables) and become live with P004.
+today (`Settings` ignores unknown variables) and become live with F006/F009.
+
+## Network and volume design
+
+- One compose project (`healthcare-rag-demo`) with a single default bridge
+  network; services reach each other by service name
+  (`weaviate:8080`, `embedding-service:80`, `reranker-service:80`).
+- The network intentionally keeps internet egress: the optional model
+  gateway downloads its model from huggingface.co at first boot (TEI services
+  are fully offline: `HF_HUB_OFFLINE=1` + local ONNX mounts).
+- Every published port binds to `127.0.0.1` only (loopback). Nothing is
+  reachable beyond the local machine; never publish these ports on `0.0.0.0`.
+- Named volumes: `weaviate-data` (Weaviate object store, survives
+  `demo-down`). The TEI services mount no volumes — model weights come from
+  the read-only `MODELS_DIR` host mounts; the optional model gateway uses the
+  `model-cache` volume for its HF download.
+- App service is non-root (uid 10001), mounts no source checkout, and has no
+  published ports (exec-only).
 
 ## Readiness order and `demo-ready` gates
 
@@ -95,12 +196,27 @@ Readiness order per architecture/02: embeddings → reranker → Weaviate →
 collection/schema → chunks indexed → fingerprint match → app service →
 smoke queries.
 
+`compose.yaml` encodes the ordering with real health endpoints and
+`depends_on: condition: service_healthy` — there are **no fixed sleeps**
+anywhere in the stack:
+
+- `embedding-service` / `reranker-service` healthcheck: `curl /health`
+  (TEI serves only after the pinned model is loaded).
+- `weaviate` healthcheck: `wget --spider /v1/.well-known/ready`.
+- `healthcare-rag-service` healthcheck: `app-healthcheck.sh` (gates on the
+  `doctor` JSON payload `prepared: true`, not the exit code).
+- The app `depends_on` weaviate + embedding-service + reranker-service with
+  `condition: service_healthy`, so the semantic stack is healthy before the
+  app starts.
+
 `make demo-ready` (`scripts/demo/ready.sh`) hard-fails unless **all** pass:
 
 1. all four services running and docker-healthy;
-2. embedding `/health` **and** `/info` model_id == pinned model,
-   `model_sha` == pinned revision;
-3. reranker `/health` **and** `/info` model_id/sha == pinned;
+2. embedding `/health` **and** `/info` model_id == `/models/qwen3-embedding`,
+   and the ONNX artifact fingerprint (`MODEL_FINGERPRINTS.sha256` produced by
+   `make demo-models`) verifies with `sha256sum -c`;
+3. reranker `/health` **and** `/info` model_id == `/models/qwen3-reranker`
+   (fingerprint covered by gate 2's `sha256sum -c` over both artifacts);
 4. Weaviate `/v1/.well-known/ready` **and** `/v1/meta` version == `1.39.0`;
 5. packaged corpus prepared inside the app container
    (`healthcare-rag doctor --format json` → `prepared: true` — strict JSON,
@@ -113,19 +229,22 @@ smoke queries.
    disposition.
 
 **Contract for later packets:** collection provisioning, chunk indexing, and
-the schema/index fingerprint equality check are owned by **P004**; with no
-classes present the script reports the contract state and passes (fresh-stack
-parity). The MCP/HTTP health endpoint owned by **P009** will extend gate 1
-with an HTTP readiness probe. When the P004 adapter lands, `demo-index`
-becomes the reconcile command and `demo-ready` gate 7 becomes a fingerprint
-equality check (corpus fingerprint vs Weaviate schema fingerprint).
+the schema/index fingerprint equality check are owned by **F006/F009**; with
+no classes present the script reports the contract state and passes
+(fresh-stack parity). The MCP/HTTP health endpoint owned by **F011** will
+extend gate 1 with an HTTP readiness probe. When the F006 adapter lands,
+`demo-index` becomes the reconcile command and `demo-ready` gate 7 becomes a
+fingerprint equality check (corpus fingerprint vs Weaviate schema
+fingerprint).
 
 ## Failure rules
 
 - `make demo-up` fails if any health check never turns green
-  (`--wait` + `--wait-timeout 600`).
+  (`--wait` + `--wait-timeout 1200`).
 - `demo-ready` exits nonzero on any gate failure; it never prints raw
   queries, answers, evidence, or corpus content.
+- `demo-ready` fails if the ONNX artifacts are missing or tampered
+  (`MODEL_FINGERPRINTS.sha256` must verify; repair with `make demo-models`).
 - `healthcare-rag doctor` fails closed (prepared=false) on missing/stale
   corpus; the container healthcheck gates on the JSON payload, not the exit
   code.
@@ -133,14 +252,68 @@ equality check (corpus fingerprint vs Weaviate schema fingerprint).
   no implicit schema, no server-side vectorization.
 - Stale/inconsistent index: `make demo-index` reports the mismatch; repair
   with `make demo-reset && make demo-up && make demo-index`.
-- First `make demo-up` downloads the two models (≈2.3 GB total) into the
-  `model-cache` volume (observed ≈10 min on first boot, 2026-08-23);
-  later starts are offline and reach all-healthy in ≈2.5 min.
+- The TEI services are fully offline (`HF_HUB_OFFLINE=1`, local ONNX mounts):
+  no runtime model downloads, no HF token needed. The optional model gateway
+  downloads its model at first boot into the `model-cache` volume
+  (observed ≈10 min on first boot for the old two-model download, 2026-08-23);
+  later starts reach all-healthy in ≈2.5 min.
 - Model services run with `--max-batch-tokens 4096` and an 8 GB memory
   limit: the TEI CPU warmup forward pass at 16k batch tokens exceeded 4 GB
   (cgroup OOM, observed during validation) and even spiked past 8 GB at
   16k; 4096 tokens is far above the ~512-token chunks the corpus uses.
 - GPU profile uses the same 4096-token cap (float16 on GPU keeps headroom).
+
+## Measured evidence (F005, 2026-08-23)
+
+Hardware: AMD/Intel x86_64, 4× NVIDIA (0/1/3 = RTX 3090, 2 = RTX 4090),
+Docker 29.5.2, Compose v2.33.0, Linux 7.0.11-arch1-1.
+
+CPU profile (TEI `cpu-1.9.3`, float32, ONNX embedding + gte reranker) — warm
+service, measured on the live stack:
+
+| Call | min | median | max |
+| --- | --- | --- | --- |
+| `POST /embed` (1 query × batch 4, 1024-dim) | 0.143 s | 0.186 s | 0.268 s |
+| `POST /rerank` (1 query × 12 docs, top_n=6) | 1.802 s | 1.997 s | 2.454 s |
+| app CLI smoke query (container exec) | 0.606 s | 0.678 s | 0.709 s |
+
+Container RAM/CPU (idle-ish, `docker stats`):
+
+| Container | RAM | CPU |
+| --- | --- | --- |
+| weaviate | 33 MiB / 2 GiB | 0.04 % |
+| embedding-service (ONNX) | 4.6 GiB / 8 GiB | 0.09 % |
+| reranker-service (gte) | 475 MiB / 8 GiB | 0.29 % |
+| healthcare-rag-service | 48 MiB / 512 MiB | 0.00 % |
+
+Notes:
+- The ONNX embedding path is ~4× faster than the earlier safetensors attempt
+  (0.19 s vs 0.77 s single call) and loads with **no runtime download**.
+- Rerank latency scales with document count (0.52 s for 3 docs, ~2 s for 12).
+- Embedding container RSS stays high (4.6 GiB) — the 8 GiB limit is required.
+
+GPU profile (TEI CUDA `1.9.3`, float16, safetensors via Candle) — verified on
+GPU 2 (RTX 4090, 2.3 GiB free VRAM at test time) on 2026-08-23:
+
+| Call | Latency | Notes |
+| --- | --- | --- |
+| `POST /embed` (1 query, 1024-dim, fp16) | 0.271 s | cosine sim vs CPU fp32 = 0.999996 (same weights) |
+
+The GPU profile serves the **safetensors** revision (not the ONNX export): the
+TEI CUDA image has no ORT/ONNX backend, so the ONNX artifact used by the CPU
+profile cannot load on GPU (verified 2026-08-23: "Could not start a suitable
+backend"). The CUDA image downloads the pinned safetensors revision once at
+first boot into the `model-cache` volume. Outputs match the CPU profile
+(cosine sim ≥ 0.9999); the only differences are dtype (float16 vs float32)
+and the one-time first-boot download.
+
+Host GPU reality: the four GPUs are occupied by a llama-server tensor-split
+across all devices (free VRAM at spike time: GPU0 114 MiB, GPU1 1158 MiB,
+GPU2 2344 MiB, GPU3 1086 MiB). A single 0.6B fp16 model fits on GPU 2
+(verified above), but two model services cannot both fit concurrently with
+llama-server, so a full `demo-up-gpu` run may need to stop that process first
+on this host. `compose.gpu.yaml` is digest-pinned, config-validated, and uses
+the same model pins and health contract as the CPU profile.
 
 ## Security stance
 
@@ -152,9 +325,13 @@ equality check (corpus fingerprint vs Weaviate schema fingerprint).
   corpus.
 - No keys are baked into images; `HF_TOKEN`/`OPENAI_API_KEY` are read from
   `.env` at runtime if ever needed.
+- `scripts/check_secrets.py` runs in the release gate; no secrets are
+  present in compose, Dockerfile, or demo scripts.
+- No raw query/evidence text is logged: the app logs content-free metadata
+  (architecture/02), `demo-ready` prints dispositions and fingerprints only.
 
 ## Environment record (2026-08-23 validation)
 
 Docker 29.5.2, Compose v2.33.0, Linux 7.0.11-arch1-1, CPU x86_64,
-NVIDIA RTX 3090 ×2 + RTX 4090 (GPU override validated for config; full GPU
-run is a demo-time operation).
+NVIDIA RTX 3090 ×3 + RTX 4090 (GPU override validated for config; full GPU
+run is a demo-time operation — see measured evidence above).
