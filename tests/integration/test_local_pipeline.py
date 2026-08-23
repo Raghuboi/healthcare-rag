@@ -19,7 +19,13 @@ from tests.support.corpus import build_synthetic_corpus
 
 @pytest.mark.asyncio
 async def test_bundled_corpus_answers_without_network() -> None:
-    async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
+    async with ApplicationRuntime(
+        Settings(
+            generator="extractive",
+            retrieval_profile="lexical-baseline-v1",
+            semantic_safety_enabled=False,
+        )
+    ) as runtime:
         response = await runtime.service.answer(
             UserRequest(
                 query="What adverse reactions are listed for Lipitor?",
@@ -35,7 +41,13 @@ async def test_bundled_corpus_answers_without_network() -> None:
 async def test_runtime_request_path_does_no_corpus_file_io(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
+    async with ApplicationRuntime(
+        Settings(
+            generator="extractive",
+            retrieval_profile="lexical-baseline-v1",
+            semantic_safety_enabled=False,
+        )
+    ) as runtime:
 
         def _forbid_reads(*_args: object, **_kwargs: object) -> str:
             raise AssertionError("request path performed corpus file I/O")

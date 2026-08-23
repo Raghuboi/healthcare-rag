@@ -149,9 +149,22 @@ async def test_blocked_service_calls_planner_and_retriever_zero_times(tmp_path: 
 
 @pytest.mark.asyncio
 async def test_default_bootstrap_builds_planned_retriever_and_none_builds_original() -> None:
-    async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
+    # The product default is the semantic profile; this test measures the
+    # lexical kill-switch semantics, so the lexical profile is explicit.
+    async with ApplicationRuntime(
+        Settings(
+            generator="extractive",
+            retrieval_profile="lexical-baseline-v1",
+            semantic_safety_enabled=False,
+        )
+    ) as runtime:
         assert isinstance(runtime.service._retriever, PlannedBM25Retriever)
     async with ApplicationRuntime(
-        Settings(generator="extractive", query_planning="none")
+        Settings(
+            generator="extractive",
+            retrieval_profile="lexical-baseline-v1",
+            semantic_safety_enabled=False,
+            query_planning="none",
+        )
     ) as runtime:
         assert isinstance(runtime.service._retriever, LocalBM25Retriever)

@@ -23,7 +23,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 async def _full_round_trip() -> dict[str, object]:
     """One runtime for the whole session: tools, then explicit close."""
-    async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
+    async with ApplicationRuntime(
+        Settings(
+            generator="extractive",
+            retrieval_profile="lexical-baseline-v1",
+            semantic_safety_enabled=False,
+        )
+    ) as runtime:
         server = create_mcp_server(runtime)
         async with Client(server) as client:
             listing = await client.list_tools()
@@ -57,7 +63,13 @@ def test_mcp_session_over_one_runtime_with_real_corpus() -> None:
 
 def test_runtime_is_closed_after_server_session() -> None:
     async def _run() -> None:
-        runtime = ApplicationRuntime(Settings(generator="extractive"))
+        runtime = ApplicationRuntime(
+            Settings(
+                generator="extractive",
+                retrieval_profile="lexical-baseline-v1",
+                semantic_safety_enabled=False,
+            )
+        )
         async with runtime:
             server = create_mcp_server(runtime)
             async with Client(server) as client:

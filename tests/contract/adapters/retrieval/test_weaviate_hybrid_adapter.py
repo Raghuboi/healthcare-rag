@@ -221,6 +221,18 @@ class TestRetrieverValidation:
         with pytest.raises(ValueError, match="weights"):
             self._retriever(rewritten_query_weight=float("inf"))
 
+    def test_vector_threshold_bounded_and_finite(self) -> None:
+        with pytest.raises(ValueError, match="vector_threshold"):
+            self._retriever(vector_threshold=-0.01)
+        with pytest.raises(ValueError, match="vector_threshold"):
+            self._retriever(vector_threshold=1.01)
+        with pytest.raises(ValueError, match="vector_threshold"):
+            self._retriever(vector_threshold=float("nan"))
+
+    def test_query_properties_must_not_be_empty(self) -> None:
+        with pytest.raises(ValueError, match="query_properties"):
+            self._retriever(query_properties=())
+
 
 class TestRetrieverOpen:
     def _retriever(
@@ -419,6 +431,191 @@ class TestRetrieve:
         assert hits[0].raw_score == 0.75
         assert math.isfinite(hits[0].raw_score)
         assert 0 <= hits[0].normalized_score <= 1
+
+
+class TestVectorThreshold:
+    def _retriever(
+        self,
+        gateway: FakeGateway,
+        *,
+        threshold: float,
+        planner: Any = None,
+    ) -> WeaviateHybridRetriever:
+        return WeaviateHybridRetriever(
+            config=WeaviateIndexConfig(),
+            alpha=0.5,
+            retrieval_limit=4,
+            candidate_depth=20,
+            vector_threshold=threshold,
+            planner=planner,
+            gateway=gateway,  # type: ignore[arg-type] - protocol duck-typing
+            embedder=FakeEmbedder(),  # type: ignore[arg-type] - protocol duck-typing
+        )
+
+    @pytest.mark.asyncio
+    async def test_threshold_drops_weak_candidates_before_ranking(self) -> None:
+        gateway = FakeGateway()
+        gateway.created_collections.append("MonographEvidence")
+        gateway.search_results = [
+            hit(evidence_id="a" * 24, score=0.9),
+            hit(evidence_id="b" * 24, score=0.4),
+            hit(evidence_id="c" * 24, score=0.2),
+        ]
+        retriever = self._retriever(gateway, threshold=0.5)
+        retriever.open()
+        evidence = await retriever.retrieve("question", PRODUCTS)
+        assert [item.evidence_id for item in evidence] == ["a" * 24]
+
+    @pytest.mark.asyncio
+    async def test_zero_threshold_keeps_every_finite_hit(self) -> None:
+        gateway = FakeGateway()
+        gateway.created_collections.append("MonographEvidence")
+        gateway.search_results = [
+            hit(evidence_id="a" * 24, score=0.3),
+            hit(evidence_id="b" * 24, score=0.0),
+        ]
+        retriever = self._retriever(gateway, threshold=0.0)
+        retriever.open()
+        evidence = await retriever.retrieve("question", PRODUCTS)
+        assert len(evidence) == 2
+
+    @pytest.mark.asyncio
+    async def test_threshold_applies_to_variant_searches_too(self) -> None:
+        from healthcare_rag.adapters.retrieval.local_bm25 import DeterministicQueryPlanner
+
+        gateway = FakeGateway()
+        gateway.created_collections.append("MonographEvidence")
+        gateway.search_results = [
+            hit(evidence_id="a" * 24, score=0.9),
+            hit(evidence_id="b" * 24, score=0.1),
+        ]
+        retriever = self._retriever(gateway, threshold=0.5, planner=DeterministicQueryPlanner())
+        retriever.open()
+        evidence = await retriever.retrieve("How should Lipitor be stored?", PRODUCTS)
+        assert {item.evidence_id for item in evidence} == {"a" * 24}
+
+
+class TestQueryProperties:
+    @pytest.mark.asyncio
+    async def test_query_properties_are_threaded_to_the_gateway(self) -> None:
+        gateway = FakeGateway()
+        gateway.created_collections.append("MonographEvidence")
+        gateway.search_results = [hit(score=0.8)]
+        seen: list[tuple[str, ...]] = []
+        original_hybrid = gateway.hybrid_search
+
+        def recording_hybrid(**kwargs: object) -> tuple[Any, ...]:
+            seen.append(tuple(kwargs["query_properties"]))
+            return original_hybrid(**kwargs)
+
+        gateway.hybrid_search = recording_hybrid
+        retriever = WeaviateHybridRetriever(
+            config=WeaviateIndexConfig(),
+            alpha=0.5,
+            query_properties=("contextualized",),
+            gateway=gateway,
+            embedder=FakeEmbedder(),
+        )
+        retriever.open()
+        await retriever.retrieve("question", PRODUCTS)
+        assert seen == [("contextualized",)]
+
+
+class TestOriginalQueryWeight:
+    """The original query is mandatory and highest weighted in the fusion."""
+
+    class _FixedVariantPlanner:
+        """One accepted variant with a known query text."""
+
+        def plan(self, query: str) -> object:
+            from healthcare_rag.retrieval.query_planning import PlannedVariant, QueryPlan
+
+            del query
+            return QueryPlan(
+                original=("how", "should", "lipitor", "be", "stored"),
+                variants=(PlannedVariant(kind="morphological", tokens=("stored", "variant")),),
+            )
+
+    class _PerQueryGateway(FakeGateway):
+        def __init__(self, results_by_query: dict[str, list[Any]]) -> None:
+            super().__init__()
+            self.results_by_query = results_by_query
+            self.queries_seen: list[str] = []
+
+        def hybrid_search(self, **kwargs: object) -> tuple[Any, ...]:
+            self._fail()
+            query = str(kwargs["query"])
+            self.queries_seen.append(query)
+            return tuple(self.results_by_query.get(query, ()))
+
+    def _gateway(self) -> _PerQueryGateway:
+        original_id = "a" * 24
+        variant_id = "b" * 24
+        gateway = self._PerQueryGateway(
+            {
+                # The original query places the gold evidence at rank 2; the
+                # variant places a different chunk at rank 1. With the
+                # profile's original weight 1.0 vs variant weight 0.25 and
+                # rrf_k 60, the original query's rank-2 hit (1/62 = 0.0161)
+                # must outrank the variant's rank-1 hit (0.25/61 = 0.0041).
+                # Equal weights would rank the variant first, so this proves
+                # the mandatory original query is highest weighted.
+                "How should Lipitor be stored?": [
+                    hit(evidence_id="c" * 24, score=0.9),
+                    hit(evidence_id=original_id, score=0.8),
+                ],
+                "stored variant": [hit(evidence_id=variant_id, score=0.9)],
+            }
+        )
+        gateway.created_collections.append("MonographEvidence")
+        return gateway
+
+    @pytest.mark.asyncio
+    async def test_original_query_rank_wins_over_a_variant_first_rank(self) -> None:
+        gateway = self._gateway()
+        retriever = WeaviateHybridRetriever(
+            config=WeaviateIndexConfig(),
+            alpha=0.5,
+            retrieval_limit=3,
+            candidate_depth=20,
+            rrf_k=60,
+            original_query_weight=1.0,
+            rewritten_query_weight=0.25,
+            planner=self._FixedVariantPlanner(),  # type: ignore[arg-type] - protocol duck-typing
+            gateway=gateway,  # type: ignore[arg-type] - protocol duck-typing
+            embedder=FakeEmbedder(),  # type: ignore[arg-type] - protocol duck-typing
+        )
+        retriever.open()
+        evidence = await retriever.retrieve("How should Lipitor be stored?", PRODUCTS)
+        # The original query's rank-2 hit outranks the variant's rank-1 hit
+        # (1/62 = 0.0161 > 0.25/61 = 0.0041); the unrelated rank-1 decoy sits
+        # above both.
+        assert [item.evidence_id for item in evidence] == ["c" * 24, "a" * 24, "b" * 24]
+        # The untouched original query was ranked first.
+        assert gateway.queries_seen[0] == "How should Lipitor be stored?"
+
+    @pytest.mark.asyncio
+    async def test_equal_weights_flip_the_order_proving_discrimination(self) -> None:
+        gateway = self._gateway()
+        retriever = WeaviateHybridRetriever(
+            config=WeaviateIndexConfig(),
+            alpha=0.5,
+            retrieval_limit=3,
+            candidate_depth=20,
+            rrf_k=60,
+            original_query_weight=1.0,
+            rewritten_query_weight=1.0,
+            planner=self._FixedVariantPlanner(),  # type: ignore[arg-type] - protocol duck-typing
+            gateway=gateway,  # type: ignore[arg-type] - protocol duck-typing
+            embedder=FakeEmbedder(),  # type: ignore[arg-type] - protocol duck-typing
+        )
+        retriever.open()
+        evidence = await retriever.retrieve("How should Lipitor be stored?", PRODUCTS)
+        # With equal weights the variant's rank-1 hit (1/61) ties the decoy
+        # and outranks the original's rank-2 hit (1/62) — the flipped order
+        # proves the test discriminates on the original query's higher
+        # weight. (B and C tie at 1/61; the stable ID tie-break orders them.)
+        assert [item.evidence_id for item in evidence] == ["b" * 24, "c" * 24, "a" * 24]
 
 
 class TestTEIEmbeddingClient:

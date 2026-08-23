@@ -15,7 +15,16 @@ from tests.support.corpus import build_synthetic_corpus
 
 
 def _settings(data_dir: Path, docs_dir: Path) -> Settings:
-    return Settings(generator="extractive", data_dir=data_dir, docs_dir=docs_dir)
+    # These tests measure canonical-only startup semantics (typed corpus
+    # failures, single index build); pin the lexical profile and the
+    # deterministic policy so the semantic stack is not required.
+    return Settings(
+        generator="extractive",
+        data_dir=data_dir,
+        docs_dir=docs_dir,
+        retrieval_profile="lexical-baseline-v1",
+        semantic_safety_enabled=False,
+    )
 
 
 @pytest.mark.asyncio

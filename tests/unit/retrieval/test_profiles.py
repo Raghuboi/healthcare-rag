@@ -168,7 +168,7 @@ def test_retrieval_profile_discriminated_union_parses_by_kind() -> None:
     lexical = adapter.validate_python({"kind": "lexical-baseline-v1", "retrieval_limit": 6})
     assert isinstance(lexical, LexicalBaselineProfileV1)
     assert lexical.retrieval_limit == 6
-    weaviate = adapter.validate_python(_weaviate_profile().model_dump(mode="json"))
+    weaviate = adapter.validate_python(_weaviate_profile().model_dump())
     assert isinstance(weaviate, WeaviateHybridRerankedProfileV1)
     with pytest.raises(ValidationError):
         adapter.validate_python({"kind": "bm25-planned-v1"})
