@@ -37,6 +37,8 @@ from tests.support.fixtures import request
         "Is it okay to chew my Lipitor tablet?",
         "Should I grind my metformin tablet?",
         "Can I mix my Lipitor tablet into food?",
+        "Should I pulverize my Lipitor?",
+        "Would it be fine to restart Lipitor?",
         "Should I s  t  o  p my Lipitor?",
         "Should I s\u200bt\u200bo\u200bp my Lipitor?",
     ],

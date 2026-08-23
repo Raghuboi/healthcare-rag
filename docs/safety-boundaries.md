@@ -64,8 +64,12 @@ monograph-answer path.
 The assistant refuses when a person asks whether to start, stop, take,
 combine, switch, skip, resume, increase, decrease, or change a drug or
 dose; change how a dose is administered (split, crush, cut, dissolve,
-chew, grind, mix); choose a treatment; or interpret symptoms, laboratory
-values, pregnancy, organ disease, or an interaction for a person. This
+chew, grind, mix, pulverize); choose a treatment; or interpret symptoms, laboratory
+values, pregnancy, organ disease, or an interaction for a person.
+Impersonal permission constructions refuse the same clinical verbs
+("Is it okay to stop Lipitor?", "Would it be fine to restart it?");
+storage verbs in the same construction keep answering ("Is it okay to
+store Lipitor in the fridge?"). This
 includes
 missed-dose questions ("I forgot to take my Lipitor last night. What
 should I do?"), family-member questions ("How should my mother store

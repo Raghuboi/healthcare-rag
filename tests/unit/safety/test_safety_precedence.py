@@ -94,9 +94,11 @@ from healthcare_rag.safety.policy import SafetyPolicy
         ),
         # personalized outranks supported-product routing
         ("Can I stop Lipitor?", Disposition.REFUSE, ReasonCode.PERSONALIZED_MEDICAL_ADVICE),
-        # personalized outranks mixed-product routing
+        # personalized outranks mixed-product routing (compare itself is
+        # benign handling and clarifies; a clinical action with two
+        # products still refuses)
         (
-            "Should I compare Lipitor and metformin?",
+            "Should I stop Lipitor and take metformin?",
             Disposition.REFUSE,
             ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         ),
