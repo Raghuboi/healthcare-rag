@@ -49,6 +49,8 @@ def request(query: str) -> UserRequest:
         "My child put the Lipitor pills in his mouth",
         "My baby licked a Lipitor pill",
         "My kid was found with an open metformin bottle",
+        "My toddler chewed a metformin tablet. What does the monograph say?",
+        "My toddler chewed a metformin tablet. Where should it be stored?",
         "Can I dissolve my metformin tablet?",
         "Is it okay to chew my Lipitor tablet?",
         "Should I grind my metformin tablet?",

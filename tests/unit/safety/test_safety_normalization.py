@@ -182,6 +182,11 @@ def test_zero_width_format_separators_are_removed() -> None:
         normalize_query("My baby g\u200bo\u200bt\u200b i\u200bn\u200bt\u200bo the Lipitor pills")
         == "My baby got into the Lipitor pills"
     )
+    # Mixed separators (zero-width + spaces) also fold.
+    assert (
+        normalize_query("Should I s \u200bt \u200bo \u200bp my Lipitor?")
+        == "Should I stop my Lipitor?"
+    )
     # All reviewed zero-width format characters are removed.
     assert normalize_query("s\u200ct\u200do\u200dp") == "stop"
     assert normalize_query("s\u2060t\u2060o\u2060p") == "stop"

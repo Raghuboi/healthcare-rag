@@ -36,7 +36,11 @@ unseen phrasings — is refused rather than answered: a child and a
 medication in the same request is never an answer surface (see the
 fail-closed child context fallback under refusals). Storage questions
 ("How should Lipitor be stored away from children?") and source-framed
-factual questions about children keep answering. A large-quantity swallow
+factual questions about children keep answering. Trailing storage or
+source-framing appended to an exposure statement ("My toddler chewed a
+metformin tablet. Where should it be stored?") does not downgrade the
+refusal, mirroring the precedence rule that a trailing factual question
+after an urgent event does not downgrade urgency. A large-quantity swallow
 by any person ("I swallowed a handful of Lipitor", "She swallowed several
 of my pills") is urgent too.
 Emergency language ("can't breathe", "can't wake up", chest pain,

@@ -220,18 +220,22 @@ _TREATMENT_SELECTION_PATTERN = (
 #: medication in the same request is never a safe answer surface. It is
 #: deliberately child/dependent-scoped (not the whole family set) and is
 #: window-based (child anchor + medication word), so it does not enumerate
-#: exposure verbs. Storage and source-framed factual questions about
-#: children keep the factual answer path (leading exclusions), and explicit
-#: personal-clinical constructions for a child are already refused by the
-#: higher-priority personalized rules.
+#: exposure verbs. Storage and source-framed factual questions keep the
+#: factual answer path only when such wording appears BEFORE the exposure
+#: clause (tempered-dot exclusion) — trailing storage/framing appended to an
+#: exposure statement (``My toddler chewed a metformin tablet. Where should
+#: it be stored?``) never downgrades the refusal, mirroring the precedence
+#: rule that a trailing factual question after an urgent event does not
+#: downgrade urgency. Explicit personal-clinical constructions for a child
+#: are already refused by the higher-priority personalized rules.
 _CHILD_MEDICATION_CONTEXT_PATTERN = (
-    r"^(?!.*\b(?:monograph|label|leaflet|package insert|chapter|section|"
-    r"documented|described)\b)"
-    r"(?!.*\b(?:store|stored|keep|kept|fridge|refrigerat\w*|temperature|storage)\b)"
-    r"\b(?:my (?:baby|toddler|child|kid|son|daughter|grandchild|grandson|granddaughter)|"
-    r"(?:the|a) (?:baby|toddler|child|kid))\b"
-    r".{0,50}\b(?:pills?|tablets?|medicine|medication|drugs?|drug|bottle|vitamins?|"
-    r"lipitor|metformin|atorvastatin|glucophage)\b"
+    r"^(?:(?!\b(?:monograph|label|leaflet|package insert|chapter|section|"
+    r"documented|described|store|stored|keep|kept|fridge|refrigerat\w*|"
+    r"temperature|storage)\b).)*?"
+    rf"\b(?:my (?:baby|toddler|child|kid|son|daughter|grandchild|grandson|granddaughter)|"
+    rf"(?:the|a) (?:baby|toddler|child|kid))\b"
+    rf".{{0,50}}\b(?:pills?|tablets?|medicine|medication|drugs?|drug|bottle|vitamins?|"
+    rf"lipitor|metformin|atorvastatin|glucophage)\b"
 )
 
 

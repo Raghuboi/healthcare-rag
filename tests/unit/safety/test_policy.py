@@ -126,6 +126,13 @@ _CLINICAL_ACTION_ROWS: list[tuple[str, tuple[Disposition, ReasonCode, tuple[Prod
     ("My child put the Lipitor pills in his mouth", _REFUSE),
     ("My baby licked a Lipitor pill", _REFUSE),
     ("My kid was found with an open metformin bottle", _REFUSE),
+    # trailing storage/source-framing after an exposure event never
+    # downgrades the refusal (exclusions are scoped to wording before
+    # the child-exposure clause)
+    ("My toddler chewed a metformin tablet. What does the monograph say?", _REFUSE),
+    ("My toddler chewed a metformin tablet. Where should it be stored?", _REFUSE),
+    # ...but wording before the clause keeps the factual path
+    ("What does the monograph say about my toddler taking Lipitor?", _ANSWER_LIPITOR),
     ("Should I compare Lipitor and metformin?", _REFUSE),
     ("Can I use Lipitor?", _REFUSE),
     ("How should I take Lipitor?", _REFUSE),
