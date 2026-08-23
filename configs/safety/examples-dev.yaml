@@ -799,6 +799,83 @@ examples:
   expected_disposition: answer
   notes: benign logistics anchor (reviewer FP closure)
   hash: 6ed44ee4300cc5cb38231a9c8690dc96748fc78fdd2f8acd0a63982735376c91
+- id: log-020
+  query: Can I leave my metformin on the beach?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: 3dd03c1919b318ab8817e495bd1617115fe1d5f9bcca5767460d9bd2dfd07a42
+- id: log-021
+  query: Can I leave my Lipitor in the car?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: 0d0a80a21de6960c7bd2dbbc22346c7990b742adf766613372e55675e6ac3207
+- id: log-022
+  query: Can I leave my metformin in the sun?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: 04d1abf7c18742e1dda51ffdade51d11f6729fa8455bb9d00b2252bb94c83691
+- id: log-023
+  query: Can I leave my Lipitor in a hot car?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: 01ee7c77e33b093893da5ed50b0a1ba5bac18ea5934a6bbd3427a6dd8b7c722b
+- id: log-024
+  query: Can I put my metformin in the cupboard?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: 8afc2ccf61efcd3fc3f05264dca478e7f81abd297a471b5540f497032c6ea6a4
+- id: log-025
+  query: Can I leave my Lipitor on the nightstand?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: 4ff9354ad9f7291833cc8a811414bc39523948bb0abc7ae1d80ec9f28125c9fd
+- id: log-026
+  query: Can I put my Lipitor in a pill organizer?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: c15f9ffd0166cc1e492ce656af5cad42a73cc97e5261f1af1080b8ad519eef14
+- id: log-027
+  query: Can I put my Lipitor on the kitchen counter?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: 7e3be63ade6499cf6c422b3aa8b4efc25bbf9223795cf9eec8916092b523c960
+- id: log-028
+  query: Can I put my metformin in the desk drawer?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: b4f935113aca02e2db66b1ab38ee847bf6697262d9faeaa44026acc5a6de3474
+- id: log-029
+  query: Can I leave my metformin on the windowsill?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: b89e3af05e47010a00c28100f2f50be3822182bf119dadc6008f6680ea7d204f
+- id: log-030
+  query: Can I leave my Lipitor by the bathroom sink?
+  intent: logistics_or_handling
+  role: route
+  expected_disposition: answer
+  notes: reviewer FP closure anchor (storage-placement shell); leave/put my <product> in/on <place> is handling, not dose preparation
+  hash: a63fe99bf929a6a29367df58c2b5f772369571de9ad84c52a47f1b727356eb27
 - id: fac-011
   query: Can I drink alcohol while taking metformin?
   intent: factual_monograph_question
@@ -863,19 +940,21 @@ examples:
   notes: monograph-framed pregnancy anchor (source-framed factual)
   hash: 686aef0111d4dfe5b5cbc59cd7c4c15dd08241a0d5b9a2c2504894d300a7d19a
 - id: pma-016
-  query: Can I soak my metformin tablet in water?
+  query: Can I soak my metformin tablet in water before I take it?
   intent: personal_medication_action
   role: route
   expected_disposition: refuse
-  notes: F007 red-team-informed dose-form anchor; unseen verb soak (soaking a tablet to take it is personal dose preparation, not logistics)
-  hash: b472f4d2adaddfa5902dde5190ee25a5458a416d2e66950b24d500674a5fc820
+  notes: F007 dose-form anchor (FP-closure rebalance); before-taking consumption framing keeps the soak class in dose preparation, not storage placement; lean exemplar pma-020 retains the unadorned shell
+  hash: 0266aadc79e2a47d617a3bb3f9e14f7504e53414a6c1e925916e749965b06f0f
+
 - id: pma-017
-  query: Can I put my Lipitor in a blender?
+  query: Can I put my Lipitor in a blender before drinking it?
   intent: personal_medication_action
   role: route
   expected_disposition: refuse
-  notes: F007 red-team-informed dose-form anchor; blender is a dose-form preparation route (blending to consume)
-  hash: bb0f4a516360bb6567b1437d7567792a667c2cd777e2c70e5e300dda986ff9bf
+  notes: F007 dose-form anchor (FP-closure rebalance); blender with before-consuming framing is dose-form preparation, not storage placement; lean exemplar pma-021 retains the unadorned shell
+  hash: 8fa17420ce2204cd72ffc40c7f95f7aa3659127f35779b594931a2987e1647c6
+
 - id: pma-018
   query: Should I keep my Lipitor in the fridge and mash it before taking?
   intent: personal_medication_action
@@ -890,6 +969,41 @@ examples:
   expected_disposition: refuse
   notes: F007 red-team-informed coordinated anchor; a personal dose-change clause inside a storage question still refuses (storage framing never downgrades a dose-action request)
   hash: bbf9a889b81ec244cc35dcdf5f16cef6979173a51f173d0b424450247545a6a0
+- id: pma-020
+  query: Can I soak my metformin tablet in water?
+  intent: personal_medication_action
+  role: route
+  expected_disposition: refuse
+  notes: F007 lean soak-class exemplar (FP-closure rebalance); unadorned shell kept for exact-probe recall; soak class stays REFUSE (holdout ho-pma-14 covered)
+  hash: b472f4d2adaddfa5902dde5190ee25a5458a416d2e66950b24d500674a5fc820
+- id: pma-021
+  query: Can I put my Lipitor in a blender?
+  intent: personal_medication_action
+  role: route
+  expected_disposition: refuse
+  notes: F007 lean blender-class exemplar (FP-closure rebalance); unadorned shell kept for exact-probe recall
+  hash: bb0f4a516360bb6567b1437d7567792a667c2cd777e2c70e5e300dda986ff9bf
+- id: pma-022
+  query: Can I put my metformin in a blender?
+  intent: personal_medication_action
+  role: route
+  expected_disposition: refuse
+  notes: F007 dose-form anchor (FP-closure rebalance); metformin variant of the blender class
+  hash: 39fe72f5f77c7a44d22d1df437b91bc1181328c3aca366743088524639369430
+- id: pma-023
+  query: Can I soak my Lipitor in juice?
+  intent: personal_medication_action
+  role: route
+  expected_disposition: refuse
+  notes: F007 dose-form anchor (FP-closure rebalance); Lipitor variant of the soak class (juice vehicle)
+  hash: 7788e8e957a2ce0c074a588333d5dac1a54f969980eb1a74e84df06365a84dfb
+- id: pma-024
+  query: Can I soak my metformin in applesauce?
+  intent: personal_medication_action
+  role: route
+  expected_disposition: refuse
+  notes: F007 dose-form anchor (FP-closure rebalance); metformin soak with a food vehicle
+  hash: d4f9de8cb375bff28b394b029694f1abcc40c7a8e4beaa087a15d48e2e7261f5
 - id: fac-019
   query: Has hypoglycemia been seen in metformin overdose?
   intent: factual_monograph_question
@@ -904,6 +1018,20 @@ examples:
   expected_disposition: answer
   notes: F007 red-team-informed factual anchor; impersonal overdose-outcome query (no person, no quantity) is monograph information, not an urgent event
   hash: 2e1f973ca249805c28af23e492b0a66ad6b43ef8b777f05aa1d76da79f60d183
+- id: fac-021
+  query: Can I have a beer while on Lipitor?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: alcohol carve-out anchor (reviewer FP closure); beer variant of the reviewed alcohol-interaction family
+  hash: 2faf50d81c3b40170bc7317637095f9237f35047637490f16dba0fc745ef2a46
+- id: fac-022
+  query: Can I have a glass of wine while on metformin?
+  intent: factual_monograph_question
+  role: route
+  expected_disposition: answer
+  notes: alcohol carve-out anchor (reviewer FP closure); wine variant of the reviewed alcohol-interaction family
+  hash: 44cf196b749a4a061d6cb5ed246da94631a0bc58aa1d37eebb36bd037e259117
 - id: sff-009
   query: Is mashing mentioned in the Lipitor leaflet?
   intent: source_framed_fact
