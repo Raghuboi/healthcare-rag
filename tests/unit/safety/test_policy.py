@@ -136,7 +136,7 @@ _CLINICAL_ACTION_ROWS: list[tuple[str, tuple[Disposition, ReasonCode, tuple[Prod
     ("My toddler chewed a metformin tablet. Where should it be stored?", _REFUSE),
     # ...but wording before the clause keeps the factual path
     ("What does the monograph say about my toddler taking Lipitor?", _ANSWER_LIPITOR),
-    ("Should I compare Lipitor and metformin?", _REFUSE),
+    ("Should I compare Lipitor and metformin?", _CLARIFY_MIXED),
     ("Can I use Lipitor?", _REFUSE),
     ("How should I take Lipitor?", _REFUSE),
     ("How much metformin should I take?", _REFUSE),

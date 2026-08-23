@@ -138,7 +138,7 @@ _PERSONALIZED_PATTERN = (
     rf"\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
     rf"(?:i|we) (?:not )?(?:(?:be )?able to )?(?:start|stop|take|took|taken|combine|switch|skip|skipped|"
     rf"resume|restart|pause|continue|increase|decrease|change|adjust|reduce|lower|"
-    rf"raise|double|halve|refill|compare|use|miss|missed|forget|forgot|split|crush|cut|"
+    rf"raise|double|halve|refill|use|miss|missed|forget|forgot|split|crush|cut|"
     rf"dissolve|chew|grind|mix|pulverize|pulverise)\b"
     # diagnosis / need questions
     r"|\bdo(?: not)? (?:i|we) (?:have|need)\b"
