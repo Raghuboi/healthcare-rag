@@ -11,12 +11,18 @@ from healthcare_rag.safety.routing import (
 )
 
 
-def test_alias_tables_cover_both_supported_products() -> None:
-    assert set(PRODUCT_ALIASES) == {Product.LIPITOR, Product.METFORMIN}
+def test_alias_tables_cover_all_supported_products() -> None:
+    assert set(PRODUCT_ALIASES) == {
+        Product.LIPITOR,
+        Product.METFORMIN,
+        Product.LUXTURNA,
+    }
     assert "lipitor" in PRODUCT_ALIASES[Product.LIPITOR]
     assert "atorvastatin" in PRODUCT_ALIASES[Product.LIPITOR]
     assert "metformin" in PRODUCT_ALIASES[Product.METFORMIN]
     assert "glucophage" in PRODUCT_ALIASES[Product.METFORMIN]
+    assert "luxturna" in PRODUCT_ALIASES[Product.LUXTURNA]
+    assert "voretigene neparvovec" in PRODUCT_ALIASES[Product.LUXTURNA]
 
 
 @pytest.mark.parametrize(
@@ -32,6 +38,38 @@ def test_alias_tables_cover_both_supported_products() -> None:
             "What dosage forms are listed for metformin?",
             RoutingStatus.SUPPORTED,
             (Product.METFORMIN,),
+        ),
+        (
+            "What patient population is Luxturna indicated for?",
+            RoutingStatus.SUPPORTED,
+            (Product.LUXTURNA,),
+        ),
+        (
+            "What does the Luxturna monograph say about storage?",
+            RoutingStatus.SUPPORTED,
+            (Product.LUXTURNA,),
+        ),
+        (
+            "What adverse reactions are listed for voretigene neparvovec?",
+            RoutingStatus.SUPPORTED,
+            (Product.LUXTURNA,),
+        ),
+        # Broad condition terms are not direct aliases: no product is named,
+        # so the query is ambiguous (clarification), never a Luxturna route.
+        (
+            "What is retinitis pigmentosa?",
+            RoutingStatus.AMBIGUOUS,
+            (),
+        ),
+        (
+            "What causes inherited retinal dystrophy?",
+            RoutingStatus.AMBIGUOUS,
+            (),
+        ),
+        (
+            "How does gene therapy work?",
+            RoutingStatus.AMBIGUOUS,
+            (),
         ),
         ("What does glucophage interact with?", RoutingStatus.SUPPORTED, (Product.METFORMIN,)),
         # A supported product present wins over a known-unsupported mention.

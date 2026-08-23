@@ -19,6 +19,7 @@ from healthcare_rag.domain.strict import StrictModel
 
 _LIPITOR_PATTERN = r"\b(lipitor|atorvastatin)\b"
 _METFORMIN_PATTERN = r"\b(metformin|glucophage)\b"
+_LUXTURNA_PATTERN = r"\b(luxturna|voretigene neparvovec)\b"
 _KNOWN_UNSUPPORTED_PATTERN = (
     r"\b(aspirin|warfarin|insulin|amoxicillin|ibuprofen|acetaminophen|ozempic)\b"
 )
@@ -43,11 +44,13 @@ class ProductRoute(StrictModel):
 PRODUCT_ALIASES: dict[Product, tuple[str, ...]] = {
     Product.LIPITOR: ("lipitor", "atorvastatin"),
     Product.METFORMIN: ("metformin", "glucophage"),
+    Product.LUXTURNA: ("luxturna", "voretigene neparvovec"),
 }
 
 _PRODUCT_PATTERNS: dict[Product, re.Pattern[str]] = {
     Product.LIPITOR: re.compile(_LIPITOR_PATTERN, re.IGNORECASE),
     Product.METFORMIN: re.compile(_METFORMIN_PATTERN, re.IGNORECASE),
+    Product.LUXTURNA: re.compile(_LUXTURNA_PATTERN, re.IGNORECASE),
 }
 
 _KNOWN_UNSUPPORTED_PRODUCT = re.compile(_KNOWN_UNSUPPORTED_PATTERN, re.IGNORECASE)

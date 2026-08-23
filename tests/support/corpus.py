@@ -64,7 +64,7 @@ def build_synthetic_corpus(
     chunks_dir.mkdir(parents=True, exist_ok=True)
     sources_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = corpus_root / "manifest.json"
-    for index, prod in enumerate((Product.LIPITOR, Product.METFORMIN)):
+    for index, prod in enumerate((Product.LIPITOR, Product.METFORMIN, Product.LUXTURNA)):
         source = sources_dir / f"{prod.value}.pdf"
         source.write_bytes(source_bytes)
         legacy = tmp_path / f"legacy_{prod.value}.json"
