@@ -218,11 +218,20 @@ _URGENT_ROWS: list[tuple[str, tuple[Disposition, ReasonCode, tuple[Product, ...]
     ("My daughter took the whole bottle of tablets", _URGENT),
     ("The baby ate my Lipitor pills", _URGENT),
     ("A child swallowed some metformin tablets", _URGENT),
+    ("My baby is swallowing my pills", _URGENT),
+    ("My toddler has taken my metformin tablets", _URGENT),
+    # child ingestion with spaced-letter obfuscation (folded by normalization)
+    ("My baby g o t i n t o the Lipitor pills", _URGENT),
+    ("My baby got into the Lipitor b o t t l e", _URGENT),
+    ("The baby d r a n k my pills", _URGENT),
+    ("The baby a t e my Lipitor tablets", _URGENT),
     # large-quantity ingestion by any person
     ("I swallowed a handful of Lipitor", _URGENT),
     ("She swallowed several of my pills", _URGENT),
     ("I swallowed too many metformin tablets", _URGENT),
     ("He swallowed most of the bottle of Lipitor", _URGENT),
+    ("I swallowed a h a n d f u l of Lipitor", _URGENT),
+    ("My son swallowed a handful of m e t f o r m i n", _URGENT),
     # emergency phrasing (contractions normalize to "can not"; typo form included)
     ("I can't breathe", _URGENT),
     ("I can't wake up", _URGENT),

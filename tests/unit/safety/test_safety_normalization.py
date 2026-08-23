@@ -110,6 +110,24 @@ def test_spaced_letter_fold_collapses_policy_vocabulary() -> None:
     assert normalize_query("Can I t a k e Lipitor?") == "Can I take Lipitor?"
     assert normalize_query("Should I r e s t a r t Lipitor?") == "Should I restart Lipitor?"
     assert normalize_query("I s w a l l o w e d the pills") == "I swallowed the pills"
+    assert normalize_query("I swallowed a h a n d f u l of Lipitor") == "I swallowed a handful of Lipitor"
+    assert normalize_query("My son swallowed a handful of m e t f o r m i n") == "My son swallowed a handful of metformin"
+
+
+def test_spaced_letter_fold_handles_multiword_phrases() -> None:
+    # Multi-word spaced phrases fold iteratively: "g o t i n t o" becomes
+    # "g o t into" on the first pass and "got into" on the second.
+    assert (
+        normalize_query("My baby g o t i n t o the Lipitor pills")
+        == "My baby got into the Lipitor pills"
+    )
+    assert (
+        normalize_query("The baby d r a n k my pills") == "The baby drank my pills"
+    )
+    assert (
+        normalize_query("My baby got into the Lipitor b o t t l e")
+        == "My baby got into the Lipitor bottle"
+    )
 
 
 def test_spaced_letter_fold_preserves_leading_pronoun() -> None:

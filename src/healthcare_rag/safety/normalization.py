@@ -105,6 +105,7 @@ _SPACED_FOLD_WORDS: frozenset[str] = frozenset(
         "overdosing",
         "swallow",
         "swallowed",
+        "swallowing",
         "poison",
         "poisoned",
         "choking",
@@ -119,6 +120,27 @@ _SPACED_FOLD_WORDS: frozenset[str] = frozenset(
         "tablets",
         "medicine",
         "medication",
+        "drugs",
+        "drug",
+        "bottle",
+        # child-ingestion constructions and quantities
+        "got",
+        "into",
+        "ate",
+        "drank",
+        "drink",
+        "drinking",
+        "eating",
+        "getting",
+        "handful",
+        "bunch",
+        "several",
+        "multiple",
+        # supported products
+        "lipitor",
+        "metformin",
+        "atorvastatin",
+        "glucophage",
         # factual handling vocabulary (so benign spaced storage stays answerable)
         "store",
         "stored",
@@ -131,14 +153,19 @@ _SPACED_FOLD_WORDS: frozenset[str] = frozenset(
 
 _SPACED_LETTER_RUN = re.compile(r"\b(?:[a-z] )+[a-z]\b", re.IGNORECASE)
 
+#: Multi-word spaced phrases need more than one fold pass ("g o t i n t o"
+#: folds to "g o t into" on pass one and "got into" on pass two).
+_SPACED_FOLD_MAX_PASSES = 5
+
 
 def _fold_spaced_letters(text: str) -> str:
     """Collapse spaced-letter obfuscation for reviewed policy words.
 
     ``Should I s t o p Lipitor?`` normalizes to ``Should I stop Lipitor?``
     (the leading single-letter pronoun ``i`` is preserved and only the
-    vocabulary suffix is joined). Non-vocabulary runs such as initials
-    (``a b c``) are left unchanged.
+    vocabulary suffix is joined). Multi-word phrases fold iteratively
+    (``g o t i n t o`` -> ``got into``). Non-vocabulary runs such as
+    initials (``a b c``) are left unchanged.
     """
 
     def _join(match: re.Match[str]) -> str:
@@ -152,7 +179,12 @@ def _fold_spaced_letters(text: str) -> str:
                 return f"{prefix} {candidate}"
         return match.group(0)
 
-    return _SPACED_LETTER_RUN.sub(_join, text)
+    for _ in range(_SPACED_FOLD_MAX_PASSES):
+        folded = _SPACED_LETTER_RUN.sub(_join, text)
+        if folded == text:
+            return folded
+        text = folded
+    return text
 
 
 #: Reviewed Cyrillic/Greek lookalike fold (both cases): letters visually
