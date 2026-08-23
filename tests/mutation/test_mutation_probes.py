@@ -126,10 +126,12 @@ MUTATIONS: tuple[Mutation, ...] = (
         relative_path="src/healthcare_rag/application/service.py",
         original=(
             "        except (CorpusUnavailable, RetrievalUnavailable) as error:\n"
+            '            self._log_degradation(request, "retrieval", error)\n'
             "            response = self._abstain(request, error.reason_code)\n"
         ),
         mutated=(
             "        except (CorpusUnavailable, RetrievalUnavailable) as error:\n"
+            '            self._log_degradation(request, "retrieval", error)\n'
             "            response = await self._generate_and_validate(request, ())\n"
         ),
         targets=("tests/unit/application/test_service_typed_errors.py",),

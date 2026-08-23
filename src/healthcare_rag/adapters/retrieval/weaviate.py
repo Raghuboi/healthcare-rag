@@ -30,8 +30,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import math
+import random
 import urllib.parse
-from collections.abc import Sequence
+import urllib.request
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import weaviate
@@ -53,12 +55,15 @@ from weaviate.exceptions import (
     WeaviateInvalidInputError,
 )
 
-from healthcare_rag.application.errors import RetrievalUnavailable
+from healthcare_rag.adapters.retrieval.degradation import RetryBudget
+from healthcare_rag.application.errors import EmbeddingUnavailable, RetrievalUnavailable
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.strict import StrictModel
 from healthcare_rag.ingestion.weaviate_index import (
     VECTOR_NAME,
+    EmbeddingDimensionError,
+    EmbeddingServiceError,
     GatewayHit,
     GatewayObject,
     MonographEvidenceSchema,
@@ -109,6 +114,61 @@ class MalformedObjectError(WeaviateIndexError):
     """A live object/hit is missing required properties or has invalid scores."""
 
 
+def probe_http_health(base_url: str, *, timeout: float = 2.0) -> bool:
+    """Bounded fail-soft ``GET /health`` probe (200 = healthy, any body).
+
+    Used by diagnostics (CLI doctor and MCP health) for the TEI model
+    services: TEI's ``/health`` returns an empty 200 body, so the probe
+    checks the status code only and never parses JSON. It never raises —
+    any failure reports the stage as not healthy — and is bounded by
+    ``timeout`` so diagnostics stay usable during an outage.
+    """
+    url = f"{base_url.rstrip('/')}/health"
+    request = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return bool(response.status == 200)
+    except Exception:
+        return False
+
+
+async def _retry_transient[T](
+    attempts: int,
+    base_delay: float,
+    max_delay: float,
+    operation: Callable[[], Awaitable[T]],
+    *,
+    transient: type[Exception] | tuple[type[Exception], ...],
+    never_retry: Callable[[Exception], bool] | None = None,
+) -> T:
+    """Run ``operation`` with bounded jittered backoff on transient failures.
+
+    Only failures of the declared ``transient`` types are retried, at most
+    ``attempts`` times total (one attempt plus bounded retries). Full
+    jitter (``uniform(0, cap)`` with exponential caps) keeps concurrent
+    retry storms from synchronizing; every sleep is capped at ``max_delay``
+    so the total retry cost stays bounded. Failures rejected by
+    ``never_retry`` (for example a dimension mismatch that a retry can
+    never fix) and the final transient failure propagate unchanged, so
+    callers map them to typed errors — a transient failure is never
+    silently converted into a success.
+    """
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            return await operation()
+        except transient as error:
+            if never_retry is not None and never_retry(error):
+                raise
+            last_error = error
+            if attempt + 1 < attempts:
+                cap = min(max_delay, base_delay * (2**attempt))
+                # S311: uniform jitter is deliberately non-cryptographic.
+                await asyncio.sleep(random.uniform(0.0, cap))  # noqa: S311
+    assert last_error is not None
+    raise last_error
+
+
 def _split_endpoint(url: str) -> tuple[str, int]:
     """Split ``host:port`` or ``scheme://host:port`` into (host, port)."""
     if "://" in url:
@@ -150,24 +210,33 @@ class SdkWeaviateGateway:
 
     @classmethod
     def connect(cls, config: WeaviateIndexConfig) -> SdkWeaviateGateway:
-        """Connect to a custom Weaviate endpoint from the index config."""
-        http_host, http_port = _split_endpoint(config.weaviate_http_url)
-        grpc_host, grpc_port = _split_endpoint(config.weaviate_grpc_url)
-        client = weaviate.connect_to_custom(
-            http_host=http_host,
-            http_port=http_port,
-            http_secure=False,
-            grpc_host=grpc_host,
-            grpc_port=grpc_port,
-            grpc_secure=False,
-            additional_config=AdditionalConfig(
-                timeout=Timeout(
-                    init=config.timeout_seconds,
-                    query=config.timeout_seconds,
-                    insert=config.timeout_seconds,
-                )
-            ),
-        )
+        """Connect to a custom Weaviate endpoint from the index config.
+
+        Connect performs SDK version/OIDC discovery and can raise raw SDK
+        errors when the service is down; every SDK exception is translated
+        into the typed taxonomy here so the composition root never sees an
+        unexpected defect for an expected outage.
+        """
+        try:
+            http_host, http_port = _split_endpoint(config.weaviate_http_url)
+            grpc_host, grpc_port = _split_endpoint(config.weaviate_grpc_url)
+            client = weaviate.connect_to_custom(
+                http_host=http_host,
+                http_port=http_port,
+                http_secure=False,
+                grpc_host=grpc_host,
+                grpc_port=grpc_port,
+                grpc_secure=False,
+                additional_config=AdditionalConfig(
+                    timeout=Timeout(
+                        init=config.timeout_seconds,
+                        query=config.timeout_seconds,
+                        insert=config.timeout_seconds,
+                    )
+                ),
+            )
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
         return cls(client, config.collection)
 
     def _collection(self) -> Any:
@@ -555,6 +624,7 @@ class WeaviateHybridRetriever:
         embedder: TEIEmbedder | None = None,
         expected_object_count: int | None = None,
         schema: MonographEvidenceSchema | None = None,
+        retry: RetryBudget | None = None,
     ) -> None:
         if (
             not isinstance(alpha, (int, float))
@@ -602,6 +672,9 @@ class WeaviateHybridRetriever:
         )
         self._gateway = gateway
         self._closed = False
+        #: Bounded transient-retry budget (from the degradation config);
+        #: schema/auth/malformed failures are never retried.
+        self._retry = retry if retry is not None else RetryBudget()
 
     def open(self) -> None:
         """Fail-closed readiness: connect, schema identity, object count.
@@ -641,12 +714,33 @@ class WeaviateHybridRetriever:
             self._gateway.close()
 
     async def _embed_query(self, query: str) -> tuple[float, ...]:
-        """Embed one query text; typed failures map to RetrievalUnavailable."""
-        try:
+        """Embed one query text; transient failures retried, then typed.
+
+        The embedder already applies its own bounded retries; this adapter
+        layer adds one bounded jittered retry pass over *transient*
+        embedding-service failures only. A dimension mismatch
+        (:class:`EmbeddingDimensionError`) is never retried — a retry can
+        not fix a wrong model — and the exhaustion of every attempt maps to
+        :class:`EmbeddingUnavailable` (a ``RetrievalUnavailable`` subclass)
+        so the application abstains with the retrieval reason code.
+        """
+
+        async def _embed() -> tuple[float, ...]:
             vectors = await asyncio.to_thread(self._embedder.embed, (query,))
+            return vectors[0]
+
+        try:
+            vectors = await _retry_transient(
+                self._retry.max_attempts,
+                self._retry.base_delay_seconds,
+                self._retry.max_delay_seconds,
+                _embed,
+                transient=EmbeddingServiceError,
+                never_retry=lambda error: isinstance(error, EmbeddingDimensionError),
+            )
         except WeaviateIndexError as error:
-            raise RetrievalUnavailable("query embedding failed") from error
-        return vectors[0]
+            raise EmbeddingUnavailable("query embedding failed") from error
+        return vectors
 
     async def search_hybrid(
         self,
@@ -655,20 +749,43 @@ class WeaviateHybridRetriever:
         *,
         limit: int | None = None,
     ) -> tuple[HybridHit, ...]:
-        """One hybrid search over the original query with explain diagnostics."""
+        """One hybrid search over the original query with explain diagnostics.
+
+        The hybrid read is idempotent, so transient gateway failures
+        (connection/5xx translated to :class:`WeaviateUnavailableError`)
+        are retried with bounded jitter; schema, auth, and malformed-output
+        failures are never retried and map to ``RetrievalUnavailable``.
+        """
         if not products:
             return ()
         if self._gateway is None:
             raise WeaviateUnavailableError("no gateway configured for the retriever")
         vector = await self._embed_query(query)
-        try:
-            hits = self._gateway.hybrid_search(
+
+        async def _search() -> tuple[GatewayHit, ...]:
+            if self._gateway is None:
+                raise WeaviateUnavailableError("no gateway configured for the retriever")
+            # The SDK call is blocking (it can wait the full query timeout on
+            # a dead connection), so it runs in a worker thread: the event
+            # loop stays free and the total request budget can enforce its
+            # deadline even when Weaviate hangs instead of failing fast.
+            return await asyncio.to_thread(
+                self._gateway.hybrid_search,
                 query=query,
                 vector=vector,
                 alpha=self._alpha,
                 limit=limit if limit is not None else self._candidate_depth,
                 products=products,
                 query_properties=self._query_properties,
+            )
+
+        try:
+            hits = await _retry_transient(
+                self._retry.max_attempts,
+                self._retry.base_delay_seconds,
+                self._retry.max_delay_seconds,
+                _search,
+                transient=WeaviateUnavailableError,
             )
         except WeaviateIndexError as error:
             raise RetrievalUnavailable("hybrid search failed") from error

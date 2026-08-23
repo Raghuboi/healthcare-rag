@@ -140,7 +140,7 @@ def test_duplicate_case_ids_detected_across_files(tmp_path: Path) -> None:
 def test_real_aggregate_is_consistent_with_the_domain_partition() -> None:
     result = verify_aggregate_consistency(_EVALS_ROOT)
     assert result.ok, result.failures
-    assert result.total_cases == 73  # 67 development + 6 retrieval holdout v1
+    assert result.total_cases == 77  # 71 development + 6 retrieval holdout v1
 
 
 def test_aggregate_consistency_fails_on_domain_drift(tmp_path: Path) -> None:

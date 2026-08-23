@@ -26,6 +26,8 @@ from tests.support.paths import REPO_ROOT
 
 #: The exact, exhaustive top-level key set of the versioned health payload.
 #: Any new key is a reviewed schema change, not a silent addition.
+#: ``degradation`` was added by F015 as an additive, backward-compatible
+#: extension (profile + degraded stages, content-free notes only).
 EXPECTED_HEALTH_KEYS = {
     "schema_version",
     "profile",
@@ -43,6 +45,7 @@ EXPECTED_HEALTH_KEYS = {
     "index",
     "model",
     "readiness",
+    "degradation",
 }
 
 #: Words that exist in the packaged corpus text and in user-visible queries.
@@ -178,6 +181,51 @@ def test_unexpected_defect_is_generic_and_logs_type_only(
     assert "unexpected technical failure" in captured.err
     assert "RuntimeError" in caplog.text
     assert "SECRET_INTERNAL_TOKEN" not in caplog.text
+
+
+def test_degradation_block_is_content_free_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The degradation block carries profile + stage ids only, never content."""
+    from healthcare_rag.cli import health as health_module
+    from healthcare_rag.cli.health import WeaviateInfo
+
+    monkeypatch.setattr(
+        health_module,
+        "_probe_weaviate",
+        lambda settings: WeaviateInfo(
+            connected=False,
+            object_count=None,
+            note="weaviate unreachable (see docs/operations.md)",
+        ),
+    )
+    monkeypatch.setattr(health_module, "_probe_embedding", lambda settings: False)
+    payload = build_health_payload(Settings())
+    assert payload.degradation.profile == "weaviate-hybrid-reranked-v1"
+    assert payload.degradation.degraded_stages == ("weaviate", "embedding")
+    dumped = json.dumps(payload.model_dump(mode="json"), sort_keys=True)
+    for marker in CORPUS_TEXT_MARKERS:
+        assert marker not in dumped
+    assert '"query"' not in dumped
+
+
+def test_lexical_profile_reports_no_degraded_semantic_stages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lexical runtime depends on no semantic service: no degraded stages."""
+    monkeypatch.setenv("RETRIEVAL_PROFILE", "lexical-baseline-v1")
+    payload = build_health_payload(Settings())
+    assert payload.degradation.profile == "lexical-baseline-v1"
+    assert payload.degradation.degraded_stages == ()
+
+
+def test_semantic_safety_hermetic_classifier_never_degraded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without EMBEDDING_SERVICE_URL the classifier is hermetic: never degraded."""
+    monkeypatch.delenv("EMBEDDING_SERVICE_URL", raising=False)
+    payload = build_health_payload(Settings())
+    assert "semantic_safety" not in payload.degradation.degraded_stages
 
 
 def test_health_schema_text_fields_are_fixed_reviewed_strings(

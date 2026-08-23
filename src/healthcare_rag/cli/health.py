@@ -53,10 +53,10 @@ import uuid
 from importlib.metadata import PackageNotFoundError, version
 from typing import Literal
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field, TypeAdapter, field_validator
 
 from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
-from healthcare_rag.adapters.retrieval.weaviate import build_gateway
+from healthcare_rag.adapters.retrieval.weaviate import build_gateway, probe_http_health
 from healthcare_rag.application.errors import CorpusUnavailable
 from healthcare_rag.bootstrap import ApplicationRuntime
 from healthcare_rag.domain.outcome_envelope import SCHEMA_VERSION as ENVELOPE_SCHEMA_VERSION
@@ -168,12 +168,49 @@ class ReadinessInfo(StrictModel):
     checks: ReadinessChecks
 
 
+class DegradationInfo(StrictModel):
+    """Explicit degradation state: active profile and degraded runtime stages.
+
+    ``degraded_stages`` names only stages the ACTIVE runtime depends on
+    that failed their bounded, fail-soft live probe: ``weaviate``,
+    ``embedding``, and ``semantic_safety`` (the semantic classifier is
+    hermetic unless an embedding service URL is configured, in which case
+    that service failing degrades safety to the lowest authority — it never
+    answers). The reranker service is not composed by the runtime and is
+    therefore never reported here; ``make demo-ready`` covers its health.
+    All values are content-free metadata.
+    """
+
+    profile: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    degraded_stages: tuple[str, ...] = ()
+    note: str = Field(
+        default=(
+            "explicit degradation only: the runtime never switches profiles "
+            "by itself; a degraded semantic stage abstains with a stable "
+            "reason code and never answers"
+        ),
+        min_length=1,
+    )
+
+    @field_validator("degraded_stages", mode="before")
+    @classmethod
+    def _stages_from_json(cls, value: object) -> object:
+        """Accept the JSON wire shape (list) while the model stays a tuple."""
+        if isinstance(value, list):
+            return tuple(value)
+        return value
+
+
 class HealthPayload(StrictModel):
     """The versioned, exhaustive health payload for doctor/index diagnostics.
 
     Flat legacy keys (``prepared``, ``corpus_present``, ``corpus_fingerprint``,
     ``evidence_count``, ``product_chunk_counts``) are kept byte-stable for the
     demo scripts and wheel smoke; every added key is metadata only.
+    ``degradation`` is an additive, backward-compatible extension of the
+    ``1.0`` wire contract: the field carries a default, so payloads produced
+    before the extension still parse, and it reports profile + degraded
+    stages with content-free notes only.
     """
 
     schema_version: Literal["1.0"] = HEALTH_SCHEMA_VERSION
@@ -192,6 +229,9 @@ class HealthPayload(StrictModel):
     index: IndexInfo
     model: ModelInfo
     readiness: ReadinessInfo
+    degradation: DegradationInfo = Field(
+        default_factory=lambda: DegradationInfo(profile="lexical-baseline-v1")
+    )
 
 
 class SmokePayload(StrictModel):
@@ -302,6 +342,51 @@ def _probe_weaviate(settings: Settings) -> WeaviateInfo:
     )
 
 
+def _probe_embedding(settings: Settings) -> bool:
+    """Bounded, fail-soft embedding-service probe (``/health``).
+
+    Runs only when the semantic hybrid profile is active (the lexical
+    runtime never calls the embedding service). The probe checks the TEI
+    status code only (``/health`` carries an empty 200 body) with a short
+    timeout and never raises: any failure reports the stage as degraded so
+    the operator sees the truth without the probe itself failing
+    diagnostics.
+    """
+    if settings.retrieval_profile != "weaviate-hybrid-reranked-v1":
+        return True
+    config = settings.build_weaviate_index_config()
+    return probe_http_health(config.embedding_base_url, timeout=min(config.timeout_seconds, 2.0))
+
+
+def _semantic_safety_degraded(settings: Settings) -> bool:
+    """True when the semantic safety stage depends on a down embedding service.
+
+    The semantic classifier is hermetic (pinned local encoder) unless
+    ``EMBEDDING_SERVICE_URL`` is configured; only then can the safety stage
+    degrade, and a failed probe means safety fails closed to the lowest
+    authority (abstain) — it never answers.
+    """
+    if not settings.semantic_safety_enabled or settings.embedding_service_url is None:
+        return False
+    return not probe_http_health(settings.embedding_service_url, timeout=2.0)
+
+
+def _degradation_info(settings: Settings, weaviate: WeaviateInfo) -> DegradationInfo:
+    """Derive the explicit degradation state from bounded live probes."""
+    stages: list[str] = []
+    semantic = settings.retrieval_profile == "weaviate-hybrid-reranked-v1"
+    if semantic and not weaviate.connected:
+        stages.append("weaviate")
+    if semantic and not _probe_embedding(settings):
+        stages.append("embedding")
+    if _semantic_safety_degraded(settings):
+        stages.append("semantic_safety")
+    return DegradationInfo(
+        profile=settings.retrieval_profile,
+        degraded_stages=tuple(stages),
+    )
+
+
 def build_health_payload(settings: Settings) -> HealthPayload:
     """Serialize the runtime's health from Settings; never from literals.
 
@@ -346,6 +431,7 @@ def build_health_payload(settings: Settings) -> HealthPayload:
     index_status: Literal["ready", "unprepared"] = "ready" if prepared else "unprepared"
     model_ready = model.status in ("ready", "configured")
     checks = ReadinessChecks(corpus=prepared, index=prepared, model=model_ready)
+    weaviate = _probe_weaviate(settings)
     return HealthPayload(
         profile=settings.retrieval_profile,
         prepared=prepared,
@@ -368,12 +454,13 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         index=IndexInfo(
             backend=_BACKEND_BY_PROFILE.get(settings.retrieval_profile, settings.retrieval_profile),
             status=index_status,
-            weaviate=_probe_weaviate(settings),
+            weaviate=weaviate,
         ),
         model=model,
         readiness=ReadinessInfo(
             ready=all((checks.corpus, checks.index, checks.model)), checks=checks
         ),
+        degradation=_degradation_info(settings, weaviate),
     )
 
 
