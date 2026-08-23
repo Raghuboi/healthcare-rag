@@ -117,8 +117,11 @@ demo-up: ## start the CPU demo stack and wait for readiness
 demo-up-gpu: ## start the GPU demo stack and wait for readiness
 	$(COMPOSE_GPU) up -d --wait --wait-timeout 1200
 
-demo-index: ## verify corpus/index state inside the running stack (fail-closed)
+demo-index: ## verify corpus/index state and reconcile the Weaviate index (fail-closed)
 	./scripts/demo/index.sh
+	uv run python -m healthcare_rag.ingestion.cli index build
+	uv run python -m healthcare_rag.ingestion.cli index reconcile --manifest artifacts/weaviate-index/manifest.json
+	uv run python -m healthcare_rag.ingestion.cli index health --manifest artifacts/weaviate-index/manifest.json
 
 demo-ready: ## full fail-closed readiness gate (services, models, Weaviate, corpus, smoke)
 	./scripts/demo/ready.sh

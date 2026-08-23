@@ -229,13 +229,11 @@ anywhere in the stack:
    disposition.
 
 **Contract for later packets:** collection provisioning, chunk indexing, and
-the schema/index fingerprint equality check are owned by **F006/F009**; with
-no classes present the script reports the contract state and passes
-(fresh-stack parity). The MCP/HTTP health endpoint owned by **F011** will
-extend gate 1 with an HTTP readiness probe. When the F006 adapter lands,
-`demo-index` becomes the reconcile command and `demo-ready` gate 7 becomes a
-fingerprint equality check (corpus fingerprint vs Weaviate schema
-fingerprint).
+the schema/index fingerprint equality check landed in **F006** (the
+`healthcare-rag index` operator commands below; `make demo-index` now runs
+the reconcile pipeline). `demo-ready` gate 7 (count equality) and the
+fingerprint-equality extension are owned by **F009**. The MCP/HTTP health
+endpoint owned by **F011** will extend gate 1 with an HTTP readiness probe.
 
 ## Failure rules
 
@@ -335,3 +333,92 @@ the same model pins and health contract as the CPU profile.
 Docker 29.5.2, Compose v2.33.0, Linux 7.0.11-arch1-1, CPU x86_64,
 NVIDIA RTX 3090 ×3 + RTX 4090 (GPU override validated for config; full GPU
 run is a demo-time operation — see measured evidence above).
+
+## Weaviate index (F006)
+
+The Weaviate stack is a **rebuildable index over the canonical evidence
+corpus** — never a source of truth. One collection (`MonographEvidence`)
+holds the 173 canonical chunks (lipitor 119 + metformin 54) with
+caller-supplied vectors (no automatic vectorizer), a deterministic product
+filter, and stable object identity.
+
+### Collection schema
+
+| Aspect | Value |
+| --- | --- |
+| Collection | `MonographEvidence` |
+| Named vector | `monograph` (HNSW, cosine), **no vectorizer** — the app computes vectors |
+| Properties | `evidence_id`, `product`, `source_sha256`, `source_revision`, `page` (int), `page_numbers` (text[]), `heading_path`, `section`, `chunk_text`, `contextualized` |
+| BM25F fields | `contextualized` + `heading_path` (uniform weights; weaviate-client 4.23 exposes property names only) |
+| Schema hash | `72c7e9031a3afb81ef737cc98fb916bb1ab0dc7aa495431fa39dc779fd276377` (SHA-256 over the canonical definition; any schema change is fingerprint-visible) |
+
+Object identity is a deterministic **UUIDv5** of the canonical evidence ID
+(the 24-hex chunk ID): `uuid5(e343b17a-4589-579b-a6f9-9fc75ba8a7c3,
+evidence_id)`. The evidence ID is retained as the `evidence_id` property on
+every object and in every result, so re-indexing the same corpus always
+upserts the same UUIDs (idempotent) and parity is verifiable both ways.
+
+### Index manifest
+
+`index build` writes a deterministic manifest (default
+`artifacts/weaviate-index/manifest.json`, git-ignored) carrying the corpus
+fingerprint, the lexical index fingerprint, the schema hash, the ordered
+evidence IDs, per-product counts, the pinned embedding identity
+(Qwen/Qwen3-Embedding-0.6B @ `c54f2e6e…`, dim 1024, observed pooling
+`last_token`, normalized, no instruction, embedded field `contextualized`),
+the **vector checksum** (SHA-256 over concatenated float32 vectors in
+canonical order), and a self-fingerprint. `index reconcile` re-embeds the
+corpus and fails unless the freshly produced vectors match the manifest
+checksum (model drift is never silently absorbed), then creates/validates
+the schema, upserts by UUID, prunes objects whose evidence IDs (or UUIDs)
+are not canonical, and verifies count + checksum + per-product parity.
+
+### Operator commands
+
+Host (loopback dev endpoints; the compose stack publishes
+`127.0.0.1:8080/50051/8001`):
+
+```bash
+uv run python -m healthcare_rag.ingestion.cli index manifest   # deterministic pre-build view
+uv run python -m healthcare_rag.ingestion.cli index build      # embed 173 chunks, write manifest
+uv run python -m healthcare_rag.ingestion.cli index reconcile --manifest artifacts/weaviate-index/manifest.json
+uv run python -m healthcare_rag.ingestion.cli index health --manifest artifacts/weaviate-index/manifest.json
+```
+
+Inside the app container (the compose service env points the same commands
+at the service DNS names `weaviate:8080` / `embedding-service:80`):
+
+```bash
+docker compose exec -T healthcare-rag-service \
+  python -m healthcare_rag.ingestion.cli index reconcile --manifest artifacts/weaviate-index/manifest.json
+```
+
+Environment variables (host defaults shown; the container overrides them):
+
+- `WEAVIATE_HTTP_URL` (default `http://127.0.0.1:8080`)
+- `WEAVIATE_GRPC_URL` (default `127.0.0.1:50051`)
+- `EMBEDDING_BASE_URL` (default `http://127.0.0.1:8001`)
+- `DATA_DIR` / `DOCS_DIR` (defaults: checkout `corpus/` and `corpus/sources/`)
+
+`make demo-index` now runs the full pipeline: the F005 corpus check, then
+`index build` + `index reconcile` + `index health` (fail-closed; the health
+snapshot must report `ready: true`). Repair a drifted/tampered index with
+`make demo-reset && make demo-up && make demo-index`.
+
+### Failure contracts (fail closed)
+
+- **Service unavailable / auth-status** — SDK and HTTP failures map to typed
+  errors (`WeaviateUnavailableError`, `WeaviateAuthError`) at the adapter
+  boundary; the query path maps everything to `RetrievalUnavailable` so the
+  app abstains with a stable reason code.
+- **Stale schema / index** — a live collection whose minimal schema hash
+  differs, or whose object count disagrees with the manifest, is never
+  served: the adapter's `open()` raises, and `reconcile` refuses.
+- **Wrong dimension / malformed objects** — every embedded vector is checked
+  for exact dimension (1024), finiteness, and unit norm; malformed hits and
+  non-finite scores raise typed errors before any arithmetic.
+- **Cancellation** — typed `IndexCancelledError` between batches (CLI exit
+  code 1; SIGINT exits 130), and `asyncio.CancelledError` propagates from
+  the query path untouched.
+- **No raw-query persistence** — only canonical corpus text is embedded and
+  stored; user queries are never written anywhere.
