@@ -68,7 +68,7 @@ in `compose.yaml` / `compose.gpu.yaml`; they are the tested pins.
 | TEI CUDA | `ghcr.io/huggingface/text-embeddings-inference:1.9.3@sha256:536efce2a0dc0acd0336d683ef1b81fcf900f76c8fb850e25a6d48a54a97df91` |
 | uv builder | `ghcr.io/astral-sh/uv:0.12.5@sha256:e85be844203885286c60ffad8a858d48afb6c5a5c237ca0e67f12e74b8f174b1` |
 | Python runtime | `python:3.12-slim-bookworm@sha256:a116514e19457bcb7af7efe9c3dd0b9b71e85b317694e7882a1c52aa15a78134` |
-| vLLM (optional) | `vllm/vllm-openai:v0.27.1` (tag-pinned; digest not resolved — optional service, image not pulled in CI) |
+| vLLM (optional) | `vllm/vllm-openai:v0.27.1@sha256:0a51ea5b4ae2dc5d81890e5173f54203d2a3ae0cfffe51b8fd2afd4391bfd967` (digest-pinned; optional service, image not pulled in CI) |
 
 Model revisions: `Qwen/Qwen3-Embedding-0.6B` @
 `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3`,

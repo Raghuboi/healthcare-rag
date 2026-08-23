@@ -168,7 +168,7 @@ services:
     # adjudication demos. Heavy (~10 GB image, needs a GPU in practice).
     # Enable with:  docker compose --profile model-gateway up -d
     profiles: ["model-gateway"]
-    image: vllm/vllm-openai:v0.27.1
+    image: vllm/vllm-openai:v0.27.1@sha256:0a51ea5b4ae2dc5d81890e5173f54203d2a3ae0cfffe51b8fd2afd4391bfd967
     command:
       - --model
       - ${MODEL_GATEWAY_MODEL:-Qwen/Qwen3-0.6B-Instruct}
