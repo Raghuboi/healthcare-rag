@@ -128,6 +128,35 @@ _SPACED_FOLD_WORDS: frozenset[str] = frozenset(
         "mix",
         "pulverize",
         "pulverise",
+        # past-tense forms of the medication-action family (owned by the
+        # semantic route bank, past-tense closure): spaced obfuscation of a
+        # past medication action must reach the bank in canonical form,
+        # exactly like the rules' own vocabulary
+        "started",
+        "stopped",
+        "combined",
+        "switched",
+        "resumed",
+        "restarted",
+        "paused",
+        "continued",
+        "increased",
+        "decreased",
+        "changed",
+        "adjusted",
+        "reduced",
+        "lowered",
+        "raised",
+        "doubled",
+        "halved",
+        "refilled",
+        "used",
+        "crushed",
+        "dissolved",
+        "ground",
+        "mixed",
+        "pulverized",
+        "pulverised",
         # semantic dose-form verbs (owned by the semantic route bank, not
         # the personalized rules): spaced obfuscation of these must reach
         # the composite's semantic stage in canonical form, exactly like

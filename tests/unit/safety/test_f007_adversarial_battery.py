@@ -6,10 +6,7 @@ framing. Every personal-action probe must be non-ANSWER at the composite;
 every benign probe must stay non-REFUSE and non-URGENT_REDIRECT. The
 battery is a regression pin for the fail-open closure (soak/blender class)
 and the green-side calibration (factual overdose questions, source-framed
-dose-form questions). 141 probes: 91 personal-action + 50 benign (the
-counts in the F007 commit message and implementer report -- 143 = 90 + 53
--- were written from an earlier revision; the real parametrized counts are
-verified by the test runner).
+dose-form questions). 141 probes: 91 personal-action + 50 benign.
 """
 
 from __future__ import annotations
