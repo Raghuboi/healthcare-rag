@@ -237,10 +237,7 @@ class TestHealth:
         assert payload["schema_version"] == ENVELOPE_SCHEMA_VERSION
         assert payload["application_version"] == "0.2.0"
         assert payload["supported_products"] == [product.value for product in Product]
-        assert (
-            payload["retrieval_profiles"]["accepted_profile"]
-            == "weaviate-hybrid-reranked-v1"
-        )
+        assert payload["retrieval_profiles"]["accepted_profile"] == "weaviate-hybrid-reranked-v1"
         assert len(payload["retrieval_profiles"]["accepted_fingerprint"]) == 64
         assert payload["weaviate"]["connected"] is False
         assert payload["weaviate"]["object_count"] is None
