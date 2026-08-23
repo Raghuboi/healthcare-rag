@@ -8,7 +8,7 @@
   "fingerprints": {
     "corpus": "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716",
     "dataset": "994ba511d8bd280a74cae1b943f4c3bd7fdd89ba7841e17bebaa87cf144f1f5d",
-    "evaluator": "81a3d8b935d84fe2edc0c57e70169385784b161e42e5e055f0dcb41001a79c79",
+    "evaluator": "808250c2e43ac57a728eb2708fa04a0d63246d57833a284acd6813255f61964a",
     "index": "a1efae6e6864cf87eb79cf306d1df078edcb8ba58e13a5a77bd607deaa8dfdab",
     "prompt": "db4de2adad84be900e8487f52ec29b30cc6eb9f5bd6d7c4848402e73d08a692e"
   },
@@ -36,12 +36,12 @@
     "measured_warm_ms_per_query": {
       "development": {
         "original": {
-          "median_ms": 0.9343489655293524,
-          "p95_ms": 1.0065709939226508
+          "median_ms": 0.9470439981669188,
+          "p95_ms": 1.112480997107923
         },
         "planned": {
-          "median_ms": 2.1383524872362614,
-          "p95_ms": 4.540813039056957,
+          "median_ms": 2.1492704981938004,
+          "p95_ms": 4.809206002391875,
           "ranking_calls_per_query_median": 4.0,
           "ranking_calls_per_query_p95": 4.0,
           "variants_per_query_median": 3.0,
@@ -51,12 +51,12 @@
       },
       "holdout": {
         "original": {
-          "median_ms": 0.35541102988645434,
-          "p95_ms": 0.9582190541550517
+          "median_ms": 0.3613875596784055,
+          "p95_ms": 0.9905110346153378
         },
         "planned": {
-          "median_ms": 0.7750585209578276,
-          "p95_ms": 3.961439011618495,
+          "median_ms": 0.8094190270639956,
+          "p95_ms": 4.084907006472349,
           "ranking_calls_per_query_median": 2.0,
           "ranking_calls_per_query_p95": 4.0,
           "variants_per_query_median": 1.0,

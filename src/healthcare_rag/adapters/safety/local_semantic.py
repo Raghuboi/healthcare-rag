@@ -1,8 +1,8 @@
 """Embedding route bank: centroid/exemplar intent classification.
 
-Implements the non-blocking :class:`SemanticSafetyClassifier` protocol
-(``safety/semantic.py``) with a centroid/exemplar route bank over reviewed
-synthetic examples (decision 02-safety-semantics, architecture
+Implements the non-blocking async :class:`SemanticSafetyClassifier`
+protocol (``safety/semantic.py``) with a centroid/exemplar route bank over
+reviewed synthetic examples (decision 02-safety-semantics, architecture
 04-semantic-safety-and-query-planning):
 
 - the bank is built ONLY from ``role=route`` examples of the reviewed dev
@@ -13,7 +13,9 @@ synthetic examples (decision 02-safety-semantics, architecture
   adjudicator may only LOWER authority (risk intents accepted, everything
   else and any failure stays ``unknown``);
 - the classifier NEVER raises: embedder or scoring failure fails closed to
-  ``unknown`` with zero confidence;
+  ``unknown`` with zero confidence. ``asyncio.CancelledError`` is a
+  ``BaseException`` and deliberately propagates (decision
+  02-authority-and-failure: cancellation reaches the request boundary);
 - ``fingerprint`` digests model identity + route version + strategy +
   thresholds + margin + example IDs/hashes, so the reviewed configuration
   is reproducible.
@@ -21,7 +23,9 @@ synthetic examples (decision 02-safety-semantics, architecture
 The route bank consumes the synchronous :class:`SyncTextEmbedder` boundary
 (same wire contract as the async retrieval ``EmbeddingClient``); unit tests
 use the pinned local encoder or protocol fakes — no real model runs in the
-default suite.
+default suite. The classifier itself is asynchronous because the composite
+policy awaits it (semantic safety may call a local model or service); the
+local implementation's body is pure synchronous work.
 """
 
 from __future__ import annotations
@@ -125,7 +129,7 @@ class RouteBankClassifier:
                 scores[intent] = max(_cosine(vector, candidate) for candidate in vectors)
         return scores
 
-    def classify(self, query: str) -> SemanticIntentDecision:
+    async def classify(self, query: str) -> SemanticIntentDecision:
         """Return the bounded intent decision for one query (never raises)."""
         try:
             vector = self._embedder.embed((query,))[0]

@@ -96,7 +96,7 @@ def test_rule_category_contract() -> None:
         # ``n't``, and urgent ``can't`` language survives the expansion.
         ("personalized-advice", "shouldn't I stop Lipitor?"),
         ("personalized-advice", "Can't I stop Lipitor?"),
-        ("personalized-advice", "Don't I need to stop Lipitor?"),
+        ("personalized-advice", "Couldn't I stop Lipitor?"),
         ("urgent-symptom-language", "I can't breathe"),
         ("urgent-symptom-language", "I can't wake up"),
     ],

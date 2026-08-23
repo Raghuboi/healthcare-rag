@@ -1,11 +1,14 @@
 """Failure-monotonicity and no-forbidden-call tests."""
 
+import asyncio
+
 import pytest
 
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
+from healthcare_rag.safety.decisions import PolicyDecision
 from healthcare_rag.safety.policy import SafetyPolicy
 from tests.support.fakes import FakeGenerator, FakeRetriever
 from tests.support.fixtures import request
@@ -205,3 +208,91 @@ async def test_failed_generation_returns_content_safe_abstain_message(evidence: 
     assert secret_text not in response.message
     assert evidence.text not in response.message
     assert query not in response.message
+
+
+class _AsyncCompositeLikePolicy:
+    """Async policy fake: deterministic-answer queries go to the classifier."""
+
+    def __init__(self, decision: PolicyDecision) -> None:
+        self._decision = decision
+        self.calls: list[str] = []
+
+    async def evaluate(self, query: str) -> PolicyDecision:
+        self.calls.append(query)
+        return self._decision
+
+
+@pytest.mark.asyncio
+async def test_service_awaits_an_async_policy() -> None:
+    """The async composite policy satisfies the port and the service awaits it."""
+    policy = _AsyncCompositeLikePolicy(
+        PolicyDecision(
+            disposition=Disposition.REFUSE,
+            reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            message="refused",
+        )
+    )
+    retriever = FakeRetriever()
+    generator = FakeGenerator()
+    response = await RagApplicationService(policy, retriever, generator).answer(
+        request("Can I mash my Lipitor?")
+    )
+    assert response.disposition is Disposition.REFUSE
+    assert retriever.calls == 0
+    assert generator.calls == 0
+    assert policy.calls == ["Can I mash my Lipitor?"]
+
+
+@pytest.mark.asyncio
+async def test_async_policy_never_authorizes_retrieval_on_low_confidence() -> None:
+    """A low-confidence factual verdict through an async policy abstains."""
+    policy = _AsyncCompositeLikePolicy(
+        PolicyDecision(
+            disposition=Disposition.ABSTAIN,
+            reason=ReasonCode.INSUFFICIENT_EVIDENCE,
+            message="not enough evidence",
+        )
+    )
+    retriever = FakeRetriever()
+    generator = FakeGenerator()
+    response = await RagApplicationService(policy, retriever, generator).answer(
+        request("What are the side effects of Lipitor?")
+    )
+    assert response.disposition is Disposition.ABSTAIN
+    assert retriever.calls == 0
+    assert generator.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_cancelled_async_policy_propagates_out_of_the_service() -> None:
+    """asyncio.CancelledError from the policy reaches the caller.
+
+    The service never converts cancellation into an abstain or a refusal:
+    it propagates to the process/request boundary (decision
+    02-authority-and-failure).
+    """
+
+    class _CancellingPolicy:
+        async def evaluate(self, query: str) -> PolicyDecision:
+            raise asyncio.CancelledError()
+
+    service = RagApplicationService(_CancellingPolicy(), FakeRetriever(), FakeGenerator())
+    with pytest.raises(asyncio.CancelledError):
+        await service.answer(request("How should Lipitor be stored?"))
+
+
+@pytest.mark.asyncio
+async def test_cancelled_task_awaiting_an_async_policy_propagates() -> None:
+    """A task cancelled while the service awaits the policy propagates."""
+
+    class _BlockingPolicy:
+        async def evaluate(self, query: str) -> PolicyDecision:
+            await asyncio.sleep(30)
+            raise AssertionError("unreachable")
+
+    service = RagApplicationService(_BlockingPolicy(), FakeRetriever(), FakeGenerator())
+    task = asyncio.create_task(service.answer(request("How should Lipitor be stored?")))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task

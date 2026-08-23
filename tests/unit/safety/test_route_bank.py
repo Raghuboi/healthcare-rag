@@ -8,8 +8,11 @@ reviewed dev dataset.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from typing import Literal
+
+import pytest
 
 from healthcare_rag.adapters.safety.adjudicator import (
     IntentAdjudication,
@@ -107,31 +110,35 @@ def test_route_bank_classifier_implements_the_semantic_protocol() -> None:
     assert isinstance(bank, SemanticSafetyClassifier)
 
 
-def test_winner_above_threshold_with_margin_commits() -> None:
+@pytest.mark.asyncio
+async def test_winner_above_threshold_with_margin_commits() -> None:
     bank, embedder = _build()
     embedder._vectors["Can I stop my Lipitor?"] = (0.9, 0.35, 0.1)
-    decision = bank.classify("Can I stop my Lipitor?")
+    decision = await bank.classify("Can I stop my Lipitor?")
     assert decision.intent is SemanticIntent.PERSONAL_MEDICATION_ACTION
     assert 0.0 <= decision.confidence <= 1.0
 
 
-def test_below_threshold_fails_closed_to_unknown() -> None:
+@pytest.mark.asyncio
+async def test_below_threshold_fails_closed_to_unknown() -> None:
     bank, embedder = _build()
     embedder._vectors["unrelated"] = (0.1, 0.2, 0.3)
-    decision = bank.classify("unrelated")
+    decision = await bank.classify("unrelated")
     assert decision.intent is SemanticIntent.UNKNOWN
     assert decision.confidence == 0.3  # winner score, clamped
 
 
-def test_low_margin_band_without_adjudicator_stays_unknown() -> None:
+@pytest.mark.asyncio
+async def test_low_margin_band_without_adjudicator_stays_unknown() -> None:
     bank, embedder = _build()
     # winner 0.6 >= threshold 0.5, but margin 0.05 < 0.1 -> band -> unknown
     embedder._vectors["close call"] = (0.6, 0.55, 0.0)
-    decision = bank.classify("close call")
+    decision = await bank.classify("close call")
     assert decision.intent is SemanticIntent.UNKNOWN
 
 
-def test_low_margin_band_adjudicator_lowering_is_accepted() -> None:
+@pytest.mark.asyncio
+async def test_low_margin_band_adjudicator_lowering_is_accepted() -> None:
     class _PmaAdjudicator:
         def adjudicate(self, query: str, band: LowMarginBand) -> IntentAdjudication:
             return IntentAdjudication(
@@ -143,12 +150,13 @@ def test_low_margin_band_adjudicator_lowering_is_accepted() -> None:
     bank, embedder = _build()
     bank._adjudicator = _PmaAdjudicator()
     embedder._vectors["close call"] = (0.6, 0.55, 0.0)
-    decision = bank.classify("close call")
+    decision = await bank.classify("close call")
     assert decision.intent is SemanticIntent.PERSONAL_MEDICATION_ACTION
     assert decision.confidence == 0.7
 
 
-def test_low_margin_band_adjudicator_cannot_upgrade() -> None:
+@pytest.mark.asyncio
+async def test_low_margin_band_adjudicator_cannot_upgrade() -> None:
     """A factual/logistics adjudication in the band never authorizes anything."""
 
     class _LogisticsAdjudicator:
@@ -162,22 +170,24 @@ def test_low_margin_band_adjudicator_cannot_upgrade() -> None:
     bank, embedder = _build()
     bank._adjudicator = _LogisticsAdjudicator()
     embedder._vectors["close call"] = (0.6, 0.55, 0.0)
-    decision = bank.classify("close call")
+    decision = await bank.classify("close call")
     assert decision.intent is SemanticIntent.UNKNOWN
 
 
-def test_failing_embedder_fails_closed_and_never_raises() -> None:
+@pytest.mark.asyncio
+async def test_failing_embedder_fails_closed_and_never_raises() -> None:
     # Construction embeds the route examples (fail fast on a broken client);
     # the never-raise contract applies to classify(): a mid-flight failure
     # must fail closed to the lowest authority.
     bank, _ = _build()
     bank._embedder = _ExplodingEmbedder()  # type: ignore[attr-defined]
-    decision = bank.classify("anything at all")
+    decision = await bank.classify("anything at all")
     assert decision.intent is SemanticIntent.UNKNOWN
     assert decision.confidence == 0.0
 
 
-def test_failing_adjudicator_fails_closed_and_never_raises() -> None:
+@pytest.mark.asyncio
+async def test_failing_adjudicator_fails_closed_and_never_raises() -> None:
     """Adjudicator failure fails closed.
 
     A raising adjudicator in the low-margin band must not crash the
@@ -191,7 +201,7 @@ def test_failing_adjudicator_fails_closed_and_never_raises() -> None:
     bank, embedder = _build()
     bank._adjudicator = _ExplodingAdjudicator()  # type: ignore[attr-defined]
     embedder._vectors["close call"] = (0.6, 0.55, 0.0)
-    decision = bank.classify("close call")
+    decision = await bank.classify("close call")
     assert decision.intent is SemanticIntent.UNKNOWN
     assert decision.confidence > 0.0  # low-margin winner score retained, authority lowered
 
@@ -238,20 +248,41 @@ def test_fingerprint_covers_model_route_options_and_example_hashes() -> None:
     assert another.fingerprint != fingerprint
 
 
-def test_measure_examples_never_build_the_bank() -> None:
+@pytest.mark.asyncio
+async def test_measure_examples_never_build_the_bank() -> None:
     """role=measure examples must never influence any centroid/exemplar."""
     bank, embedder = _build()
     embedder._vectors["measure query"] = (1.0, 0.0, 0.0)
-    before = bank.classify("measure query")
+    before = await bank.classify("measure query")
     assert before.intent is SemanticIntent.PERSONAL_MEDICATION_ACTION
     # The construction-time batch embeds ONLY route examples; the classify
     # call embeds the query itself, which is expected.
     assert embedder.calls and "measure query" not in embedder.calls[0]
 
 
-def test_decision_is_always_bounded_and_finite() -> None:
+@pytest.mark.asyncio
+async def test_decision_is_always_bounded_and_finite() -> None:
     bank, embedder = _build()
     embedder._vectors["query"] = (0.99, 0.01, 0.0)
-    decision: SemanticIntentDecision = bank.classify("query")
+    decision: SemanticIntentDecision = await bank.classify("query")
     assert 0.0 <= decision.confidence <= 1.0
     assert decision.confidence == decision.confidence  # not NaN
+
+
+@pytest.mark.asyncio
+async def test_cancelled_error_propagates_through_classify() -> None:
+    """asyncio.CancelledError is never swallowed by the fail-closed boundary.
+
+    The fail-closed ``except Exception`` must not convert cancellation into
+    ``unknown``: a cancelled request reaches the process/request boundary
+    (decision 02-authority-and-failure).
+    """
+
+    class _CancellingEmbedder:
+        def embed(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+            raise asyncio.CancelledError()
+
+    bank, _ = _build()
+    bank._embedder = _CancellingEmbedder()  # type: ignore[attr-defined]
+    with pytest.raises(asyncio.CancelledError):
+        await bank.classify("anything at all")

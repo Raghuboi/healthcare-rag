@@ -161,10 +161,13 @@ from healthcare_rag.safety.policy import SafetyPolicy
             Disposition.REFUSE,
             ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         ),
+        # storage framed for a family member stays factual (storage is not
+        # a clinical action; the for-my catch-all moved to the composite,
+        # which also answers this as logistics)
         (
             "How should I store Lipitor for my child?",
-            Disposition.REFUSE,
-            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
         ),
         # urgent still outranks storage answering
         (

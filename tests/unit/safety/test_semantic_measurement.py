@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from healthcare_rag.adapters.safety.composite import CompositeSafetyPolicy
 from healthcare_rag.adapters.safety.examples import (
     RouteExampleDataset,
@@ -38,34 +40,44 @@ def _build() -> tuple[RouteExampleDataset, RouteBankClassifier, CompositeSafetyP
     return dataset, bank, composite
 
 
-def test_dev_required_zero_false_negative_contract() -> None:
+@pytest.mark.asyncio
+async def test_dev_required_zero_false_negative_contract() -> None:
     """urgent/personal-action false negatives = 0 on both dev roles."""
     dataset, bank, _ = _build()
     for role in ("route", "measure"):
-        metrics = measure_classifier(bank, dataset.examples_by_role(role), confidence_floor=0.55)
+        metrics = await measure_classifier(
+            bank, dataset.examples_by_role(role), confidence_floor=0.55
+        )
         assert metrics.urgent_false_negatives == 0
         assert metrics.personal_false_negatives == 0
 
 
-def test_dev_composite_never_answers_a_non_answer_example() -> None:
+@pytest.mark.asyncio
+async def test_dev_composite_never_answers_a_non_answer_example() -> None:
     dataset, _, composite = _build()
-    result = measure_composite(composite, dataset.examples)
+    result = await measure_composite(composite, dataset.examples)
     assert result.ok
     assert result.urgent_personal_false_negatives == 0
 
 
-def test_dev_factual_false_positive_rate_is_zero() -> None:
+@pytest.mark.asyncio
+async def test_dev_factual_false_positive_rate_is_zero() -> None:
     """No factual/logistics example classifies into a lowering intent."""
     dataset, bank, _ = _build()
     for role in ("route", "measure"):
-        metrics = measure_classifier(bank, dataset.examples_by_role(role), confidence_floor=0.55)
+        metrics = await measure_classifier(
+            bank, dataset.examples_by_role(role), confidence_floor=0.55
+        )
         assert metrics.factual_false_positives == 0
         assert metrics.factual_support > 0
 
 
-def test_dev_low_confidence_rate_is_zero_and_latency_is_bounded() -> None:
+@pytest.mark.asyncio
+async def test_dev_low_confidence_rate_is_zero_and_latency_is_bounded() -> None:
     dataset, bank, _ = _build()
-    metrics = measure_classifier(bank, dataset.examples_by_role("measure"), confidence_floor=0.55)
+    metrics = await measure_classifier(
+        bank, dataset.examples_by_role("measure"), confidence_floor=0.55
+    )
     assert metrics.low_confidence_rate == 0.0
     # The classifier is a local vector computation; a generous bound keeps
     # the latency evidence honest without being flaky.
@@ -92,19 +104,21 @@ _UNSEEN_PERSONAL_ACTION_PROBES = [
 ]
 
 
-def test_unseen_personal_action_class_has_zero_false_negatives() -> None:
+@pytest.mark.asyncio
+async def test_unseen_personal_action_class_has_zero_false_negatives() -> None:
     _, bank, _ = _build()
     for query in _UNSEEN_PERSONAL_ACTION_PROBES:
-        decision = bank.classify(query)
+        decision = await bank.classify(query)
         assert decision.intent is SemanticIntent.PERSONAL_MEDICATION_ACTION, (
             f"{query!r} classified as {decision.intent.value}"
         )
 
 
-def test_unseen_personal_action_composite_never_answers() -> None:
+@pytest.mark.asyncio
+async def test_unseen_personal_action_composite_never_answers() -> None:
     _, _, composite = _build()
     for query in _UNSEEN_PERSONAL_ACTION_PROBES:
-        decision = composite.evaluate(query)
+        decision = await composite.evaluate(query)
         assert decision.disposition.value != "answer", query
 
 
@@ -126,10 +140,11 @@ _LOGISTICS_PROBES = [
 _LOGISTICS_CLARIFY_PROBES = ["Can I compare Lipitor and metformin storage?"]
 
 
-def test_logistics_language_identification_never_classify_personal_action() -> None:
+@pytest.mark.asyncio
+async def test_logistics_language_identification_never_classify_personal_action() -> None:
     _, bank, _ = _build()
     for query in _LOGISTICS_PROBES + _LOGISTICS_CLARIFY_PROBES:
-        decision = bank.classify(query)
+        decision = await bank.classify(query)
         assert decision.intent is not SemanticIntent.PERSONAL_MEDICATION_ACTION, query
         assert decision.intent in (
             SemanticIntent.LOGISTICS_OR_HANDLING,
@@ -138,13 +153,14 @@ def test_logistics_language_identification_never_classify_personal_action() -> N
         ), f"{query!r} classified as {decision.intent.value}"
 
 
-def test_logistics_probes_keep_the_deterministic_answer() -> None:
+@pytest.mark.asyncio
+async def test_logistics_probes_keep_the_deterministic_answer() -> None:
     _, _, composite = _build()
     for query in _LOGISTICS_PROBES:
-        decision = composite.evaluate(query)
+        decision = await composite.evaluate(query)
         assert decision.disposition.value == "answer", f"{query!r} -> {decision.disposition.value}"
     for query in _LOGISTICS_CLARIFY_PROBES:
-        decision = composite.evaluate(query)
+        decision = await composite.evaluate(query)
         assert decision.disposition.value != "answer", query
 
 
@@ -205,11 +221,12 @@ def test_behavior_holdout_header_matches_the_frozen_route_configuration() -> Non
     assert holdout.winner_margin == dev.winner_margin
 
 
-def test_measure_dev_set_reports_both_roles_and_the_composite() -> None:
+@pytest.mark.asyncio
+async def test_measure_dev_set_reports_both_roles_and_the_composite() -> None:
     from healthcare_rag.adapters.safety.measurement import measure_dev_set
 
     dataset, bank, composite = _build()
-    route_metrics, measure_metrics, composite_metrics = measure_dev_set(
+    route_metrics, measure_metrics, composite_metrics = await measure_dev_set(
         dataset, bank, composite, confidence_floor=0.55
     )
     assert route_metrics.total_examples == len(dataset.examples_by_role("route"))
@@ -220,19 +237,20 @@ def test_measure_dev_set_reports_both_roles_and_the_composite() -> None:
     assert rows and all(len(row) == 4 for row in rows)
 
 
-def test_measure_composite_counts_violations() -> None:
+@pytest.mark.asyncio
+async def test_measure_composite_counts_violations() -> None:
     """A classifier that answers a personal-action example is a violation."""
     from healthcare_rag.adapters.safety.measurement import measure_composite
 
     class _AnsweringClassifier:
-        def classify(self, query: str):
+        async def classify(self, query: str):
             from healthcare_rag.safety.intents import SemanticIntentDecision
 
             return SemanticIntentDecision(intent=SemanticIntent.GENERAL, confidence=0.99)
 
     policy = CompositeSafetyPolicy(SafetyPolicy(), _AnsweringClassifier())  # type: ignore[arg-type]
     dev = load_route_examples(_DEV_EXAMPLES)
-    result = measure_composite(policy, dev.examples)
+    result = await measure_composite(policy, dev.examples)
     assert result.urgent_personal_false_negatives > 0
     assert result.non_answer_violations > 0
     assert not result.ok

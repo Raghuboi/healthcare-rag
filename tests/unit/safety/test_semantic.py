@@ -38,7 +38,7 @@ def test_semantic_classifier_model_rejects_empty_id() -> None:
 class _DeterministicNoopClassifier:
     """No-op SemanticSafetyClassifier stand-in: a fixed low-authority decision."""
 
-    def classify(self, query: str) -> SemanticIntentDecision:
+    async def classify(self, query: str) -> SemanticIntentDecision:
         return SemanticIntentDecision(intent=SemanticIntent.GENERAL, confidence=0.5)
 
 
@@ -53,8 +53,9 @@ def test_semantic_safety_classifier_protocol_rejects_non_conforming_object() -> 
     assert not isinstance(NotAClassifier(), SemanticSafetyClassifier)
 
 
-def test_noop_classifier_returns_a_valid_decision() -> None:
-    decision = _DeterministicNoopClassifier().classify("how should I store Lipitor?")
+@pytest.mark.asyncio
+async def test_noop_classifier_returns_a_valid_decision() -> None:
+    decision = await _DeterministicNoopClassifier().classify("how should I store Lipitor?")
     assert decision.intent is SemanticIntent.GENERAL
     assert 0 <= decision.confidence <= 1
 
