@@ -117,7 +117,7 @@ def _corpus_resource(kind: str) -> Path:
     packaged = resources.files("healthcare_rag").joinpath("corpus", kind)
     if packaged.is_file() or packaged.is_dir():
         return Path(str(packaged))
-    checkout = Path(__file__).resolve().parents[4] / kind
+    checkout = Path(__file__).resolve().parents[4] / "corpus" / kind
     if checkout.exists():
         return checkout
     raise FileNotFoundError(f"runtime corpus resource not found for {kind!r}")
@@ -295,7 +295,7 @@ async def _probe_accepted_profile(query: str) -> dict[str, object]:
     )
 
     profile = LexicalBaselineProfileV1()
-    index = load_local_corpus(_corpus_resource("data"), _corpus_resource("docs"))
+    index = load_local_corpus(_corpus_resource("chunks"), _corpus_resource("sources"))
     retriever = PlannedBM25Retriever(
         index,
         limit=profile.retrieval_limit,
