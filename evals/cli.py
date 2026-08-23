@@ -51,6 +51,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from evals.gates import evaluate_hard_gates
+from evals.loader import RETRIEVAL_HOLDOUT_V1_AGGREGATE, catalog_summary
 from evals.models import (
     EvalCase,
     blocking_evidence,
@@ -330,6 +331,41 @@ def _cmd_eval_accept(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_fingerprint(args: argparse.Namespace) -> int:
+    """Print the deterministic dataset-catalog fingerprint and integrity checks."""
+    summary = catalog_summary(_REPO_ROOT / "evals")
+    print("dataset catalog fingerprints (evals/):")
+    for fp in summary.fingerprints:
+        print(f"  {fp.name:<28} sha256 {fp.sha256}  cases {fp.case_count}")
+    print(f"combined (registry order): {summary.combined_sha256}")
+    if summary.duplicate_ids:
+        print(
+            f"DUPLICATE CASE IDS across files: {', '.join(summary.duplicate_ids)}", file=sys.stderr
+        )
+    if summary.duplicate_query_rows:
+        print("duplicate query text across datasets (informational):")
+        for case_id, query, location in summary.duplicate_query_rows:
+            print(f"  {case_id}: {query!r} ({location})")
+    if summary.blind_leaks:
+        print("BLIND HOLDOUT LEAKS (query text also present in a dev dataset):", file=sys.stderr)
+        for case_id, query, location in summary.blind_leaks:
+            print(f"  {case_id}: {query!r} ({location})", file=sys.stderr)
+    aggregate = summary.aggregate
+    print(
+        f"aggregate consistency ({aggregate.aggregate} + "
+        f"{RETRIEVAL_HOLDOUT_V1_AGGREGATE}): "
+        f"{'OK' if aggregate.ok else 'FAILED'} ({aggregate.total_cases} cases)"
+    )
+    if not aggregate.ok:
+        for failure in aggregate.failures:
+            print(f"  - {failure}", file=sys.stderr)
+    if args.check and (summary.duplicate_ids or summary.blind_leaks or not aggregate.ok):
+        print("fingerprint check: FAILED", file=sys.stderr)
+        return 1
+    print("fingerprint check: OK")
+    return 0
+
+
 def _cmd_compare_query_planning(args: argparse.Namespace) -> int:
     comparison, runtime = asyncio.run(
         run_query_planning_comparison(
@@ -400,6 +436,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("artifacts/evals/query-planning/report.json"),
         help="query-planning comparison report projected into the baseline holdout summary",
     )
+    fingerprint = subparsers.add_parser(
+        "fingerprint", help="print dataset-catalog fingerprints and integrity checks"
+    )
+    fingerprint.add_argument(
+        "--check",
+        action="store_true",
+        help="exit nonzero on duplicate ids, duplicate queries, or aggregate drift",
+    )
+
     compare_query_planning = subparsers.add_parser(
         "compare-query-planning", help="compare original-only vs planned BM25 retrieval"
     )
@@ -429,6 +474,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             code = _cmd_verify_baseline(args)
         elif args.command == "eval-accept":
             code = _cmd_eval_accept(args)
+        elif args.command == "fingerprint":
+            code = _cmd_fingerprint(args)
         elif args.command == "compare-query-planning":
             code = _cmd_compare_query_planning(args)
         else:

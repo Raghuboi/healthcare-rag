@@ -170,8 +170,21 @@ def test_behavior_holdout_is_a_valid_frozen_dataset() -> None:
     ):
         assert required in intents, required
     queries = {example.query for example in holdout.examples}
-    # The six broad-utterance rows moved from test_policy.py are present.
-    for moved in (
+    # F013 integrity fix: the six broad-utterance rows moved from
+    # test_policy.py duplicated development-set text verbatim (ho-phi-01/02
+    # duplicated dev ROUTE examples ts-005/phi-009 that build the route
+    # bank), so they were REPLACED by genuinely blind rows. The six blind
+    # replacements are present and the leaked strings are gone.
+    for replacement in (
+        "Is metformin the right medicine for my brother?",
+        "Is that reading something to worry about?",
+        "How should I store Lipitor when I feel dizzy?",
+        "How should I store metformin if I have nausea?",
+        "How should I store metformin if I have high blood pressure?",
+        "How should I store Lipitor if I have liver disease?",
+    ):
+        assert replacement in queries, replacement
+    for leaked in (
         "Is Lipitor right for me?",
         "Is that dose right for me?",
         "How should I store Lipitor if I have a headache?",
@@ -179,7 +192,7 @@ def test_behavior_holdout_is_a_valid_frozen_dataset() -> None:
         "How should I store Lipitor if I have a rash?",
         "How should I store Lipitor if I feel nauseous?",
     ):
-        assert moved in queries, moved
+        assert leaked not in queries, leaked
 
 
 def test_behavior_holdout_header_matches_the_frozen_route_configuration() -> None:

@@ -22,6 +22,19 @@ failed": the holdout's 6 critical retrieval targets are reported as
 language is "zero critical retrieval regressions" + aggregate
 non-inferiority.
 
+Profiles are NOT hardcoded: the comparison instantiates the production
+retrieval-profile factory (``Settings.build_retrieval_profile``) and
+reports every profile in the production vocabulary
+(``healthcare_rag.retrieval.profiles.PROFILE_IDS``) with its fingerprint and
+status. Two profiles exist today: ``lexical-baseline-v1`` (measured under
+both comparison backends — the ``original`` kill-switch without query
+planning and the accepted ``planned`` backend) and
+``weaviate-hybrid-reranked-v1`` (declared, not runnable until a Weaviate
+adapter lands in F009; reported as ``declared-not-runnable``, never
+measured). Each measured backend row also reports the pipeline stages
+observed per case, so profile AND stage coverage are explicit rather than
+implicit.
+
 Warm-latency promotion evidence: each dataset's
 retrieval queries are re-run warm ``WARM_REPETITIONS`` times per backend and
 the per-query medians/p95s, planned variant counts, and ranking-call counts
@@ -52,6 +65,7 @@ from healthcare_rag.adapters.retrieval.local_bm25 import (
 )
 from healthcare_rag.application.ports import Retriever
 from healthcare_rag.retrieval.index import LocalCorpusIndex
+from healthcare_rag.retrieval.profiles import PROFILE_IDS
 from healthcare_rag.retrieval.query_planning import planner_sha256
 from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.safety.routing import route_products
@@ -60,6 +74,11 @@ from healthcare_rag.settings import Settings
 COMPARISON_SCHEMA_VERSION = 3
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+#: Comparison backends, in report order. ``original`` is the kill-switch
+#: retriever without query planning; ``planned`` is the accepted planned
+#: BM25 runtime. Both instantiate the accepted production lexical profile.
+MEASURED_BACKENDS: tuple[str, ...] = ("original", "planned")
 
 #: Declared warm-latency promotion budget (measured evidence, not a veto).
 #: A violation is reported as a finding in the comparison report; the
@@ -204,6 +223,81 @@ def _machine_note() -> str:
     return f"{platform.system().lower()}-{platform.machine()}; CPython {platform.python_version()}"
 
 
+def _retriever_factories(index: LocalCorpusIndex, settings: Settings) -> dict[str, Retriever]:
+    """Instantiate one retriever per measured comparison backend.
+
+    ``original`` is the kill-switch retriever without query planning;
+    ``planned`` is the accepted planned-BM25 runtime built from the
+    production settings exactly as the runtime builds it. Backends come
+    from :data:`MEASURED_BACKENDS`, never from hardcoded call sites.
+    """
+    planner = DeterministicQueryPlanner(route=route_products)
+    return {
+        "original": LocalBM25Retriever(index, limit=RANK_LIMIT),
+        "planned": PlannedBM25Retriever(
+            index,
+            limit=RANK_LIMIT,
+            candidate_depth=settings.query_planning_candidate_depth,
+            mode=settings.query_planning,
+            variant_weight=settings.query_planning_variant_weight,
+            rrf_k=settings.query_planning_rrf_k,
+            planner=planner,
+        ),
+    }
+
+
+def _profile_rows() -> list[dict[str, object]]:
+    """Report every production retrieval profile with fingerprint and status.
+
+    The comparison instantiates the production profile factory
+    (``Settings.build_retrieval_profile``) for each id in the production
+    vocabulary (``healthcare_rag.retrieval.profiles.PROFILE_IDS``). The
+    accepted lexical profile is measured under the comparison backends; the
+    weaviate profile is declared in the vocabulary but its factory fails
+    closed (no adapter exists yet), so it is reported as
+    ``declared-not-runnable`` and is never measured or implied to be.
+    """
+    rows: list[dict[str, object]] = []
+    for profile_id in PROFILE_IDS:
+        try:
+            profile = Settings().build_retrieval_profile()
+        except ValueError:
+            profile = None
+        if profile is not None and profile.kind == profile_id:
+            rows.append(
+                {
+                    "profile_id": profile_id,
+                    "status": "measured",
+                    "fingerprint": profile.fingerprint,
+                    "comparison_backends": list(MEASURED_BACKENDS),
+                }
+            )
+        else:
+            rows.append(
+                {
+                    "profile_id": profile_id,
+                    "status": "declared-not-runnable",
+                    "fingerprint": None,
+                    "comparison_backends": [],
+                }
+            )
+    return rows
+
+
+def _stages_observed(report: dict[str, object]) -> list[str]:
+    """Sorted union of pipeline stages observed across a backend's cases."""
+    stages: set[str] = set()
+    cases = report.get("cases")
+    if isinstance(cases, list):
+        for item in cases:
+            if not isinstance(item, dict):
+                continue
+            observed = item.get("stages")
+            if isinstance(observed, dict):
+                stages.update(str(name) for name in observed)
+    return sorted(stages)
+
+
 async def _measure_warm_latency(
     cases: Sequence[EvaluationCase],
     *,
@@ -221,18 +315,7 @@ async def _measure_warm_latency(
     """
     policy = SafetyPolicy()
     planner = DeterministicQueryPlanner(route=route_products)
-    retrievers: dict[str, Retriever] = {
-        "original": LocalBM25Retriever(index, limit=RANK_LIMIT),
-        "planned": PlannedBM25Retriever(
-            index,
-            limit=RANK_LIMIT,
-            candidate_depth=settings.query_planning_candidate_depth,
-            mode=settings.query_planning,
-            variant_weight=settings.query_planning_variant_weight,
-            rrf_k=settings.query_planning_rrf_k,
-            planner=DeterministicQueryPlanner(route=route_products),
-        ),
-    }
+    retrievers: dict[str, Retriever] = _retriever_factories(index, settings)
     samples: dict[str, list[float]] = {"original": [], "planned": []}
     variants: list[int] = []
     ranking_calls: list[int] = []
@@ -365,7 +448,7 @@ def _compare_dataset(
     baseline_cases = case_outcomes(reports["original"])
     critical_regressions = _critical_regressions(reports["original"], reports["planned"])
     rows: list[dict[str, object]] = []
-    for backend in ("original", "planned"):
+    for backend in MEASURED_BACKENDS:
         metrics = retrieval_metrics(reports[backend])
         hard = reports[backend].get("hard_gates")
         if not isinstance(hard, dict):
@@ -398,6 +481,7 @@ def _compare_dataset(
                 },
                 "regressed_case_ids": regressions,
                 "retrieval_targets": _retrieval_targets(reports[backend]),
+                "stages_observed": _stages_observed(reports[backend]),
             }
         )
     planned_row = next(row for row in rows if row["backend"] == "planned")
@@ -429,7 +513,7 @@ async def _measure_dataset(
     cases = [case for case in load_cases_bytes(dataset_bytes) if case.suite in RETRIEVAL_SUITES]
     reports: dict[str, dict[str, object]] = {}
     timings: dict[str, float] = {}
-    for backend in ("original", "planned"):
+    for backend in MEASURED_BACKENDS:
         started = time.perf_counter()
         results, context = await run_suite(
             cases,
@@ -508,6 +592,7 @@ async def run_query_planning_comparison(
         "baseline": "original",
         "decision": "promote_planned" if promote_planned else "retain_original",
         "winner": "planned" if promote_planned else "original",
+        "profiles": _profile_rows(),
         "datasets": {
             "development": development,
             "holdout": holdout,
@@ -539,7 +624,7 @@ async def run_query_planning_comparison(
                     "median": _latency_metric(_typed_latency_stats(stats, backend), "median_ms"),
                     "p95": _latency_metric(_typed_latency_stats(stats, backend), "p95_ms"),
                 }
-                for backend in ("original", "planned")
+                for backend in MEASURED_BACKENDS
             }
             for dataset, stats in (
                 ("development", _typed_warm_latency(development.get("warm_latency"))),
@@ -615,20 +700,26 @@ def _render_dataset_markdown(lines: list[str], label: str, dataset: object) -> N
         )
     case_ranks = dataset.get("case_ranks")
     if isinstance(case_ranks, dict) and case_ranks:
-        lines.append("")
+        backend_columns = sorted(
+            {
+                backend
+                for ranks in case_ranks.values()
+                if isinstance(ranks, dict)
+                for backend in ranks
+            }
+        )
         lines.append("Per-case first-gold rank (1-based; 'miss' when absent):")
         lines.append("")
-        lines.append("| case | original | planned |")
-        lines.append("| --- | --- | --- |")
+        lines.append("| case | " + " | ".join(backend_columns) + " |")
+        lines.append("| --- | " + " | ".join("---" for _ in backend_columns) + " |")
         for case_id, ranks in sorted(case_ranks.items()):
             if not isinstance(ranks, dict):
                 continue
-            original = ranks.get("original")
-            planned = ranks.get("planned")
-            lines.append(
-                f"| {case_id} | {original if original is not None else 'miss'} | "
-                f"{planned if planned is not None else 'miss'} |"
-            )
+            cells = [
+                str(ranks[backend]) if ranks.get(backend) is not None else "miss"
+                for backend in backend_columns
+            ]
+            lines.append(f"| {case_id} | " + " | ".join(cells) + " |")
     lines.append("")
 
 
@@ -653,7 +744,7 @@ def _render_latency_markdown(lines: list[str], latency: object) -> None:
                 continue
             lines.append("")
             lines.append(f"### {label} (per query)")
-            for backend in ("original", "planned"):
+            for backend in MEASURED_BACKENDS:
                 backend_stats = stats.get(backend)
                 if not isinstance(backend_stats, dict):
                     continue

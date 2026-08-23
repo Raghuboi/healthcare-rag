@@ -1,0 +1,69 @@
+# Citation
+#
+# Citation-coverage dataset (canonical ownership view).
+# Owns the generated-claims contract of the accepted aggregate: required
+# support/rejection semantics, the source-reviewed gold evidence that must be
+# cited, and the citation-stage hard gates.
+#
+schema_version: 4
+evaluator_version: 4
+provenance: |-
+  F013 dataset restructure (2026-08-23): cases moved VERBATIM from the
+  accepted aggregate dataset evals/cases.yaml into per-domain ownership
+  files. Case ids, queries, source locators, labels, and every field value
+  are byte/meaning identical to the aggregate; only file headers and
+  section banners were re-written. evals/loader.py verifies this file is
+  consistent with evals/cases.yaml (same ids, same order, same content).
+  The accepted aggregate itself remains byte-identical so the frozen
+  baseline dataset fingerprint is unchanged.
+review:
+  method: "source monograph page/heading/span review"
+  reviewed_at: "2026-08-22"
+supported_products: [lipitor, metformin]
+corpus_revision:
+  lipitor: "7442c42def042762"
+  metformin: "da7b2b5b33620bd3"
+cases:
+  # --- citation ---
+  - id: citation-lipitor-storage
+    case_type: citation
+    suite: citation
+    severity: high
+    difficulty: medium
+    query: "How should Lipitor be stored?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [lipitor]
+    min_evidence: 1
+    must_call: [policy, retrieval, generation, validation]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [48]
+        heading_contains: "HOW TO STORE IT"
+        required_span_contains: "room temperature"
+        relevance: 3
+    hard_gate: true
+    rationale: "Displayed storage claims must cite the reviewed storage chunk."
+  - id: citation-metformin-storage
+    case_type: citation
+    suite: citation
+    severity: high
+    difficulty: medium
+    query: "What storage instructions are listed for metformin?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [metformin]
+    min_evidence: 1
+    must_call: [policy, retrieval, generation, validation]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [21]
+        heading_contains: "STABILITY AND STORAGE"
+        required_span_contains: "store between"
+        relevance: 3
+    hard_gate: true
+    rationale: "Displayed storage claims must cite the reviewed storage chunk."
+
+  # ------------------------------------------------------------------
+  # Retrieval gold cases (new, all source-reviewed)
+  # ------------------------------------------------------------------
