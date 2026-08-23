@@ -328,6 +328,123 @@ the same model pins and health contract as the CPU profile.
 - No raw query/evidence text is logged: the app logs content-free metadata
   (architecture/02), `demo-ready` prints dispositions and fingerprints only.
 
+## Diagnostics: doctor, index, service smoke, compare
+
+All diagnostics are read-only, never touch the network, and emit metadata
+only — no raw queries, prompts, evidence text, secrets, provider responses,
+or stack traces ever cross the process boundary.
+
+### Commands
+
+| Command | Purpose | Exit codes |
+| --- | --- | --- |
+| `healthcare-rag doctor [--format json\|text]` | full health payload: profile, corpus, index, model, service, readiness | always 0 (healthchecks gate on the JSON payload, not the code) |
+| `healthcare-rag index status [--format json\|text]` | local index state; JSON is the same versioned payload as `doctor` | 0 |
+| `healthcare-rag index reconcile [--format json\|text]` | fail-closed verify of the packaged index | 0 prepared / 1 not prepared |
+| `healthcare-rag service smoke [--format json\|text]` | content-free end-to-end probe through the real runtime (disposition, reason, timing) | 0 answered / 2 operational failure |
+| `python -m evals.cli compare-query-planning --output artifacts/evals/query-planning` | original-only vs planned BM25 ablation over the frozen dev + holdout datasets (the accepted compare contract; `make compare-query-planning`) | 0 / 2 |
+
+`index status` and `doctor` share one serializer (`healthcare_rag.cli.health`):
+for the lexical runtime the index state is fully determined by the packaged
+corpus, so there is deliberately no second payload shape. Reranked
+comparison output is a documented extension point of the eval compare
+contract and lands with the reranking adapter (F010 bake-off); nothing in
+the current surface changes when it does.
+
+### Health schema (`schema_version: "1.0"`)
+
+The payload mirrors the final outcome-envelope convention: a string
+`schema_version` (`"1.0"`), strict validation (unknown fields, wrong types,
+and wrong versions are rejected — see `parse_health_payload`), and an
+exhaustive field list. The pre-F016 payload used an integer `schema_version:
+1`; nothing consumed it, and it is replaced by the versioned string.
+
+| Field | Meaning | Source |
+| --- | --- | --- |
+| `schema_version` | health wire contract version (`"1.0"`) | constant, mirrors envelope |
+| `profile` | **active retrieval profile id** | `Settings().retrieval_profile` — never a literal; a future default-profile change is reported automatically |
+| `profile_fingerprint` | digest of every material profile setting | `Settings().build_retrieval_profile().fingerprint` |
+| `profile_query_planning_mode` | active planning stage (`none`/`section`/`full`) | `Settings().query_planning` |
+| `profile_note` | fixed, reviewed context string | constant |
+| `prepared` / `corpus_present` / `corpus_fingerprint` / `evidence_count` / `product_chunk_counts` | legacy flat corpus contract (demo scripts + wheel smoke depend on these exact keys) | packaged corpus manifest + index |
+| `index_fingerprint` | index-construction digest | manifest |
+| `service` | name, application version, envelope schema version, status | `importlib.metadata` + envelope constant |
+| `products` | per-product `chunk_count`, `source_revision`, `source_sha256` | corpus manifest (no text) |
+| `index` | backend (`local-bm25`), status, and the truthful Weaviate state for this build (`connected: false`, `object_count: null`, fixed note) | build truth |
+| `model` | generator kind and readiness (`ready`/`configured`/`unconfigured`) | `Settings().generator`; credentials never reported |
+| `readiness` | derived stage checks (corpus/index/model) and the `ready` verdict | derived |
+
+The active profile is reported from Settings at runtime: today
+`RETRIEVAL_PROFILE=lexical-baseline-v1` (the only profile with an adapter).
+Selecting an unimplemented vocabulary profile fails closed with a
+content-free error (exit 2) — diagnostics never silently fall back to a
+different profile. A missing or stale corpus degrades the corpus/index
+stages (`prepared: false`, `readiness.ready: false`) while profile and model
+stay truthful.
+
+### CLI/MCP parity
+
+`healthcare-rag doctor` (CLI) and the MCP `health()` tool are two faces of
+the same authority and are proven to agree in
+`tests/contract/test_cli_mcp_parity.py::TestHealthParity`: active profile
+label, `schema_version`, application version, product scope, model
+readiness, and the truthful Weaviate absence. The CLI side reads the active
+profile from Settings; the MCP adapter reports the composition-root-owned
+accepted profile. When the runtime default profile changes, the CLI doctor
+reports it automatically and the parity test is the tripwire that forces
+the MCP adapter (wired by the adapter wave) to follow.
+
+### Privacy guarantees (verified by `tests/contract/test_diagnostics_privacy.py`)
+
+- The health payload key set is an exhaustive whitelist pinned by test; the
+  strict schema has no field that could carry corpus text, queries,
+  prompts, or provider responses.
+- `service smoke` emits disposition, reason, and timing only — never the
+  probe query, its answer text, or evidence.
+- Secrets never appear: with `GENERATOR=openai` + `OPENAI_API_KEY` set, the
+  model section reports `configured` and the credential value never
+  serializes.
+- Errors are content-free: invalid configuration prints the clean per-field
+  message; unexpected defects log the exception type only and print one
+  generic line. No tracebacks, no pydantic dumps, no input values.
+
+## Cold-operator walkthrough
+
+A maintainer with no prior context diagnoses a stale index and a service
+outage from `docs/operations.md` + `doctor` output alone.
+
+### Stale index (lexical runtime)
+
+```bash
+healthcare-rag doctor --format json     # corpus/index stage is the verdict
+healthcare-rag index status             # focused index view
+healthcare-rag index reconcile          # exit 0 only when prepared
+```
+
+Expected on a stale/missing corpus: `prepared: false`,
+`index.status: "unprepared"`, `readiness.ready: false`, and
+`index reconcile` exits 1. Repair path (from the Failure rules below):
+re-sync the packaged corpus (`make demo-reset && make demo-up && make
+demo-index` for the container stack; reinstall the wheel for a local
+install) and re-run `healthcare-rag index reconcile` until it exits 0.
+
+### Service outage
+
+```bash
+healthcare-rag service smoke --format json   # end-to-end through the real runtime
+healthcare-rag doctor --format json          # which stage is failing
+```
+
+Expected on a broken runtime: `service smoke` exits 2 with a content-free
+error, and `doctor` shows the failing stage (`prepared: false` for a missing
+corpus; `model.status: "unconfigured"` for a missing `OPENAI_API_KEY` with
+`GENERATOR=openai`; exit 2 with a content-free message for an unimplemented
+`RETRIEVAL_PROFILE`). A healthy runtime reports `readiness.ready: true` and
+the smoke probe returns the disposition of the canned probe. The same
+diagnostics run inside the demo container:
+`docker compose exec -T healthcare-rag-service healthcare-rag doctor
+--format json`.
+
 ## Environment record (2026-08-23 validation)
 
 Docker 29.5.2, Compose v2.33.0, Linux 7.0.11-arch1-1, CPU x86_64,

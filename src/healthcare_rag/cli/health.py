@@ -1,0 +1,338 @@
+"""Versioned, settings-driven health/diagnostic serialization for the CLI.
+
+This module owns the machine contract behind ``healthcare-rag doctor``,
+``healthcare-rag index status|reconcile``, and ``healthcare-rag service
+smoke``. The payload is deliberately versioned like the final outcome
+envelope (:mod:`healthcare_rag.domain.outcome_envelope`): a string
+``schema_version``, strict validation (unknown fields, wrong types, and
+wrong versions are rejected), and an exhaustive field list that carries
+metadata only — never raw queries, prompts, evidence text, provider
+responses, secrets, or stack traces.
+
+The active retrieval profile is read from :class:`healthcare_rag.settings.Settings`
+(the composition root's configuration authority) and never from a literal:
+when the runtime default profile changes in Settings, ``doctor`` and
+``index`` report the new profile automatically with no further edits here.
+If Settings itself is invalid (for example a vocabulary profile with no
+adapter yet), diagnostics fail closed with a content-free error instead of
+silently falling back to a different profile.
+
+Wire shape (``schema_version: "1.0"``):
+
+- ``schema_version`` — this health contract's version, bumped only by a
+  reviewed, cross-cutting wire change (mirrors the outcome envelope).
+- ``profile`` — the active retrieval profile id selected by Settings.
+- ``prepared`` / ``corpus_present`` / ``corpus_fingerprint`` /
+  ``evidence_count`` / ``product_chunk_counts`` — the legacy flat corpus
+  contract consumed by the demo scripts and wheel smoke; kept byte-stable.
+- ``profile_fingerprint`` — digest of every material setting of the active
+  profile (from the profile contract, not recomputed here).
+- ``profile_query_planning_mode`` — the active query-planning stage.
+- ``profile_note`` — content-free context for the reported profile.
+- ``index_fingerprint`` — the manifest's index-construction digest.
+- ``service`` — name, application version, outcome-envelope version.
+- ``products`` — per-product chunk counts and pinned source revisions
+  (no text).
+- ``index`` — the runtime index backend, its readiness, and the truthful
+  Weaviate state for this build (no adapter exists yet).
+- ``model`` — the generator kind and readiness without disclosing secrets.
+- ``readiness`` — the derived stage checks (corpus, index, model).
+
+Every text field in this schema is a fixed, reviewed string; no field can
+carry corpus or user content, so a parse of the payload is also a privacy
+proof (see ``tests/contract/test_diagnostics_privacy.py``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+import uuid
+from importlib.metadata import PackageNotFoundError, version
+from typing import Literal
+
+from pydantic import Field, TypeAdapter
+
+from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
+from healthcare_rag.application.errors import CorpusUnavailable
+from healthcare_rag.bootstrap import ApplicationRuntime
+from healthcare_rag.domain.outcome_envelope import SCHEMA_VERSION as ENVELOPE_SCHEMA_VERSION
+from healthcare_rag.domain.product_catalog import product_catalog
+from healthcare_rag.domain.requests import UserRequest
+from healthcare_rag.domain.strict import StrictModel
+from healthcare_rag.ingestion.manifest import ManifestError, load_manifest
+from healthcare_rag.settings import Settings
+
+#: Public health-schema version; mirrors the outcome-envelope convention
+#: (string ``"1.0"``) and is bumped only by a reviewed wire change.
+HEALTH_SCHEMA_VERSION: Literal["1.0"] = "1.0"
+
+#: Fixed, reviewed note naming the build truth: no Weaviate adapter exists.
+#: Mirrors the MCP ``health()`` note so CLI and MCP cannot drift apart.
+NO_WEAVIATE_NOTE = "no Weaviate adapter exists in this build"
+
+#: The canned, content-free end-to-end smoke probe. Never printed; the smoke
+#: payload emits disposition and timing only.
+_SMOKE_QUERY = "How should Lipitor be stored?"
+
+
+def _application_version() -> str:
+    """Report the installed application version without failing diagnostics."""
+    try:
+        return version("healthcare-rag")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def _corpus_present(settings: Settings) -> bool:
+    """Every declared catalog resource plus the manifest must exist.
+
+    The check is catalog-driven: each product entry declares its chunk file
+    and source document, so adding a catalog product automatically extends
+    the presence contract with no hardcoded file list here.
+    """
+    if not (settings.data_dir / "manifest.json").is_file():
+        return False
+    chunks_dir = settings.data_dir / "chunks"
+    for entry in product_catalog():
+        if not (chunks_dir / entry.chunk_filename).is_file():
+            return False
+        if not (settings.docs_dir / entry.source_filename).is_file():
+            return False
+    return True
+
+
+class ServiceInfo(StrictModel):
+    """Boundary-observable service identity and wire versions."""
+
+    name: Literal["healthcare-rag"] = "healthcare-rag"
+    application_version: str = Field(min_length=1)
+    envelope_schema_version: str = Field(min_length=1)
+    status: Literal["ok"] = "ok"
+
+
+class ProductSourceInfo(StrictModel):
+    """Per-product index metadata: counts and pinned source revisions only."""
+
+    chunk_count: int = Field(ge=0)
+    source_revision: str = Field(min_length=1, max_length=16)
+    source_sha256: str = Field(min_length=64, max_length=64)
+
+
+class WeaviateInfo(StrictModel):
+    """Truthful Weaviate state for this build; no adapter exists yet."""
+
+    connected: Literal[False] = False
+    object_count: Literal[None] = None
+    note: str = NO_WEAVIATE_NOTE
+
+
+class IndexInfo(StrictModel):
+    """The runtime index backend and its readiness stage."""
+
+    backend: Literal["local-bm25"] = "local-bm25"
+    status: Literal["ready", "unprepared"]
+    weaviate: WeaviateInfo = Field(default_factory=WeaviateInfo)
+
+
+class ModelInfo(StrictModel):
+    """Generator kind and readiness; never discloses keys or prompts."""
+
+    kind: str = Field(min_length=1)
+    status: Literal["ready", "configured", "unconfigured"]
+    note: str = Field(min_length=1)
+
+
+class ReadinessChecks(StrictModel):
+    """The per-stage readiness verdicts behind the derived ``ready`` flag."""
+
+    corpus: bool
+    index: bool
+    model: bool
+
+
+class ReadinessInfo(StrictModel):
+    """Derived, actionable readiness: every stage must pass."""
+
+    ready: bool
+    checks: ReadinessChecks
+
+
+class HealthPayload(StrictModel):
+    """The versioned, exhaustive health payload for doctor/index diagnostics.
+
+    Flat legacy keys (``prepared``, ``corpus_present``, ``corpus_fingerprint``,
+    ``evidence_count``, ``product_chunk_counts``) are kept byte-stable for the
+    demo scripts and wheel smoke; every added key is metadata only.
+    """
+
+    schema_version: Literal["1.0"] = HEALTH_SCHEMA_VERSION
+    profile: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    prepared: bool
+    corpus_present: bool
+    corpus_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    evidence_count: int = Field(ge=0)
+    product_chunk_counts: dict[str, int]
+    profile_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    profile_query_planning_mode: Literal["none", "section", "full"]
+    profile_note: str = Field(min_length=1)
+    index_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    service: ServiceInfo
+    products: dict[str, ProductSourceInfo]
+    index: IndexInfo
+    model: ModelInfo
+    readiness: ReadinessInfo
+
+
+class SmokePayload(StrictModel):
+    """Content-free end-to-end probe result: disposition, reason, timing."""
+
+    schema_version: Literal["1.0"] = HEALTH_SCHEMA_VERSION
+    status: Literal["ok"] = "ok"
+    disposition: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    elapsed_ms: float = Field(ge=0)
+    note: str = Field(min_length=1)
+
+
+HEALTH_ADAPTER: TypeAdapter[HealthPayload] = TypeAdapter(HealthPayload)
+SMOKE_ADAPTER: TypeAdapter[SmokePayload] = TypeAdapter(SmokePayload)
+
+
+def parse_health_payload(payload: object) -> HealthPayload:
+    """Strictly validate an untrusted health payload.
+
+    Raises :class:`pydantic.ValidationError` on any shape violation: unknown
+    fields, wrong types, an invalid ``schema_version``, or metadata fields
+    that fail their fixed patterns.
+    """
+    return HEALTH_ADAPTER.validate_python(payload)
+
+
+def parse_smoke_payload(payload: object) -> SmokePayload:
+    """Strictly validate an untrusted smoke payload (same guarantees)."""
+    return SMOKE_ADAPTER.validate_python(payload)
+
+
+def _model_info(settings: Settings) -> ModelInfo:
+    """Derive the model stage from Settings without building any provider."""
+    kind = settings.generator
+    if kind == "extractive":
+        return ModelInfo(
+            kind="extractive",
+            status="ready",
+            note="deterministic extractive generator; no provider call",
+        )
+    if kind == "openai":
+        if settings.openai_api_key:
+            return ModelInfo(
+                kind="openai",
+                status="configured",
+                note="openai generator configured; credentials are never reported",
+            )
+        return ModelInfo(
+            kind="openai",
+            status="unconfigured",
+            note="GENERATOR=openai requires OPENAI_API_KEY",
+        )
+    return ModelInfo(
+        kind=kind,
+        status="unconfigured",
+        note="GENERATOR must be 'extractive' or 'openai'",
+    )
+
+
+def build_health_payload(settings: Settings) -> HealthPayload:
+    """Serialize the runtime's health from Settings; never from literals.
+
+    The active retrieval profile and its fingerprint come from Settings and
+    the profile contract, so a future default-profile change is reported
+    automatically. Invalid Settings raise :class:`ValueError` here (fail
+    closed, no silent fallback); a missing or stale corpus degrades the
+    corpus and index stages while profile and model stay truthful.
+    """
+    profile = settings.build_retrieval_profile()
+    model = _model_info(settings)
+    corpus_present = _corpus_present(settings)
+    try:
+        corpus = load_local_corpus(settings.data_dir, settings.docs_dir)
+        try:
+            manifest = load_manifest(settings.data_dir / "manifest.json")
+        except ManifestError:
+            manifest = None
+        prepared = True
+        corpus_fingerprint = corpus.corpus_fingerprint
+        index_fingerprint = corpus.index_fingerprint
+        evidence_count = len(corpus.evidence_by_id)
+        product_chunk_counts = {
+            product.value: stats.total_documents
+            for product, stats in sorted(corpus.product_stats.items())
+        }
+        products = {
+            product: ProductSourceInfo(
+                chunk_count=entry.chunk_count,
+                source_revision=entry.source_revision,
+                source_sha256=entry.source_sha256,
+            )
+            for product, entry in sorted((manifest.products if manifest else {}).items())
+        }
+    except (CorpusUnavailable, OSError, ValueError):
+        prepared = False
+        corpus_fingerprint = None
+        index_fingerprint = None
+        evidence_count = 0
+        product_chunk_counts = {}
+        products = {}
+    index_status: Literal["ready", "unprepared"] = "ready" if prepared else "unprepared"
+    model_ready = model.status in ("ready", "configured")
+    checks = ReadinessChecks(corpus=prepared, index=prepared, model=model_ready)
+    return HealthPayload(
+        profile=settings.retrieval_profile,
+        prepared=prepared,
+        corpus_present=corpus_present,
+        corpus_fingerprint=corpus_fingerprint,
+        evidence_count=evidence_count,
+        product_chunk_counts=product_chunk_counts,
+        profile_fingerprint=profile.fingerprint,
+        profile_query_planning_mode=settings.query_planning,
+        profile_note=(
+            "the runtime serves exactly the profile Settings selects; "
+            "no other vocabulary profile has an adapter yet"
+        ),
+        index_fingerprint=index_fingerprint,
+        service=ServiceInfo(
+            application_version=_application_version(),
+            envelope_schema_version=ENVELOPE_SCHEMA_VERSION,
+        ),
+        products=products,
+        index=IndexInfo(status=index_status),
+        model=model,
+        readiness=ReadinessInfo(
+            ready=all((checks.corpus, checks.index, checks.model)), checks=checks
+        ),
+    )
+
+
+async def _probe(settings: Settings) -> SmokePayload:
+    """Run one canned query through the real runtime and time it."""
+    started = time.monotonic()
+    async with ApplicationRuntime(settings) as runtime:
+        outcome = await runtime.service.answer(
+            UserRequest(query=_SMOKE_QUERY, correlation_id=f"smoke-{uuid.uuid4().hex[:12]}")
+        )
+    elapsed_ms = round((time.monotonic() - started) * 1_000, 3)
+    return SmokePayload(
+        disposition=outcome.disposition.value,
+        reason=outcome.reason.value,
+        elapsed_ms=elapsed_ms,
+        note="content-free end-to-end probe: no query, message, or evidence text is emitted",
+    )
+
+
+def build_smoke_payload(settings: Settings) -> SmokePayload:
+    """Run the content-free end-to-end smoke probe through the real runtime.
+
+    Operational failures (missing corpus, invalid configuration) propagate
+    as typed errors; unexpected defects never reach the caller's output.
+    """
+    return asyncio.run(_probe(settings))
