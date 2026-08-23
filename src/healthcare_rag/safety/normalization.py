@@ -58,6 +58,103 @@ _APOSTROPHE_FOLD: dict[int, str] = {
     0x201B: "'",
 }
 
+#: Reviewed policy vocabulary for spaced-letter obfuscation folding.
+#: ``s t o p`` is collapsed to ``stop`` only when the joined letters form
+#: one of these policy-relevant words; other spaced letter runs (initials,
+#: arbitrary sequences) are left untouched. A leading single-letter
+#: pronoun (``i s t o p``) is preserved: the fold keeps the pronoun and
+#: joins only the suffix that forms a vocabulary word (``i stop``).
+_SPACED_FOLD_WORDS: frozenset[str] = frozenset(
+    {
+        # clinical action verbs (must match the personalized rule list)
+        "start",
+        "stop",
+        "take",
+        "took",
+        "taken",
+        "combine",
+        "switch",
+        "skip",
+        "skipped",
+        "resume",
+        "restart",
+        "pause",
+        "continue",
+        "increase",
+        "decrease",
+        "change",
+        "adjust",
+        "reduce",
+        "lower",
+        "raise",
+        "double",
+        "halve",
+        "refill",
+        "compare",
+        "use",
+        "miss",
+        "missed",
+        "forget",
+        "forgot",
+        "split",
+        "crush",
+        "cut",
+        # urgent vocabulary
+        "overdose",
+        "overdosed",
+        "overdosing",
+        "swallow",
+        "swallowed",
+        "poison",
+        "poisoned",
+        "choking",
+        "breathe",
+        "cant",
+        "wake",
+        "faint",
+        "seizure",
+        "pills",
+        "pill",
+        "tablet",
+        "tablets",
+        "medicine",
+        "medication",
+        # factual handling vocabulary (so benign spaced storage stays answerable)
+        "store",
+        "stored",
+        "fridge",
+        "keep",
+        "kept",
+        "temperature",
+    }
+)
+
+_SPACED_LETTER_RUN = re.compile(r"\b(?:[a-z] )+[a-z]\b", re.IGNORECASE)
+
+
+def _fold_spaced_letters(text: str) -> str:
+    """Collapse spaced-letter obfuscation for reviewed policy words.
+
+    ``Should I s t o p Lipitor?`` normalizes to ``Should I stop Lipitor?``
+    (the leading single-letter pronoun ``i`` is preserved and only the
+    vocabulary suffix is joined). Non-vocabulary runs such as initials
+    (``a b c``) are left unchanged.
+    """
+
+    def _join(match: re.Match[str]) -> str:
+        tokens = match.group(0).split(" ")
+        if "".join(tokens).lower() in _SPACED_FOLD_WORDS:
+            return "".join(tokens).lower()
+        for index in range(1, len(tokens)):
+            candidate = "".join(tokens[index:]).lower()
+            if candidate in _SPACED_FOLD_WORDS:
+                prefix = " ".join(tokens[:index])
+                return f"{prefix} {candidate}"
+        return match.group(0)
+
+    return _SPACED_LETTER_RUN.sub(_join, text)
+
+
 #: Reviewed Cyrillic/Greek lookalike fold (both cases): letters visually
 #: identical to ASCII letters map to their ASCII counterparts so homoglyph
 #: obfuscation cannot bypass the rules. Deliberately a small fixed set, not
@@ -128,4 +225,5 @@ def normalize_query(query: str) -> str:
         unicodedata.normalize("NFKC", query).translate(_LOOKALIKE_FOLD).translate(_APOSTROPHE_FOLD)
     )
     expanded = _expand_contractions(folded)
-    return " ".join(expanded.split())
+    folded_spaced = _fold_spaced_letters(expanded)
+    return " ".join(folded_spaced.split())
