@@ -177,7 +177,7 @@ class TestAskMonograph:
         )
         assert result.is_error
 
-    def test_unimplemented_profile_fails_closed(self, runtime: ApplicationRuntime) -> None:
+    def test_implemented_profiles_are_accepted(self, runtime: ApplicationRuntime) -> None:
         server = create_mcp_server(runtime)
         result = _client_call(
             server,
@@ -187,8 +187,18 @@ class TestAskMonograph:
                 "retrieval_profile": "weaviate-hybrid-reranked-v1",
             },
         )
-        assert result.is_error
-        assert "not implemented" in _error_text(result)
+        # Both implemented profiles are accepted; the tool returns an
+        # outcome envelope (the runtime fixture is lexical, so the answer
+        # path stays hermetic).
+        assert not result.is_error
+        payload = _envelope(result)
+        assert parse_envelope(payload).disposition.value in {
+            "answer",
+            "clarify",
+            "abstain",
+            "refuse",
+            "urgent_redirect",
+        }
 
     def test_service_failure_still_yields_an_abstain_envelope(self) -> None:
         failing = RagApplicationService(
@@ -211,14 +221,26 @@ class TestAskMonograph:
 
 
 class TestHealth:
-    def test_health_reports_boundary_observable_identity(self, runtime: ApplicationRuntime) -> None:
+    def test_health_reports_boundary_observable_identity(
+        self, runtime: ApplicationRuntime, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from healthcare_rag.adapters.agent import mcp_server as mcp_module
+
+        monkeypatch.setattr(
+            mcp_module,
+            "_probe_weaviate",
+            lambda: {"connected": False, "object_count": None, "note": "weaviate unreachable"},
+        )
         server = create_mcp_server(runtime)
         payload = json.loads(_text(_call(server, "health", {})))
         assert payload["status"] == "ok"
         assert payload["schema_version"] == ENVELOPE_SCHEMA_VERSION
         assert payload["application_version"] == "0.2.0"
         assert payload["supported_products"] == [product.value for product in Product]
-        assert payload["retrieval_profiles"]["accepted_profile"] == "lexical-baseline-v1"
+        assert (
+            payload["retrieval_profiles"]["accepted_profile"]
+            == "weaviate-hybrid-reranked-v1"
+        )
         assert len(payload["retrieval_profiles"]["accepted_fingerprint"]) == 64
         assert payload["weaviate"]["connected"] is False
         assert payload["weaviate"]["object_count"] is None
@@ -243,14 +265,60 @@ class TestCompareRetrievalProfiles:
         assert "message" not in lexical
         assert "disposition" not in payload
 
-    def test_semantic_profile_reports_unavailable(self, runtime: ApplicationRuntime) -> None:
+    def test_semantic_profile_probe_returns_ranks_and_timings(
+        self, runtime: ApplicationRuntime, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from healthcare_rag.adapters.agent import mcp_server as mcp_module
+
+        async def fake_probe(query: str) -> dict[str, object]:
+            del query
+            return {
+                "status": "ok",
+                "profile": "weaviate-hybrid-reranked-v1",
+                "fingerprint": "9" * 64,
+                "mode": "hybrid",
+                "ranks": [
+                    {
+                        "rank": 1,
+                        "evidence_id": "lipitor-evidence-0001",
+                        "product": "lipitor",
+                        "score": 0.9,
+                    }
+                ],
+                "timings_ms": {"retrieval": 12.3},
+            }
+
+        monkeypatch.setattr(mcp_module, "_probe_hybrid", fake_probe)
+        server = create_mcp_server(runtime)
+        payload = json.loads(
+            _text(_call(server, "compare_retrieval_profiles", {"query": "Lipitor storage"}))
+        )
+        assert payload["diagnostic_only"] is True
+        semantic = payload["profiles"]["weaviate-hybrid-reranked-v1"]
+        assert semantic["status"] == "ok"
+        assert len(semantic["ranks"]) >= 1
+        assert "timings_ms" in semantic
+        assert "message" not in semantic
+        assert "disposition" not in payload
+
+    def test_semantic_profile_fails_closed_when_service_unreachable(
+        self, runtime: ApplicationRuntime, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from healthcare_rag.adapters.agent import mcp_server as mcp_module
+
+        async def boom(query: str) -> dict[str, object]:
+            del query
+            raise RuntimeError("weaviate down")
+
+        monkeypatch.setattr(mcp_module, "_probe_hybrid", boom)
         server = create_mcp_server(runtime)
         payload = json.loads(
             _text(_call(server, "compare_retrieval_profiles", {"query": "Lipitor storage"}))
         )
         semantic = payload["profiles"]["weaviate-hybrid-reranked-v1"]
         assert semantic["status"] == "unavailable"
-        assert "not implemented" in semantic["reason"]
+        assert "unreachable" in semantic["reason"]
+        assert "RuntimeError" not in semantic["reason"]
 
     def test_unknown_profile_is_a_protocol_error(self, runtime: ApplicationRuntime) -> None:
         server = create_mcp_server(runtime)

@@ -28,7 +28,7 @@ def test_doctor_fails_closed_on_missing_corpus(monkeypatch: pytest.MonkeyPatch) 
     assert payload["evidence_count"] == 0
     assert payload["product_chunk_counts"] == {}
     # Profile and model stay truthful even when the corpus is degraded.
-    assert payload["profile"] == "lexical-baseline-v1"
+    assert payload["profile"] == Settings().retrieval_profile
     index_section = cast("dict[str, object]", payload["index"])
     assert index_section["status"] == "unprepared"
     readiness_section = cast("dict[str, object]", payload["readiness"])
@@ -45,9 +45,10 @@ def test_doctor_json_command_is_content_safe(capsys: pytest.CaptureFixture[str])
 def test_doctor_reports_the_settings_driven_profile() -> None:
     payload = doctor_payload()
     # The active profile comes from Settings, never a literal: today the
-    # Settings default is lexical-baseline-v1 (never the old "local-bm25"
-    # label, which now survives only as the index backend name).
-    assert payload["profile"] == Settings().retrieval_profile == "lexical-baseline-v1"
+    # Settings default is the semantic hybrid profile (never the old
+    # "local-bm25" label, which now survives only as the lexical index
+    # backend name).
+    assert payload["profile"] == Settings().retrieval_profile == "weaviate-hybrid-reranked-v1"
     assert payload["profile"] != "local-bm25"
     assert payload["profile_fingerprint"] == Settings().build_retrieval_profile().fingerprint
     assert payload["profile_query_planning_mode"] == Settings().query_planning
@@ -84,7 +85,21 @@ def test_doctor_profile_label_flows_from_settings_not_a_literal() -> None:
     assert payload["readiness"]["ready"] is False
 
 
-def test_doctor_payload_is_the_versioned_health_schema() -> None:
+def test_doctor_payload_is_the_versioned_health_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from healthcare_rag.cli import health as health_module
+    from healthcare_rag.cli.health import WeaviateInfo
+
+    monkeypatch.setattr(
+        health_module,
+        "_probe_weaviate",
+        lambda settings: WeaviateInfo(
+            connected=False,
+            object_count=None,
+            note="weaviate unreachable (see docs/operations.md)",
+        ),
+    )
     payload = doctor_payload()
     envelope = parse_health_payload(payload)
     assert envelope.schema_version == "1.0"
@@ -92,7 +107,7 @@ def test_doctor_payload_is_the_versioned_health_schema() -> None:
     assert envelope.service.envelope_schema_version == "1.0"
     assert envelope.corpus_fingerprint is not None
     assert envelope.index_fingerprint is not None
-    assert envelope.index.backend == "local-bm25"
+    assert envelope.index.backend == "weaviate-hybrid"
     assert envelope.index.weaviate.connected is False
     assert envelope.index.weaviate.object_count is None
     assert envelope.model.kind == "extractive"
@@ -118,11 +133,11 @@ def test_health_schema_rejects_unknown_fields_and_wrong_version() -> None:
 def test_doctor_fails_closed_on_invalid_profile_settings(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("RETRIEVAL_PROFILE", "weaviate-hybrid-reranked-v1")
+    monkeypatch.setenv("RETRIEVAL_PROFILE", "no-such-profile-v9")
     assert main(["doctor", "--format", "json"]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "not implemented" in captured.err
+    assert "error:" in captured.err
     assert "Traceback" not in captured.err
     assert "input_value" not in captured.err
 

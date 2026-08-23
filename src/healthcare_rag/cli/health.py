@@ -7,7 +7,9 @@ envelope (:mod:`healthcare_rag.domain.outcome_envelope`): a string
 ``schema_version``, strict validation (unknown fields, wrong types, and
 wrong versions are rejected), and an exhaustive field list that carries
 metadata only — never raw queries, prompts, evidence text, provider
-responses, secrets, or stack traces.
+responses, secrets, or stack traces. The one bounded network touch is the
+fail-soft Weaviate readiness probe used when the semantic hybrid profile
+is active (short timeouts, single retry, never raises).
 
 The active retrieval profile is read from :class:`healthcare_rag.settings.Settings`
 (the composition root's configuration authority) and never from a literal:
@@ -54,6 +56,7 @@ from typing import Literal
 from pydantic import Field, TypeAdapter
 
 from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
+from healthcare_rag.adapters.retrieval.weaviate import build_gateway
 from healthcare_rag.application.errors import CorpusUnavailable
 from healthcare_rag.bootstrap import ApplicationRuntime
 from healthcare_rag.domain.outcome_envelope import SCHEMA_VERSION as ENVELOPE_SCHEMA_VERSION
@@ -61,15 +64,18 @@ from healthcare_rag.domain.product_catalog import product_catalog
 from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.domain.strict import StrictModel
 from healthcare_rag.ingestion.manifest import ManifestError, load_manifest
+from healthcare_rag.ingestion.weaviate_index import TEIEmbedder, WeaviateIndexConfig, WeaviateIndexManager
 from healthcare_rag.settings import Settings
 
 #: Public health-schema version; mirrors the outcome-envelope convention
 #: (string ``"1.0"``) and is bumped only by a reviewed wire change.
 HEALTH_SCHEMA_VERSION: Literal["1.0"] = "1.0"
 
-#: Fixed, reviewed note naming the build truth: no Weaviate adapter exists.
-#: Mirrors the MCP ``health()`` note so CLI and MCP cannot drift apart.
-NO_WEAVIATE_NOTE = "no Weaviate adapter exists in this build"
+#: Diagnostic backend label per implemented retrieval profile.
+_BACKEND_BY_PROFILE: dict[str, str] = {
+    "lexical-baseline-v1": "local-bm25",
+    "weaviate-hybrid-reranked-v1": "weaviate-hybrid",
+}
 
 #: The canned, content-free end-to-end smoke probe. Never printed; the smoke
 #: payload emits disposition and timing only.
@@ -120,17 +126,17 @@ class ProductSourceInfo(StrictModel):
 
 
 class WeaviateInfo(StrictModel):
-    """Truthful Weaviate state for this build; no adapter exists yet."""
+    """Truthful Weaviate state: probed when the semantic profile is active."""
 
-    connected: Literal[False] = False
-    object_count: Literal[None] = None
-    note: str = NO_WEAVIATE_NOTE
+    connected: bool = False
+    object_count: int | None = None
+    note: str = "weaviate not active for the current profile"
 
 
 class IndexInfo(StrictModel):
     """The runtime index backend and its readiness stage."""
 
-    backend: Literal["local-bm25"] = "local-bm25"
+    backend: str = Field(min_length=1, default="local-bm25")
     status: Literal["ready", "unprepared"]
     weaviate: WeaviateInfo = Field(default_factory=WeaviateInfo)
 
@@ -242,6 +248,56 @@ def _model_info(settings: Settings) -> ModelInfo:
     )
 
 
+def _probe_weaviate(settings: Settings) -> WeaviateInfo:
+    """Bounded, fail-soft Weaviate readiness probe for diagnostics.
+
+    Runs only when the semantic hybrid profile is active; the lexical
+    profile reports Weaviate as not active. The probe uses short timeouts
+    and a single retry and never raises: any failure degrades to a
+    content-free ``connected: false`` note so diagnostics stay usable
+    during an outage (mirroring the fail-closed index health contract).
+    """
+    if settings.retrieval_profile != "weaviate-hybrid-reranked-v1":
+        return WeaviateInfo(
+            connected=False,
+            object_count=None,
+            note="weaviate not active for the lexical profile",
+        )
+    config = settings.build_weaviate_index_config()
+    probe_config = WeaviateIndexConfig(
+        weaviate_http_url=config.weaviate_http_url,
+        weaviate_grpc_url=config.weaviate_grpc_url,
+        embedding_base_url=config.embedding_base_url,
+        timeout_seconds=min(config.timeout_seconds, 2.0),
+        max_retries=1,
+        collection=config.collection,
+    )
+    try:
+        manager = WeaviateIndexManager(
+            probe_config,
+            build_gateway(probe_config),
+            TEIEmbedder(probe_config.embedding_base_url),
+        )
+        health = manager.health(None, probe_embedding=False)
+    except Exception:
+        return WeaviateInfo(
+            connected=False,
+            object_count=None,
+            note="weaviate unreachable (see docs/operations.md)",
+        )
+    if health.ready:
+        return WeaviateInfo(
+            connected=True,
+            object_count=health.object_count,
+            note=f"weaviate {health.server_version} ready",
+        )
+    return WeaviateInfo(
+        connected=False,
+        object_count=health.object_count,
+        note="weaviate degraded: " + "; ".join(health.issues[:2]),
+    )
+
+
 def build_health_payload(settings: Settings) -> HealthPayload:
     """Serialize the runtime's health from Settings; never from literals.
 
@@ -297,7 +353,7 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         profile_query_planning_mode=settings.query_planning,
         profile_note=(
             "the runtime serves exactly the profile Settings selects; "
-            "no other vocabulary profile has an adapter yet"
+            "lexical is the explicit comparison and degraded profile"
         ),
         index_fingerprint=index_fingerprint,
         service=ServiceInfo(
@@ -305,7 +361,11 @@ def build_health_payload(settings: Settings) -> HealthPayload:
             envelope_schema_version=ENVELOPE_SCHEMA_VERSION,
         ),
         products=products,
-        index=IndexInfo(status=index_status),
+        index=IndexInfo(
+            backend=_BACKEND_BY_PROFILE.get(settings.retrieval_profile, settings.retrieval_profile),
+            status=index_status,
+            weaviate=_probe_weaviate(settings),
+        ),
         model=model,
         readiness=ReadinessInfo(
             ready=all((checks.corpus, checks.index, checks.model)), checks=checks

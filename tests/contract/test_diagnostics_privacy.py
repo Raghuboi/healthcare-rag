@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 
 from healthcare_rag.cli.health import (
-    NO_WEAVIATE_NOTE,
     build_health_payload,
     parse_health_payload,
     parse_smoke_payload,
@@ -152,14 +151,14 @@ def test_degraded_doctor_still_never_leaks_content(
 def test_invalid_settings_error_is_content_free(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("RETRIEVAL_PROFILE", "weaviate-hybrid-reranked-v1")
+    monkeypatch.setenv("RETRIEVAL_PROFILE", "no-such-profile-v9")
     assert main(["doctor"]) == 2
     captured = capsys.readouterr()
     # Content-free failure: no traceback, no pydantic dump, no input values.
     assert "Traceback" not in captured.err
     assert "input_value" not in captured.err
     assert "errors.pydantic.dev" not in captured.err
-    assert "not implemented" in captured.err
+    assert "error:" in captured.err
 
 
 def test_unexpected_defect_is_generic_and_logs_type_only(
@@ -181,14 +180,28 @@ def test_unexpected_defect_is_generic_and_logs_type_only(
     assert "SECRET_INTERNAL_TOKEN" not in caplog.text
 
 
-def test_health_schema_text_fields_are_fixed_reviewed_strings() -> None:
+def test_health_schema_text_fields_are_fixed_reviewed_strings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Every str field in the schema is either a fixed note, a fingerprint,
     # an id, or a version — never free text. This test pins the notes so a
     # future change to user-facing copy is a reviewed schema change.
+    from healthcare_rag.cli import health as health_module
+    from healthcare_rag.cli.health import WeaviateInfo
+
+    monkeypatch.setattr(
+        health_module,
+        "_probe_weaviate",
+        lambda settings: WeaviateInfo(
+            connected=False,
+            object_count=None,
+            note="weaviate unreachable (see docs/operations.md)",
+        ),
+    )
     payload = build_health_payload(Settings())
     assert payload.profile_note == (
         "the runtime serves exactly the profile Settings selects; "
-        "no other vocabulary profile has an adapter yet"
+        "lexical is the explicit comparison and degraded profile"
     )
-    assert payload.index.weaviate.note == NO_WEAVIATE_NOTE
+    assert payload.index.weaviate.note == "weaviate unreachable (see docs/operations.md)"
     assert payload.model.note == "deterministic extractive generator; no provider call"

@@ -27,6 +27,10 @@ def _cli_json_envelope(
     """Run the real CLI one-shot JSON path and return the parsed envelope."""
     from healthcare_rag.cli.interactive import main
 
+    # The answer-path parity is profile-independent: the hermetic lexical
+    # runtime keeps the test green without the live Weaviate stack.
+    monkeypatch.setenv("RETRIEVAL_PROFILE", "lexical-baseline-v1")
+    monkeypatch.setenv("SEMANTIC_SAFETY_ENABLED", "false")
     monkeypatch.setattr(sys, "argv", ["healthcare-rag", "--format", "json", query])
     main()
     return json.loads(capsys.readouterr().out)
@@ -37,7 +41,15 @@ def _mcp_envelope(query: str) -> dict[str, Any]:
     from mcp.types import CallToolResult, TextContent
 
     async def _run() -> dict[str, Any]:
-        async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
+        # The answer-path parity is profile-independent: run the hermetic
+        # lexical runtime so the test never requires the live Weaviate stack.
+        async with ApplicationRuntime(
+            Settings(
+                generator="extractive",
+                retrieval_profile="lexical-baseline-v1",
+                semantic_safety_enabled=False,
+            )
+        ) as runtime:
             server = create_mcp_server(runtime)
             result = await server.call_tool("ask_monograph", {"query": query})
             assert isinstance(result, CallToolResult)
@@ -62,7 +74,15 @@ def _mcp_health() -> dict[str, Any]:
     from mcp.types import CallToolResult, TextContent
 
     async def _run() -> dict[str, Any]:
-        async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
+        # Health is a boundary diagnostic; the lexical runtime keeps the
+        # parity test hermetic (no live Weaviate stack required).
+        async with ApplicationRuntime(
+            Settings(
+                generator="extractive",
+                retrieval_profile="lexical-baseline-v1",
+                semantic_safety_enabled=False,
+            )
+        ) as runtime:
             server = create_mcp_server(runtime)
             result = await server.call_tool("health", {})
             assert isinstance(result, CallToolResult)
@@ -121,8 +141,11 @@ class TestHealthParity:
     ) -> None:
         cli_payload = _cli_doctor_payload(capsys)
         mcp_payload = _mcp_health()
-        assert cli_payload["profile"] == "lexical-baseline-v1"
-        assert mcp_payload["retrieval_profiles"]["accepted_profile"] == "lexical-baseline-v1"
+        assert cli_payload["profile"] == "weaviate-hybrid-reranked-v1"
+        assert (
+            mcp_payload["retrieval_profiles"]["accepted_profile"]
+            == "weaviate-hybrid-reranked-v1"
+        )
         assert cli_payload["profile"] == mcp_payload["retrieval_profiles"]["accepted_profile"]
         # The CLI label is the Settings default, never a hardcoded literal.
         assert cli_payload["profile"] == Settings().retrieval_profile
@@ -152,15 +175,22 @@ class TestHealthParity:
         assert cli_payload["readiness"]["ready"] is True
         assert cli_payload["model"]["status"] == mcp_payload["model"]["status"] == "ready"
 
-    def test_cli_doctor_and_mcp_health_agree_on_weaviate_absence(
+    def test_cli_doctor_and_mcp_health_agree_on_weaviate_state(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         cli_payload = _cli_doctor_payload(capsys)
         mcp_payload = _mcp_health()
-        assert cli_payload["index"]["weaviate"]["connected"] is False
-        assert mcp_payload["weaviate"]["connected"] is False
-        assert cli_payload["index"]["weaviate"]["object_count"] is None
-        assert mcp_payload["weaviate"]["object_count"] is None
+        # Both boundaries probe the same Weaviate endpoint with the same
+        # fail-soft contract, so their state reports must agree exactly
+        # (connected True with the live stack, False without it).
+        assert (
+            cli_payload["index"]["weaviate"]["connected"]
+            == mcp_payload["weaviate"]["connected"]
+        )
+        assert (
+            cli_payload["index"]["weaviate"]["object_count"]
+            == mcp_payload["weaviate"]["object_count"]
+        )
         assert cli_payload["index"]["weaviate"]["note"] == mcp_payload["weaviate"]["note"]
 
     def test_cli_doctor_and_mcp_health_agree_on_products(
