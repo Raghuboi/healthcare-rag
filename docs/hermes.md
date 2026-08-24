@@ -197,3 +197,41 @@ http://127.0.0.1:8081/v1/chat/completions -H 'Content-Type: application/json'
 - The HTTP transport binds to `127.0.0.1` only (loopback), and raw health
   queries are never logged (content-free metadata only).
 - Hermes is instructed not to paraphrase safety outcomes or store queries.
+
+---
+
+## Before/after demo harness (F018 — fold-in section)
+
+> **Sibling-lane note (F017 rewrite):** this section was appended by the F018
+> lane; fold it into the rewritten file. It documents the demo harness that
+> lives in `demo/hermes/` (final side, this branch) and
+> `demo/baseline-adapter/` (baseline side, branch
+> `demo/baseline-openai-adapter` off the untouched `08b987b`).
+
+The before/after demo compares Hermes on the **untouched baseline template**
+vs Hermes on the **final product**, using one frozen holdout query:
+`hv2-lipitor-coq10-001` — "Does atorvastatin affect coenzyme Q10 levels?"
+(lexical rank 10 → hybrid rank 1 on the live 518-chunk corpus; evidence id
+`64ef2b7707043e8d314753cc`).
+
+- `demo/hermes/queries.md` — frozen query manifest with live-measured
+  before/after ranks for all four candidates;
+- `demo/hermes/configs/` — Hermes `custom_providers` examples
+  (`127.0.0.1:8101/v1` baseline `healthcare-rag-template-v0`;
+  `127.0.0.1:8102/v1` final `healthcare-rag-monograph-v1`);
+- `demo/hermes/rehearse.sh` — rehearsal matrix (HTTP/CLI/MCP parity,
+  dispositions, streaming, statelessness, injection, restart; `--chaos` for
+  service-down items);
+- `demo/hermes/README.md` — recording protocol (clean sessions, memory
+  disabled, model ids + SHAs on camera, prewarmed stack, no downloads,
+  prerecorded baseline fallback).
+
+**Fairness contract:** the baseline adapter branch contains transport-only
+code; `git diff 08b987b..demo/baseline-openai-adapter --stat` shows only
+`demo/baseline-adapter/` additions and zero template product-logic changes.
+The adapter answers a typed 503 rather than ever fabricating a baseline
+answer (empty prerecorded slots fail closed).
+
+**Live stack env:** `MODELS_DIR=/home/raghuboi/ai-runtimes/onnx-models` is
+required for compose commands; the recording port for the final transport is
+`HTTP_PORT=8102` (default `8081`).
