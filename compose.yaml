@@ -1,224 +1,35 @@
-# First-class Docker Compose product stack for the healthcare-rag demo.
-#
-# The product has ONE runtime: the semantic Weaviate path
-# (Settings default profile `weaviate-hybrid-v1` with semantic
-# safety enabled). The stack below exists to serve that runtime:
-#   weaviate              canonical object/index storage (HTTP 8080 + gRPC 50051)
-#   embedding-service     Qwen3-Embedding-0.6B (ONNX export) via TEI (HTTP 8001)
-#   healthcare-rag-service  the packaged app wheel serving the long-running
-#                         OpenAI-compatible transport (loopback 8081); the
-#                         CLI stays available for one-shot queries via
-#                         `docker compose exec` (demo smoke uses it)
-#   reranker-service      EXPERIMENTAL ONLY (compose profile
-#                         `rerank-experiment`): gte-multilingual-reranker-base
-#                         via TEI (HTTP 8002). The learned reranker is
-#                         measured but NOT shipped — it is not part of the
-#                         default stack, the app's dependencies, the app
-#                         environment, or the readiness gate. Start it only
-#                         to reproduce the ablation (`make rerank-experiment`).
-#
-# The lexical BM25 profile exists only as the eval/benchmark comparison
-# baseline; the product never falls back to it. A Weaviate outage yields
-# the typed unavailable/abstain outcome, never a switch to BM25.
-#
-# Model weights are ONNX exports (derived artifacts) under MODELS_DIR, produced
-# once by `make demo-models` and mounted read-only; TEI runs fully offline
-# (HF_HUB_OFFLINE=1). All external ports bind to 127.0.0.1 only; nothing is
-# exposed beyond the local loopback. All images are pinned by tag AND digest;
-# no :latest tags. See docs/operations.md for the demo workflow and readiness
-# contract.
-
-name: healthcare-rag-demo
-
-# Network: services communicate over the default compose bridge network by
-# service name (weaviate, embedding-service, ...). The default stack has NO
-# egress need: the embedding service is fully offline (ONNX mount +
-# HF_HUB_OFFLINE=1) and the reranker (the only model that downloads at boot)
-# is not started by default. The external security boundary is the
-# loopback-only port publishing below, never a 0.0.0.0 bind.
-x-network-note: "default bridge; no runtime egress in the default stack; loopback-only published ports"
-
-x-tei-healthcheck: &tei-healthcheck
-  test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/health >/dev/null || exit 1"]
-  interval: 15s
-  timeout: 5s
-  retries: 30
-  start_period: 180s
+name: healthcare-rag
 
 services:
   weaviate:
     image: semitechnologies/weaviate:1.39.0@sha256:7660940e14fabb70429d6cd625600147aef8ed8aa576525baa22b4f00a4556b2
     command: ["--host", "0.0.0.0", "--port", "8080", "--scheme", "http"]
     environment:
-      # Anonymous access is acceptable ONLY because every published port binds
-      # to 127.0.0.1 (loopback). Never publish weaviate ports on 0.0.0.0.
       AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
-      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
-      # Bring-your-own-vectors: the application computes vectors; Weaviate
-      # never vectorizes.
-      ENABLE_MODULES: ""
-      DEFAULT_VECTORIZER_MODULE: "none"
-      # Fail closed: no implicit class creation; the index CLI provisions the schema explicitly.
       AUTOSCHEMA_ENABLED: "false"
       CLUSTER_HOSTNAME: "node1"
-      QUERY_DEFAULTS_LIMIT: "25"
+      DEFAULT_VECTORIZER_MODULE: "none"
       DISABLE_TELEMETRY: "true"
-      LOG_LEVEL: "warning"
-      DISK_USE_WARNING_PERCENT: "80"
-      DISK_USE_READONLY_PERCENT: "95"
+      ENABLE_MODULES: ""
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      QUERY_DEFAULTS_LIMIT: "25"
     ports:
       - "127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}:8080"
       - "127.0.0.1:${WEAVIATE_GRPC_PORT:-50051}:50051"
     volumes:
       - weaviate-data:/var/lib/weaviate
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --no-verbose --tries=1 --spider http://127.0.0.1:8080/v1/.well-known/ready >/dev/null 2>&1 || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q --no-verbose --tries=1 --spider http://127.0.0.1:8080/v1/.well-known/ready >/dev/null 2>&1 || exit 1",
+        ]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 20s
     restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          cpus: "2.0"
-          memory: 2g
-
-  embedding-service:
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07
-    command:
-      # Local ONNX model path (derived artifact, exported by `make demo-models`
-      # from the pinned HF revision; see docs/operations.md). No runtime
-      # download: HF_HUB_OFFLINE=1 below.
-      - --model-id
-      - /models/qwen3-embedding
-      - --port
-      - "80"
-      - --max-batch-tokens
-      - "4096"
-      - --max-concurrent-requests
-      - "32"
-    environment:
-      HF_HUB_OFFLINE: "1"
-    volumes:
-      - ${MODELS_DIR:-.artifacts/models}/qwen3-embedding-0.6b-onnx:/models/qwen3-embedding:ro
-    ports:
-      - "127.0.0.1:${EMBEDDING_PORT:-8001}:80"
-    healthcheck: *tei-healthcheck
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          cpus: "4.0"
-          # float32 CPU warmup spikes past 4g (observed cgroup OOM kill);
-          # 8g covers the max-sequence warmup forward pass.
-          memory: 8g
-
-  reranker-service:
-    # EXPERIMENTAL ONLY: the learned reranker is measured but not shipped.
-    # Not started by `docker compose up` / `make demo-up`; start it with
-    # `make rerank-experiment` (compose profile `rerank-experiment`) to
-    # reproduce the ablation in docs/evaluation.md. It is not part of the
-    # app's dependencies, environment, or readiness gate.
-    profiles: ["rerank-experiment"]
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07
-    command:
-      - --model-id
-      - Alibaba-NLP/gte-multilingual-reranker-base
-      - --revision
-      - 8215cf04918ba6f7b6a62bb44238ce2953d8831c
-      # Task is auto-detected by TEI from the model config (no --task flag
-      # in TEI >= 1.9); this model is a cross-encoder, served on /rerank.
-      - --port
-      - "80"
-      - --max-batch-tokens
-      - "4096"
-      - --max-concurrent-requests
-      - "32"
-    environment:
-      # Optional: set HF_TOKEN in .env for gated models (not required here).
-      HF_TOKEN: ${HF_TOKEN:-}
-    volumes:
-      - type: volume
-        source: model-cache
-        target: /data
-    ports:
-      - "127.0.0.1:${RERANKER_PORT:-8002}:80"
-    healthcheck: *tei-healthcheck
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          cpus: "4.0"
-          # float32 CPU warmup spikes past 4g (observed cgroup OOM kill);
-          # 8g covers the max-sequence warmup forward pass.
-          memory: 8g
-
-  healthcare-rag-service:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: healthcare-rag:0.2.0
-    environment:
-      # ONE product runtime: the semantic Weaviate path. These are the
-      # Settings defaults (weaviate-hybrid-v1 + semantic safety
-      # enabled) made explicit for the container; there is deliberately NO
-      # RETRIEVAL_PROFILE override anywhere — the product never switches to
-      # the lexical baseline.
-      GENERATOR: extractive
-      SEMANTIC_SAFETY_ENABLED: "true"
-      # The reviewed semantic-safety route bank is a checkout file, not part
-      # of the wheel; the packaged runtime reads it from this read-only
-      # bind mount (Settings requires SAFETY_EXAMPLES_PATH explicitly in
-      # packaged runtimes).
-      SAFETY_EXAMPLES_PATH: /app/configs/safety/examples-dev.yaml
-      WEAVIATE_HTTP_URL: http://weaviate:8080
-      WEAVIATE_GRPC_URL: weaviate:50051
-      EMBEDDING_BASE_URL: http://embedding-service:80
-    volumes:
-      - ./configs/safety/examples-dev.yaml:/app/configs/safety/examples-dev.yaml:ro
-    # Long-running product transport: the OpenAI-compatible HTTP server
-    # (healthcare-rag-http; /livez, /healthz, /v1/models,
-    # /v1/chat/completions). The server binds 0.0.0.0 INSIDE the container
-    # so the published port works; the loopback-only security boundary is
-    # the host port publish above (127.0.0.1:${HTTP_PORT:-8081}). One-shot
-    # queries and diagnostics run through `docker compose exec -T
-    # healthcare-rag-service healthcare-rag ...`; the MCP server
-    # (healthcare-rag-mcp) serves stdio / streamable HTTP for local
-    # development.
-    command: ["healthcare-rag-http", "--host", "0.0.0.0"]
-    ports:
-      - "127.0.0.1:${HTTP_PORT:-8081}:8081"
-    stop_grace_period: 15s
-    healthcheck:
-      # Liveness only: the process is alive (no external probes on the
-      # async loop). Dependency-aware readiness is the doctor payload via
-      # `docker compose exec healthcare-rag doctor` and the /healthz
-      # endpoint — `make demo-ready` gates on it. python3 is always present
-      # in the runtime image (no curl dependency).
-      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8081/livez', timeout=3).status < 300 else 1)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    depends_on:
-      weaviate:
-        condition: service_healthy
-      # Primary profile readiness: the semantic stack (embedding) must be
-      # healthy before the app starts. No fixed sleeps anywhere; the
-      # compose engine waits on the real health endpoints. The experimental
-      # reranker is NOT a dependency of the shipped app.
-      embedding-service:
-        condition: service_healthy
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: 512m
 
 volumes:
   weaviate-data:
-    name: healthcare-rag-demo-weaviate-data
-  model-cache:
-    name: healthcare-rag-demo-model-cache
+    name: healthcare-rag-weaviate-data
