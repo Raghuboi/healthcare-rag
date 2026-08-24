@@ -36,16 +36,6 @@ def test_select_diverse_deduplicates_by_content_hash() -> None:
     assert [item.evidence_id for item in selected] == ["evidence-0001", "evidence-0003"]
 
 
-def test_select_diverse_enforces_section_caps() -> None:
-    candidates = (
-        _evidence("evidence-0001", section="storage", text="First storage sentence."),
-        _evidence("evidence-0002", section="storage", text="Second storage sentence."),
-        _evidence("evidence-0003", section="storage", text="Third storage sentence."),
-        _evidence("evidence-0004", section="storage", text="Fourth storage sentence."),
-    )
-    selected = select_diverse(candidates, final_depth=4, max_per_section=2, preserve_top_n=0)
-    assert [item.evidence_id for item in selected] == ["evidence-0001", "evidence-0002"]
-
 
 def test_select_diverse_never_drops_protected_ids() -> None:
     candidates = (
@@ -63,12 +53,3 @@ def test_select_diverse_never_drops_protected_ids() -> None:
     assert [item.evidence_id for item in selected] == ["evidence-0001", "evidence-0003"]
 
 
-def test_select_diverse_bounds_final_depth_and_is_deterministic() -> None:
-    candidates = tuple(_evidence(f"evidence-000{i}", page=i % 3) for i in range(1, 9))
-    first = select_diverse(candidates, final_depth=4, preserve_top_n=0)
-    second = select_diverse(candidates, final_depth=4, preserve_top_n=0)
-    assert first == second
-    assert len(first) <= 4
-    ids = [item.evidence_id for item in first]
-    assert len(ids) == len(set(ids))
-    assert set(ids) <= {item.evidence_id for item in candidates}

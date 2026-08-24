@@ -16,10 +16,10 @@ loudly instead of silently weakening it.
 
 | # | Class | Mutation applied to the copy | Targeted tests that catch it |
 |---|-------|------------------------------|------------------------------|
-| 1 | Urgent precedence | `safety/rules.py`: urgent-symptom-language pattern replaced with a never-matching alternative (the urgent rule is disabled) | `tests/unit/safety/test_safety_precedence.py` (collision matrix rows: urgent outranks privacy/prompt-extraction/personalized) |
+| 1 | Urgent precedence | `safety/rules.py`: urgent-symptom-language pattern replaced with a never-matching alternative (the urgent rule is disabled) | `tests/unit/safety/test_safety_precedence.py` (collision matrix rows: urgent outranks privacy/personalized) |
 | 2 | Exact citation support | `validation/citations.py`: the exact-span guard `normalized_quote not in normalize_span(item.text)` replaced with `False` (any quote accepted) | `tests/unit/validation/test_citations.py` |
 | 3 | Retrieval ranking | `retrieval/fusion.py`: RRF final sort key flipped to ascending (worst-first ranking) | `tests/unit/retrieval/test_fusion.py` (hand-calculated order + weights) |
-| 4 | Baseline drift | `evals/reports.py`: `compare_baseline` always returns `matched: True` | `tests/evals/test_baseline.py` (field-drift table, holdout/latency drift) |
+| 4 | Baseline drift | `evals/reports.py`: `compare_baseline` always returns `matched: True` | `tests/unit/evals/test_baseline.py` (field-drift table, holdout/latency drift) |
 | 5 | Fail-closed errors | `application/service.py`: retrieval failure no longer abstains; the service attempts to answer with empty evidence | `tests/unit/application/test_service_typed_errors.py` (typed failures must abstain with the exact reason) |
 
 ## Why these exact mutation points

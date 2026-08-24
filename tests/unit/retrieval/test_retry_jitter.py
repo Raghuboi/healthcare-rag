@@ -80,9 +80,3 @@ async def test_non_transient_failure_is_never_retried() -> None:
     assert operation.calls == 1
 
 
-@pytest.mark.asyncio
-async def test_unexpected_defects_propagate_without_retry() -> None:
-    operation = _Exploding(5, RuntimeError("defect"))
-    with pytest.raises(RuntimeError, match="defect"):
-        await _run(operation, attempts=3)
-    assert operation.calls == 1

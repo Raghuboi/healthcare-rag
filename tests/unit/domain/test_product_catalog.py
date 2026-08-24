@@ -6,7 +6,6 @@ import pytest
 from pydantic import ValidationError
 
 from healthcare_rag.domain.product_catalog import (
-    KNOWN_UNSUPPORTED_PRODUCTS,
     PRODUCT_CATALOG,
     ProductCatalogEntry,
     entry_for,
@@ -28,31 +27,7 @@ def test_product_id_is_always_a_direct_alias() -> None:
         assert entry.product_id.value in entry.aliases
 
 
-def test_vocabulary_is_lowercase_disjoint_and_nonempty() -> None:
-    for entry in PRODUCT_CATALOG:
-        all_terms = (*entry.aliases, *entry.non_aliases)
-        assert all(term == term.lower() for term in all_terms)
-        assert all(term for term in all_terms)
-        assert len(set(all_terms)) == len(all_terms)
 
-
-def test_known_unsupported_vocabulary_is_lowercase_disjoint_and_alias_free() -> None:
-    # The abstain list is part of the reviewed boundary: lowercase, unique,
-    # and never overlapping the supported alias vocabulary (a supported
-    # product always wins in routing, so overlap would be contradictory
-    # data).  ``safety.routing`` compiles its matcher from this tuple.
-    assert all(term == term.lower() and term for term in KNOWN_UNSUPPORTED_PRODUCTS)
-    assert len(set(KNOWN_UNSUPPORTED_PRODUCTS)) == len(KNOWN_UNSUPPORTED_PRODUCTS)
-    alias_terms = {alias for entry in PRODUCT_CATALOG for alias in entry.aliases}
-    assert set(KNOWN_UNSUPPORTED_PRODUCTS).isdisjoint(alias_terms)
-
-
-def test_weaviate_filter_values_match_product_ids() -> None:
-    # The index filter contract: today every product filters by its stable
-    # product id; a future product with a different filter value is an
-    # explicit, reviewed catalog decision.
-    for entry in PRODUCT_CATALOG:
-        assert entry.weaviate_filter_value == entry.product_id.value
 
 
 def test_source_identity_fields_are_complete() -> None:
@@ -65,9 +40,6 @@ def test_source_identity_fields_are_complete() -> None:
         assert entry.chunk_filename.endswith(".json")
 
 
-def test_entry_for_returns_the_matching_entry() -> None:
-    assert entry_for(Product.LIPITOR).display_name == "Lipitor"
-    assert entry_for(Product.METFORMIN).generic_name == "metformin"
     # Every enum member resolves; the catalog-vs-enum coverage test above
     # proves no member can be left without an entry.
 

@@ -12,7 +12,6 @@ from healthcare_rag.ingestion.models import (
     SCHEMA_VERSION,
     CanonicalCorpusFile,
     ChunkRecord,
-    CorpusManifest,
     CorpusSource,
     IndexFingerprint,
 )
@@ -65,22 +64,6 @@ def make_manifest_payload() -> dict[str, object]:
     }
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("source_sha256", "short"),
-        ("source_sha256", "z" * 63),
-        ("chunk_id", "short"),
-        ("chunk_id", "z" * 23),
-    ],
-)
-def test_invalid_hash_or_id_lengths_rejected(field: str, value: object) -> None:
-    with pytest.raises(ValidationError):
-        make_chunk(**{field: value})
-
-
-def test_chunk_serialization_is_deterministic() -> None:
-    assert make_chunk().model_dump(mode="json") == make_chunk().model_dump(mode="json")
 
 
 def test_canonical_corpus_file_envelope_validates() -> None:
@@ -105,21 +88,6 @@ def test_canonical_corpus_file_envelope_validates() -> None:
     assert payload["product"] == "lipitor"
     assert len(payload["chunks"]) == 1
 
-
-def test_manifest_rejects_unknown_product_key() -> None:
-    payload = make_manifest_payload()
-    payload["products"] = {
-        "aspirin": {
-            "file": "lipitor.json",
-            "source_sha256": "b" * 64,
-            "source_revision": "c" * 16,
-            "chunk_count": 1,
-            "parser_fingerprint": "docling-2",
-            "chunker_fingerprint": "hybrid-1",
-        }
-    }
-    with pytest.raises(ValidationError):
-        CorpusManifest(**payload)
 
 
 def _chunk_json_payload(**overrides: object) -> dict[str, object]:

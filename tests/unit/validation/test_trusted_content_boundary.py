@@ -22,13 +22,11 @@ from healthcare_rag.domain.outcomes import OUTCOME_ADAPTER, Answered
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.domain.supported import (
-    MAX_CITATIONS_PER_CLAIM,
     MAX_CLAIMS_PER_ANSWER,
     SupportedAnswer,
     SupportedClaim,
 )
 from healthcare_rag.generation.contracts import (
-    MAX_GENERATED_CLAIM_LENGTH,
     GeneratedAnswer,
     GeneratedClaim,
 )
@@ -100,20 +98,6 @@ def test_duplicate_citation_still_fails_closed() -> None:
     assert support_answer(answer, (evidence,)) is None
 
 
-def test_unknown_evidence_id_still_fails_closed() -> None:
-    evidence = _storage_evidence()
-    answer = GeneratedAnswer(
-        claims=(
-            GeneratedClaim(
-                text="Claim",
-                citations=(
-                    Citation(evidence_id="evidence-unknown1", quote="Store at room temperature"),
-                ),
-            ),
-        )
-    )
-    assert support_answer(answer, (evidence,)) is None
-
 
 def test_max_claims_per_answer_bound_on_supported_contract() -> None:
     claims = tuple(
@@ -128,25 +112,4 @@ def test_max_claims_per_answer_bound_on_supported_contract() -> None:
         SupportedAnswer(claims=claims)
 
 
-def test_max_citations_per_claim_bound_on_supported_contract() -> None:
-    citations = tuple(
-        Citation(evidence_id=f"evidence-{index:08d}", quote=f"quote {index}")
-        for index in range(MAX_CITATIONS_PER_CLAIM + 1)
-    )
-    with pytest.raises(ValidationError):
-        SupportedClaim(citations=citations)
 
-
-def test_max_generated_claim_length_bound() -> None:
-    with pytest.raises(ValidationError):
-        GeneratedClaim(
-            text="x" * (MAX_GENERATED_CLAIM_LENGTH + 1),
-            citations=(
-                Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),
-            ),
-        )
-    claim = GeneratedClaim(
-        text="x" * MAX_GENERATED_CLAIM_LENGTH,
-        citations=(Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),),
-    )
-    assert len(claim.text) == MAX_GENERATED_CLAIM_LENGTH

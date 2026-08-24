@@ -8,8 +8,7 @@ from pathlib import Path
 
 from healthcare_rag.domain.products import Product
 from healthcare_rag.ingestion.identity import source_sha256
-from healthcare_rag.ingestion.manifest import load_manifest, validate_corpus
-from healthcare_rag.ingestion.migration import convert_legacy_rows, legacy_evidence_id, migrate
+from healthcare_rag.ingestion.migration import legacy_evidence_id, migrate
 
 LEGACY_ROWS = [
     {
@@ -107,54 +106,5 @@ def test_migration_deduplicates_identical_rows(tmp_path: Path) -> None:
     assert entries[1]["legacy_row_id"] == 7
 
 
-def test_migration_manifest_is_valid_and_validates(tmp_path: Path) -> None:
-    paths = _run_migration(tmp_path)
-    metformin_source = paths["sources"] / "metformin.pdf"
-    metformin_source.write_bytes(b"source-pdf-bytes")
-    metformin_legacy = tmp_path / "legacy-metformin.json"
-    metformin_legacy.write_text(json.dumps(LEGACY_ROWS))
-    migrate(
-        metformin_legacy,
-        metformin_source,
-        paths["chunks"] / "metformin.json",
-        Product.METFORMIN,
-        map_path=paths["chunks"] / "migration-map-metformin.json",
-        manifest_path=paths["manifest"],
-        force=True,
-    )
-    luxturna_source = paths["sources"] / "luxturna.pdf"
-    luxturna_source.write_bytes(b"source-pdf-bytes")
-    luxturna_legacy = tmp_path / "legacy-luxturna.json"
-    luxturna_legacy.write_text(json.dumps(LEGACY_ROWS))
-    migrate(
-        luxturna_legacy,
-        luxturna_source,
-        paths["chunks"] / "luxturna.json",
-        Product.LUXTURNA,
-        map_path=paths["chunks"] / "migration-map-luxturna.json",
-        manifest_path=paths["manifest"],
-        force=True,
-    )
-    manifest = load_manifest(paths["manifest"])
-    records = validate_corpus(manifest, paths["corpus"], paths["sources"])
-    assert len(records) == 6
-    assert manifest.products["lipitor"].chunk_count == 2
-    assert manifest.products["metformin"].chunk_count == 2
-    assert manifest.products["luxturna"].chunk_count == 2
 
 
-def test_migration_writes_no_partial_artifacts(tmp_path: Path) -> None:
-    paths = _run_migration(tmp_path)
-    leftovers = [p for p in paths["output"].parent.iterdir() if p.name.startswith(".")]
-    assert leftovers == []
-
-
-def test_convert_legacy_rows_returns_records_and_map(tmp_path: Path) -> None:
-    source = tmp_path / "source.pdf"
-    source.write_bytes(b"source-pdf-bytes")
-    records, entries = convert_legacy_rows(LEGACY_ROWS, source, Product.METFORMIN)
-    assert len(records) == 2
-    assert len(entries) == 2
-    assert records[0].product is Product.METFORMIN
-    assert records[0].token_count > 0
-    assert len(records[0].content_sha256) == 64

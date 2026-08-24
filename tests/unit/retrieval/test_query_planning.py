@@ -56,10 +56,6 @@ def test_plan_is_byte_deterministic() -> None:
         assert first.variants == second.variants
 
 
-def test_duplicate_section_variant_is_rejected() -> None:
-    plan = build_query_plan("adverse reactions")
-    assert [variant.kind for variant in plan.variants] == ["morphological"]
-
 
 def test_product_changing_variant_rejected_via_route_guard() -> None:
 

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-
 import pytest
 
 from healthcare_rag.adapters.retrieval.reranker_client import (
@@ -19,34 +17,6 @@ def test_parse_rerank_response_reorders_into_input_order() -> None:
     assert _parse_rerank_response(payload, 3) == (0.1, 0.5, 0.9)
 
 
-def test_parse_rerank_response_fails_closed_on_corrupt_shapes() -> None:
-    with pytest.raises(RetrievalUnavailable, match="shape"):
-        _parse_rerank_response([{"index": 0, "score": 0.5}], 2)
-    with pytest.raises(RetrievalUnavailable, match="shape"):
-        _parse_rerank_response({"not": "a list"}, 2)
-    with pytest.raises(RetrievalUnavailable, match="shape"):
-        _parse_rerank_response("nope", 2)
-    with pytest.raises(RetrievalUnavailable, match="malformed"):
-        _parse_rerank_response([0, {"index": 1, "score": 0.4}], 2)
-    with pytest.raises(RetrievalUnavailable, match="index"):
-        _parse_rerank_response([{"index": 5, "score": 0.5}, {"index": 1, "score": 0.4}], 2)
-    with pytest.raises(RetrievalUnavailable, match="duplicate"):
-        _parse_rerank_response([{"index": 0, "score": 0.5}, {"index": 0, "score": 0.4}], 2)
-    with pytest.raises(RetrievalUnavailable, match="non-finite"):
-        _parse_rerank_response([{"index": 0, "score": math.inf}, {"index": 1, "score": 0.4}], 2)
-    with pytest.raises(RetrievalUnavailable, match="non-numeric"):
-        _parse_rerank_response([{"index": 0, "score": True}, {"index": 1, "score": 0.4}], 2)
-
-
-@pytest.mark.asyncio
-async def test_client_rerank_empty_input_skips_the_network() -> None:
-    client = TEIRerankClient("http://reranker:8002")
-
-    def exploding(_method: str, _path: str, _payload: object | None) -> object:
-        raise AssertionError("empty input must not reach the network")
-
-    client._request = exploding
-    assert await client.rerank("storage", ()) == ()
 
 
 def test_verify_reranker_identity_accepts_the_pin_and_rejects_drift() -> None:

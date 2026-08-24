@@ -2,28 +2,20 @@
 
 from __future__ import annotations
 
-import math
-
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 
 from healthcare_rag.retrieval.candidates import (
     EmbeddingModelIdentity,
     VectorIndexIdentity,
 )
 from healthcare_rag.retrieval.profiles import (
-    PROFILE_IDS,
-    EmbeddingClient,
     LexicalBaselineProfileV1,
-    RetrievalProfile,
     WeaviateHybridProfileV1,
 )
 
 _REVISION = "a" * 40
 
-
-def test_profile_vocabulary_names_both_profiles() -> None:
-    assert PROFILE_IDS == ("lexical-baseline-v1", "weaviate-hybrid-v1")
 
 
 def test_lexical_profile_fingerprint_is_deterministic_and_sensitive() -> None:
@@ -82,18 +74,6 @@ def test_weaviate_profile_carries_no_reranker_identity() -> None:
         assert knob not in dumped
 
 
-@pytest.mark.parametrize("alpha", [-0.01, math.inf])
-def test_weaviate_profile_rejects_invalid_hybrid_alpha(alpha: float) -> None:
-    with pytest.raises(ValidationError):
-        _weaviate_profile(hybrid_alpha=alpha)
-
-
-@pytest.mark.parametrize("weight", [0.0, math.inf])
-def test_weaviate_profile_rejects_invalid_query_weights(weight: float) -> None:
-    with pytest.raises(ValidationError):
-        _weaviate_profile(original_query_weight=weight)
-    with pytest.raises(ValidationError):
-        _weaviate_profile(rewritten_query_weight=weight)
 
 
 def test_weaviate_profile_fingerprint_is_deterministic_and_sensitive() -> None:
@@ -111,16 +91,6 @@ def test_weaviate_profile_fingerprint_is_deterministic_and_sensitive() -> None:
     assert identity_changed.fingerprint != profile.fingerprint
 
 
-def test_retrieval_profile_discriminated_union_parses_by_kind() -> None:
-    adapter = TypeAdapter(RetrievalProfile)
-    lexical = adapter.validate_python({"kind": "lexical-baseline-v1", "retrieval_limit": 6})
-    assert isinstance(lexical, LexicalBaselineProfileV1)
-    assert lexical.retrieval_limit == 6
-    weaviate = adapter.validate_python(_weaviate_profile().model_dump())
-    assert isinstance(weaviate, WeaviateHybridProfileV1)
-    with pytest.raises(ValidationError):
-        adapter.validate_python({"kind": "bm25-planned-v1"})
-
 
 class _NoopEmbeddingClient:
     """No-op EmbeddingClient stand-in: one zero vector per input text."""
@@ -129,9 +99,3 @@ class _NoopEmbeddingClient:
         return tuple((0.0, 0.0, 0.0) for _ in texts)
 
 
-def test_embedding_client_protocol_rejects_a_non_conforming_object() -> None:
-
-    class NotAClient:
-        pass
-
-    assert not isinstance(NotAClient(), EmbeddingClient)

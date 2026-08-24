@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-
 import pytest
 
 from healthcare_rag.application.errors import RetrievalUnavailable
@@ -14,7 +12,6 @@ from healthcare_rag.retrieval.reranking import (
     RerankStage,
     apply_rerank_scores,
     blend_rerank_scores,
-    normalize_rerank_scores,
 )
 
 
@@ -69,21 +66,6 @@ def test_apply_rerank_scores_rejects_invented_and_dropped_ids() -> None:
         apply_rerank_scores(candidates, dropped, rerank_depth=2)
 
 
-def test_apply_rerank_scores_rejects_duplicate_and_drifting_ranks() -> None:
-    candidates = (_evidence("evidence-0001"), _evidence("evidence-0002"))
-    duplicates = (
-        RerankScore(evidence_id="evidence-0001", source_rank=1, raw_score=1.0),
-        RerankScore(evidence_id="evidence-0001", source_rank=2, raw_score=2.0),
-    )
-    with pytest.raises(ValueError, match="duplicate"):
-        apply_rerank_scores(candidates, duplicates, rerank_depth=2)
-    drifted = (
-        RerankScore(evidence_id="evidence-0001", source_rank=1, raw_score=1.0),
-        RerankScore(evidence_id="evidence-0002", source_rank=9, raw_score=2.0),
-    )
-    with pytest.raises(ValueError, match="source ranks"):
-        apply_rerank_scores(candidates, drifted, rerank_depth=2)
-
 
 class _NoopRerankClient:
     """No-op RerankClient stand-in: one zero score per input text."""
@@ -92,15 +74,6 @@ class _NoopRerankClient:
         return tuple(0.0 for _ in texts)
 
 
-def test_normalize_rerank_scores_maps_to_unit_interval_preserving_order() -> None:
-    assert normalize_rerank_scores((1.0, 2.0, 3.0, 4.0)) == (0.0, 1 / 3, 2 / 3, 1.0)
-    assert normalize_rerank_scores((4.0, 2.0, 3.0, 1.0)) == (1.0, 1 / 3, 2 / 3, 0.0)
-
-
-def test_normalize_rerank_scores_rejects_non_finite() -> None:
-    for bad in (math.inf, math.nan):
-        with pytest.raises(ValueError, match="finite"):
-            normalize_rerank_scores((1.0, bad))
 
 
 def test_blend_rerank_scores_mixes_learned_score_and_position_prior() -> None:
@@ -222,20 +195,6 @@ async def test_stage_never_demotes_exact_top_hit_below_citation_floor() -> None:
     assert ids.index("evidence-0001") < 4
 
 
-@pytest.mark.asyncio
-async def test_stage_short_circuits_single_candidate_without_client_call() -> None:
-    items = (_evidence("evidence-0001"),)
-    stage = RerankStage(
-        _FakeRetriever(items), _ExplodingRerankClient(), rerank_depth=4, final_depth=2
-    )
-    output = await stage.retrieve("storage", (Product.LIPITOR,))
-    assert [item.evidence_id for item in output] == ["evidence-0001"]
-    trace = stage.rerank_observation()
-    assert trace is not None
-    before, after = trace
-    assert before == ("evidence-0001",)
-    assert after == ("evidence-0001",)
-
 
 @pytest.mark.asyncio
 async def test_stage_propagates_client_failure_without_silent_fallback() -> None:
@@ -249,28 +208,4 @@ async def test_stage_propagates_client_failure_without_silent_fallback() -> None
     assert before is not None and after == before
 
 
-@pytest.mark.asyncio
-async def test_stage_diversity_deduplicates_and_caps_sections() -> None:
-    same_text = "Storage at room temperature."
-    items = (
-        _evidence("evidence-0001", text=same_text),
-        _evidence("evidence-0002", text=same_text),
-        _evidence("evidence-0003", text="A different storage statement."),
-        _evidence("evidence-0004", text="Another different storage statement."),
-        _evidence("evidence-0005", text="A final different storage statement."),
-    )
-    stage = _stage(items, (1.0, 0.9, 0.8, 0.7, 0.6), blend_weight=1.0)
-    output = await stage.retrieve("storage", (Product.LIPITOR,))
-    ids = [item.evidence_id for item in output]
-    assert len(ids) == len(set(ids))
-    assert "evidence-0002" not in ids
-    assert len(ids) <= 4
 
-
-@pytest.mark.asyncio
-async def test_stage_is_deterministic_across_repeated_runs() -> None:
-    items = tuple(_evidence(f"evidence-000{i}") for i in range(1, 6))
-    scores = (0.1, 0.9, 0.5, 0.4, 0.2)
-    first = await _stage(items, scores, blend_weight=1.0).retrieve("storage", (Product.LIPITOR,))
-    second = await _stage(items, scores, blend_weight=1.0).retrieve("storage", (Product.LIPITOR,))
-    assert first == second

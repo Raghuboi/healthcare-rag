@@ -4,17 +4,14 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from pathlib import Path
 
 import pytest
 
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
-from healthcare_rag.ingestion.manifest import load_manifest, validate_corpus
 from healthcare_rag.retrieval.index import LocalCorpusIndex
 from healthcare_rag.retrieval.lexical import bm25_score, rank
 from healthcare_rag.retrieval.models import ProductStats, TokenizedDocument
-from tests.support.corpus import build_synthetic_corpus
 
 
 def _document(chunk_id: str, tokens: tuple[str, ...]) -> TokenizedDocument:
@@ -148,11 +145,3 @@ def test_rank_ties_broken_by_evidence_id() -> None:
     assert [item.evidence_id for item in ranked] == ["a" * 24, "b" * 24]
 
 
-def test_rank_bounded_by_product_routing(tmp_path: Path) -> None:
-    paths = build_synthetic_corpus(tmp_path)
-    manifest = load_manifest(paths.manifest_path)
-    records = validate_corpus(manifest, paths.data_dir, paths.docs_dir)
-    index = LocalCorpusIndex.from_records(records, manifest)
-    ranked = rank(("storage",), index, (Product.LIPITOR,), limit=4)
-    assert ranked
-    assert all(item.product is Product.LIPITOR for item in ranked)

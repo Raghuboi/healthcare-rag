@@ -119,7 +119,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         relative_path="evals/reports.py",
         original='    return {"matched": not failures, "failures": failures}\n',
         mutated='    return {"matched": True, "failures": failures}\n',
-        targets=("tests/evals/test_baseline.py",),
+        targets=("tests/unit/evals/test_baseline.py",),
     ),
     Mutation(
         label="fail-closed-errors",

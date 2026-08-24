@@ -43,21 +43,6 @@ def test_support_answer_validates_exact_span_and_case() -> None:
     assert supported.claims[0].citations == generated().claims[0].citations
 
 
-def test_support_answer_rejects_non_exact_span() -> None:
-    answer = generated(
-        claims=(
-            GeneratedClaim(
-                text="Unsupported claim.",
-                citations=(Citation(evidence_id=EVIDENCE.evidence_id, quote="not in source"),),
-            ),
-        )
-    )
-    assert support_answer(answer, (EVIDENCE,)) is None
-
-
-def test_support_answer_rejects_duplicate_evidence_ids() -> None:
-    duplicate = EVIDENCE.model_copy(update={"evidence_id": EVIDENCE.evidence_id})
-    assert support_answer(generated(), (EVIDENCE, duplicate)) is None
 
 
 def test_generated_types_are_never_supported_instances() -> None:

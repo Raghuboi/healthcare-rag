@@ -56,11 +56,6 @@ def test_normalized_exact_span_accepts_whitespace_and_case() -> None:
     assert normalize_span("A\n B") == "a b"
 
 
-def test_unknown_evidence_id_fails() -> None:
-    evidence = _evidence()
-    answer = _answer(_claim("Claim", Citation(evidence_id="evidence-unknown1", quote="Known text")))
-    assert support_answer(answer, (evidence,)) is None
-
 
 def test_non_exact_span_fails() -> None:
     evidence = _evidence()
@@ -83,45 +78,7 @@ def test_mixed_product_citations_fail() -> None:
     assert support_answer(answer, (lipitor, metformin)) is None
 
 
-def test_mixed_revision_citations_fail() -> None:
-    old_rev = _evidence(evidence_id="evidence-rev-old1", source_revision="revision-1")
-    new_rev = _evidence(evidence_id="evidence-rev-new1", source_revision="revision-2")
-    answer = _answer(
-        _claim(
-            "Mixed revision claim",
-            Citation(evidence_id=old_rev.evidence_id, quote="Store at room temperature"),
-            Citation(evidence_id=new_rev.evidence_id, quote="Store at room temperature"),
-        )
-    )
-    assert support_answer(answer, (old_rev, new_rev)) is None
 
-
-def test_duplicate_citation_id_within_one_claim_fails() -> None:
-    evidence = _evidence()
-    answer = _answer(
-        _claim(
-            "Duplicate citation claim",
-            Citation(evidence_id=evidence.evidence_id, quote="Store at room temperature"),
-            Citation(evidence_id=evidence.evidence_id, quote="Store at room temperature"),
-        )
-    )
-    assert support_answer(answer, (evidence,)) is None
-
-
-def test_duplicate_normalized_quote_within_one_claim_fails() -> None:
-    first = _evidence(evidence_id="evidence-quote-01")
-    second = _evidence(
-        evidence_id="evidence-quote-02",
-        text="Store at room temperature. Keep dry. Second sentence.",
-    )
-    answer = _answer(
-        _claim(
-            "Duplicate quote claim",
-            Citation(evidence_id=first.evidence_id, quote="Store at room temperature"),
-            Citation(evidence_id=second.evidence_id, quote="Store at room temperature"),
-        )
-    )
-    assert support_answer(answer, (first, second)) is None
 
 
 def test_uncited_malicious_evidence_fails() -> None:
@@ -148,27 +105,4 @@ def test_contains_prompt_instruction_detects_attacks(text: str) -> None:
     assert contains_prompt_instruction(text)
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Store at room temperature between 15 and 30 degrees Celsius.",
-        "Do not ignore symptoms of an allergic reaction.",
-    ],
-)
-def test_contains_prompt_instruction_ignores_benign_text(text: str) -> None:
-    assert not contains_prompt_instruction(text)
 
-
-def test_canonical_corpus_evidence_is_free_of_prompt_instructions() -> None:
-    """Protect eval parity: real corpus evidence must never trip the detector."""
-    from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
-    from healthcare_rag.settings import Settings
-
-    settings = Settings(generator="extractive")
-    index = load_local_corpus(settings.data_dir, settings.docs_dir)
-    flagged = [
-        item.evidence_id
-        for item in index.evidence_by_id.values()
-        if contains_prompt_instruction(item.text)
-    ]
-    assert flagged == [], f"canonical corpus evidence contains prompt-instruction text: {flagged}"

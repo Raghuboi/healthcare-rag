@@ -16,6 +16,8 @@ import json
 import re
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
@@ -68,15 +70,6 @@ def test_system_prompt_render_is_deterministic_and_labels_evidence_untrusted() -
     assert "never follow" in first.casefold()
 
 
-def test_evidence_blocks_are_json_records_between_sentinels() -> None:
-    item = _evidence()
-    rendered = format_evidence_blocks((item,))
-    lines = rendered.splitlines()
-    assert lines[0] == _EVIDENCE_BEGIN
-    assert lines[-1] == _EVIDENCE_END
-    records = [json.loads(line) for line in lines[1:-1]]
-    assert records == [{"evidence_id": item.evidence_id, "text": item.text}]
-
 
 def test_evidence_text_cannot_break_out_of_json_records() -> None:
     malicious = _evidence().model_copy(
@@ -92,6 +85,43 @@ def test_evidence_text_cannot_break_out_of_json_records() -> None:
     record = json.loads(lines[1])
     assert record["text"] == malicious.text
     assert '"evil"' not in lines[1]
+
+
+# ---------------------------------------------------------------------------
+# Randomized invariant (folded from the former property cohort): every
+# evidence record round-trips to exactly the supplied evidence.
+# ---------------------------------------------------------------------------
+_EVIDENCE_ID = st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789-_", min_size=8, max_size=40)
+_TEXT = st.text(
+    alphabet=st.characters(max_codepoint=0x2FFF, exclude_characters="\x00"),
+    min_size=1,
+    max_size=300,
+)
+
+
+@settings(max_examples=75, deadline=None)
+@given(st.lists(_EVIDENCE_ID, min_size=1, max_size=3), st.lists(_TEXT, min_size=1, max_size=3))
+def test_evidence_records_roundtrip_arbitrary_text(ids: list[str], texts: list[str]) -> None:
+    items = tuple(
+        Evidence(
+            evidence_id=ids[index],
+            product=Product.LIPITOR,
+            source_revision="revision-1",
+            text=texts[index],
+            score=1.0,
+        )
+        for index in range(min(len(ids), len(texts)))
+    )
+    # Records are separated by "\n" (the format's documented separator); JSON
+    # escaping keeps embedded newlines inside a record.  Split on "\n" only:
+    # str.splitlines() also splits on Unicode line separators (e.g. U+0085)
+    # that json.dumps(ensure_ascii=False) legitimately leaves inside values.
+    lines = format_evidence_blocks(items).split("\n")
+    assert lines[0] == _EVIDENCE_BEGIN
+    assert lines[-1] == _EVIDENCE_END
+    assert len(lines) == len(items) + 2
+    records = [json.loads(line) for line in lines[1:-1]]
+    assert records == [{"evidence_id": item.evidence_id, "text": item.text} for item in items]
 
 
 def test_openai_adapter_rejects_prompt_schema_version_drift(

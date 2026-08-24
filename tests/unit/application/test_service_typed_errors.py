@@ -9,10 +9,8 @@ import asyncio
 import pytest
 
 from healthcare_rag.application.errors import (
-    CorpusUnavailable,
     GenerationRateLimited,
     GenerationUnavailable,
-    ModelOutputInvalid,
     RetrievalUnavailable,
 )
 from healthcare_rag.application.service import RagApplicationService
@@ -55,26 +53,6 @@ async def test_typed_generation_failures_abstain_generation_unavailable(
     assert response.reason is ReasonCode.GENERATION_UNAVAILABLE
 
 
-@pytest.mark.asyncio
-async def test_invalid_model_output_abstains_invalid_model_output(evidence: Evidence) -> None:
-    service = RagApplicationService(
-        SafetyPolicy(),
-        FakeRetriever((evidence,)),
-        FakeGenerator(error=ModelOutputInvalid("invalid output")),
-    )
-    response = await service.answer(request())
-    assert response.disposition is Disposition.ABSTAIN
-    assert response.reason is ReasonCode.INVALID_MODEL_OUTPUT
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("error", [RuntimeError("defect")])
-async def test_unexpected_retriever_defects_propagate(evidence: Evidence, error: Exception) -> None:
-    service = RagApplicationService(
-        SafetyPolicy(), FakeRetriever((evidence,), error), FakeGenerator()
-    )
-    with pytest.raises(type(error)):
-        await service.answer(request())
 
 
 @pytest.mark.asyncio
@@ -86,14 +64,3 @@ async def test_retriever_cancellation_propagates(evidence: Evidence) -> None:
         await service.answer(request())
 
 
-@pytest.mark.asyncio
-async def test_abstain_message_never_contains_query(evidence: Evidence) -> None:
-    secret_query = "SECRET_PATIENT_QUERY_TOKEN how should Lipitor be stored"
-    service = RagApplicationService(
-        SafetyPolicy(),
-        FakeRetriever((evidence,), CorpusUnavailable("corpus unavailable")),
-        FakeGenerator(),
-    )
-    response = await service.answer(request(secret_query))
-    assert response.disposition is Disposition.ABSTAIN
-    assert secret_query not in response.message

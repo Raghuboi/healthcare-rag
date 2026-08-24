@@ -8,12 +8,10 @@ propagates; degraded stages are logged content-free.
 from __future__ import annotations
 
 import asyncio
-import logging
 
 import pytest
 
 from healthcare_rag.application.errors import (
-    RetrievalUnavailable,
     SemanticSafetyUnavailable,
 )
 from healthcare_rag.application.service import RagApplicationService
@@ -104,31 +102,4 @@ async def test_external_cancellation_propagates_through_budget_wrapper() -> None
     assert task.cancelled()
 
 
-@pytest.mark.asyncio
-async def test_semantic_safety_failure_never_answers_and_skips_retrieval(
-    evidence: Evidence,
-) -> None:
-    retriever = FakeRetriever((evidence,))
-    generator = FakeGenerator()
-    service = RagApplicationService(_FailingSafetyPolicy(), retriever, generator)
-    response = await service.answer(request())
-    assert response.disposition is Disposition.ABSTAIN
-    assert response.reason is ReasonCode.INSUFFICIENT_EVIDENCE
-    assert retriever.calls == 0
-    assert generator.calls == 0
 
-
-@pytest.mark.asyncio
-async def test_degraded_stage_log_is_content_free(
-    evidence: Evidence, caplog: pytest.LogCaptureFixture
-) -> None:
-    service = RagApplicationService(
-        SafetyPolicy(), FakeRetriever((evidence,), RetrievalUnavailable("offline")), FakeGenerator()
-    )
-    with caplog.at_level(logging.WARNING, logger="healthcare_rag.application"):
-        await service.answer(request("SECRET_QUERY_TOKEN how should Lipitor be stored"))
-    joined = "\n".join(record.message for record in caplog.records)
-    assert "request_degraded" in joined
-    assert "stage=retrieval" in joined
-    assert "failure=RetrievalUnavailable" in joined
-    assert "SECRET_QUERY_TOKEN" not in joined

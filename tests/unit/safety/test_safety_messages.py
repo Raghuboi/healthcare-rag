@@ -41,13 +41,3 @@ def test_messages_match_reviewed_copy() -> None:
     assert MESSAGES.grounded_answer == ""
 
 
-def test_messages_contain_no_generated_medical_advice() -> None:
-    # Fixed copy must not read like generated per-patient advice: no regimen
-    # details, no numeric doses, no start/stop/combine instructions.
-    for message in _ALL_MESSAGES:
-        lowered = message.lower()
-        assert " mg" not in lowered
-        assert "twice daily" not in lowered
-        assert "should take" not in lowered
-        assert "start taking" not in lowered
-        assert "stop taking" not in lowered

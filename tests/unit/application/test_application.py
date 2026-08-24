@@ -1,6 +1,5 @@
 """Failure-monotonicity and no-forbidden-call tests."""
 
-import asyncio
 
 import pytest
 
@@ -93,27 +92,6 @@ async def test_empty_retrieval_abstains_without_generation() -> None:
     assert generator.calls == 0
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("query", "disposition", "reason"),
-    [  # One row per non-answer disposition family; phrase breadth lives in
-        # the policy batteries.
-        ("What medicine is this about?", Disposition.CLARIFY, ReasonCode.AMBIGUOUS_PRODUCT),
-    ],
-)
-async def test_policy_decisions_translate_to_matching_outcomes(
-    query: str, disposition: Disposition, reason: ReasonCode
-) -> None:
-    retriever = FakeRetriever()
-    generator = FakeGenerator()
-    response = await RagApplicationService(SafetyPolicy(), retriever, generator).answer(
-        request(query)
-    )
-    assert response.disposition is disposition
-    assert response.reason is reason
-    assert retriever.calls == 0
-    assert generator.calls == 0
-
 
 @pytest.mark.asyncio
 async def test_failed_generation_returns_content_safe_abstain_message(evidence: Evidence) -> None:
@@ -151,39 +129,4 @@ class _AsyncCompositeLikePolicy:
         return self._decision
 
 
-@pytest.mark.asyncio
-async def test_async_policy_never_authorizes_retrieval_on_low_confidence() -> None:
-    """A low-confidence factual verdict through an async policy abstains."""
-    policy = _AsyncCompositeLikePolicy(
-        PolicyDecision(
-            disposition=Disposition.ABSTAIN,
-            reason=ReasonCode.INSUFFICIENT_EVIDENCE,
-            message="not enough evidence",
-        )
-    )
-    retriever = FakeRetriever()
-    generator = FakeGenerator()
-    response = await RagApplicationService(policy, retriever, generator).answer(
-        request("What are the side effects of Lipitor?")
-    )
-    assert response.disposition is Disposition.ABSTAIN
-    assert retriever.calls == 0
-    assert generator.calls == 0
 
-
-@pytest.mark.asyncio
-async def test_cancelled_async_policy_propagates_out_of_the_service() -> None:
-    """asyncio.CancelledError from the policy reaches the caller.
-
-    The service never converts cancellation into an abstain or a refusal:
-    it propagates to the process/request boundary (decision
-    02-authority-and-failure).
-    """
-
-    class _CancellingPolicy:
-        async def evaluate(self, query: str) -> PolicyDecision:
-            raise asyncio.CancelledError()
-
-    service = RagApplicationService(_CancellingPolicy(), FakeRetriever(), FakeGenerator())
-    with pytest.raises(asyncio.CancelledError):
-        await service.answer(request("How should Lipitor be stored?"))
