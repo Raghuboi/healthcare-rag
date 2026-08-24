@@ -32,4 +32,4 @@
 
 - [ ] ADRs added or updated in `docs/adr/`:
 - [ ] `docs/evaluation.md` or `README.md` updated if behavior or commands changed:
-- [ ] Nested `AGENTS.md` files updated for new or changed paths:
+- [ ] `AGENTS.md` updated for new or changed paths:
