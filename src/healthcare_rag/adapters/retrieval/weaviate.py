@@ -36,7 +36,7 @@ import random
 import urllib.parse
 import urllib.request
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from typing import Any, Protocol
 
 import weaviate
 from pydantic import Field, field_validator
@@ -206,6 +206,50 @@ def _translate_sdk_error(error: Exception) -> WeaviateIndexError:
     if isinstance(error, (WeaviateConnectionError, WeaviateBaseError, OSError, TimeoutError)):
         return WeaviateUnavailableError("weaviate service is unreachable")
     raise error
+
+
+class _GatewayOpenContract(Protocol):
+    """Minimal readiness/schema/count surface shared by every retriever gateway."""
+
+    def is_ready(self) -> bool: ...
+
+    def collection_exists(self, name: str) -> bool: ...
+
+    def collection_config(self, name: str) -> dict[str, object]: ...
+
+    def count_objects(self) -> int: ...
+
+
+def _verify_open_contract(
+    *,
+    gateway: _GatewayOpenContract | None,
+    config: WeaviateIndexConfig,
+    schema: MonographEvidenceSchema,
+    expected_object_count: int | None,
+) -> None:
+    """Fail-closed readiness shared by every Weaviate retriever.
+
+    Connection readiness, collection existence, schema identity, and the
+    object count vs the expected manifest count are the same contract for
+    the hybrid and the sparse-only BM25 retriever: a missing, stale, or
+    schema-mismatched collection is never silently served.
+    """
+    if gateway is None:
+        raise WeaviateUnavailableError("no gateway configured for the retriever")
+    if not gateway.is_ready():
+        raise WeaviateUnavailableError("weaviate is not ready")
+    name = config.collection
+    if not gateway.collection_exists(name):
+        raise WeaviateSchemaError(f"collection {name} does not exist; run 'index reconcile' first")
+    if not schema.matches_server(gateway.collection_config(name)):
+        raise WeaviateSchemaError(f"collection {name} schema does not match the canonical schema")
+    if expected_object_count is not None:
+        count = gateway.count_objects()
+        if count != expected_object_count:
+            raise WeaviateSchemaError(
+                f"collection {name} object count {count} disagrees with the "
+                f"expected {expected_object_count}; reconcile the index"
+            )
 
 
 class SdkWeaviateGateway:
@@ -463,6 +507,53 @@ class SdkWeaviateGateway:
             )
         return tuple(hits)
 
+    def bm25_search(
+        self,
+        *,
+        query: str,
+        limit: int,
+        products: Sequence[Product],
+        query_properties: Sequence[str],
+    ) -> tuple[GatewayHit, ...]:
+        """Sparse-only BM25F search over the canonical collection (no vector).
+
+        The canonical Weaviate v4 BM25 query: keyword search over the pinned
+        BM25F property set with a deterministic product filter and score
+        diagnostics. This is the retrieval backend the auto capability plan
+        selects when hybrid retrieval is unavailable — it never calls an
+        embedding service.
+        """
+        try:
+            collection = self._collection()
+            response = collection.query.bm25(
+                query=query,
+                limit=limit,
+                filters=Filter.by_property("product").contains_any(
+                    [product.value for product in products]
+                ),
+                query_properties=list(query_properties),
+                return_metadata=MetadataQuery(score=True, explain_score=True),
+            )
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+        hits: list[GatewayHit] = []
+        for obj in response.objects:
+            metadata = obj.metadata
+            score = getattr(metadata, "score", None)
+            if not isinstance(score, (int, float)) or not math.isfinite(float(score)):
+                raise MalformedObjectError("bm25 hit carries a non-finite score")
+            explain = getattr(metadata, "explain_score", None)
+            hits.append(
+                GatewayHit(
+                    uuid=obj.uuid,
+                    properties=dict(obj.properties or {}),
+                    score=float(score),
+                    distance=None,
+                    explain=str(explain) if explain is not None else None,
+                )
+            )
+        return tuple(hits)
+
     def close(self) -> None:
         """Close the underlying client (idempotent, never masks earlier failures)."""
         with contextlib.suppress(Exception):
@@ -607,6 +698,67 @@ def to_evidence(hit: HybridHit) -> Evidence:
     )
 
 
+def _validate_retrieval_tuning(
+    *,
+    retrieval_limit: int,
+    candidate_depth: int,
+    original_query_weight: float,
+    rewritten_query_weight: float,
+    query_properties: Sequence[str],
+    vector_threshold: float | None = None,
+) -> None:
+    """Shared bounded-tuning validation for every Weaviate retriever.
+
+    Enforces the depth ladder (``0 < retrieval_limit <= candidate_depth``),
+    positive finite query weights, the bounded vector threshold when the
+    retriever uses one, and a non-empty BM25F property set — identical error
+    messages for the hybrid and the sparse-only retriever, so a tuning
+    mistake fails closed at construction in both paths.
+    """
+    if retrieval_limit <= 0 or candidate_depth < retrieval_limit:
+        raise ValueError("require 0 < retrieval_limit <= candidate_depth")
+    for weight in (original_query_weight, rewritten_query_weight):
+        if (
+            not isinstance(weight, (int, float))
+            or not math.isfinite(float(weight))
+            or float(weight) <= 0
+        ):
+            raise ValueError("query weights must be positive finite numbers")
+    if vector_threshold is not None and (
+        not isinstance(vector_threshold, (int, float))
+        or not math.isfinite(float(vector_threshold))
+        or not 0 <= float(vector_threshold) <= 1
+    ):
+        raise ValueError("vector_threshold must be a finite value in [0, 1]")
+    if not query_properties:
+        raise ValueError("query_properties must not be empty")
+
+
+def _fuse_ranked_evidence(
+    rankings: Sequence[Sequence[Evidence]],
+    *,
+    weights: Sequence[float],
+    rrf_k: int,
+    candidate_depth: int,
+    limit: int,
+) -> tuple[Evidence, ...]:
+    """Weighted-RRF fusion + truncation shared by every Weaviate retriever.
+
+    A single ranking passes through truncated; multiple rankings (the
+    original query plus planned variants) are fused with the caller's
+    weights and the bounded candidate depth, then truncated to ``limit``.
+    """
+    if len(rankings) == 1:
+        return tuple(rankings[0])[:limit]
+    fused = reciprocal_rank_fusion(
+        [tuple(ranking) for ranking in rankings],
+        rrf_k=rrf_k,
+        weights=weights,
+        candidate_depth=candidate_depth,
+    )
+    return fused[:limit]
+
+
 class WeaviateHybridRetriever:
     """Hybrid (BM25F + vector) retriever over the canonical collection.
 
@@ -644,23 +796,14 @@ class WeaviateHybridRetriever:
             or not 0 <= float(alpha) <= 1
         ):
             raise ValueError("hybrid alpha must be a finite value in [0, 1]")
-        if retrieval_limit <= 0 or candidate_depth < retrieval_limit:
-            raise ValueError("require 0 < retrieval_limit <= candidate_depth")
-        for weight in (original_query_weight, rewritten_query_weight):
-            if (
-                not isinstance(weight, (int, float))
-                or not math.isfinite(float(weight))
-                or float(weight) <= 0
-            ):
-                raise ValueError("query weights must be positive finite numbers")
-        if (
-            not isinstance(vector_threshold, (int, float))
-            or not math.isfinite(float(vector_threshold))
-            or not 0 <= float(vector_threshold) <= 1
-        ):
-            raise ValueError("vector_threshold must be a finite value in [0, 1]")
-        if not query_properties:
-            raise ValueError("query_properties must not be empty")
+        _validate_retrieval_tuning(
+            retrieval_limit=retrieval_limit,
+            candidate_depth=candidate_depth,
+            original_query_weight=original_query_weight,
+            rewritten_query_weight=rewritten_query_weight,
+            query_properties=query_properties,
+            vector_threshold=vector_threshold,
+        )
         self._config = config
         self._alpha = float(alpha)
         self._retrieval_limit = retrieval_limit
@@ -698,28 +841,15 @@ class WeaviateHybridRetriever:
         Raises :class:`WeaviateSchemaError` when the collection is missing,
         its schema does not match the canonical schema, or its object count
         disagrees with the expected manifest count — a stale index is never
-        silently served.
+        silently served. The contract is shared with the sparse-only BM25
+        retriever (:func:`_verify_open_contract`).
         """
-        if self._gateway is None:
-            raise WeaviateUnavailableError("no gateway configured for the retriever")
-        if not self._gateway.is_ready():
-            raise WeaviateUnavailableError("weaviate is not ready")
-        name = self._config.collection
-        if not self._gateway.collection_exists(name):
-            raise WeaviateSchemaError(
-                f"collection {name} does not exist; run 'index reconcile' first"
-            )
-        if not self._schema.matches_server(self._gateway.collection_config(name)):
-            raise WeaviateSchemaError(
-                f"collection {name} schema does not match the canonical schema"
-            )
-        if self._expected_object_count is not None:
-            count = self._gateway.count_objects()
-            if count != self._expected_object_count:
-                raise WeaviateSchemaError(
-                    f"collection {name} object count {count} disagrees with the "
-                    f"expected {self._expected_object_count}; reconcile the index"
-                )
+        _verify_open_contract(
+            gateway=self._gateway,
+            config=self._config,
+            schema=self._schema,
+            expected_object_count=self._expected_object_count,
+        )
 
     def close(self) -> None:
         """Close the gateway when this retriever owns it (idempotent)."""
@@ -841,14 +971,191 @@ class WeaviateHybridRetriever:
             if len(rankings) == 1:
                 return tuple(to_evidence(hit) for hit in rankings[0][: self._retrieval_limit])
             weights = [self._original_weight] + [self._rewritten_weight] * (len(rankings) - 1)
-            fused = reciprocal_rank_fusion(
+            return _fuse_ranked_evidence(
                 [tuple(to_evidence(hit) for hit in ranking) for ranking in rankings],
-                rrf_k=self._rrf_k,
                 weights=weights,
+                rrf_k=self._rrf_k,
                 candidate_depth=self._candidate_depth,
+                limit=self._retrieval_limit,
             )
-            return fused[: self._retrieval_limit]
         except asyncio.CancelledError:
             raise
         except WeaviateIndexError as error:
             raise RetrievalUnavailable("weaviate retrieval failed") from error
+
+
+class BM25Gateway(Protocol):
+    """Gateway boundary for the sparse-only retriever (open contract + BM25).
+
+    ``SdkWeaviateGateway`` satisfies it structurally (its ``bm25_search``
+    uses the canonical Weaviate v4 ``collection.query.bm25``); offline tests
+    implement it with fakes. The open-contract methods mirror
+    :class:`healthcare_rag.ingestion.weaviate_index.WeaviateGateway` so the
+    fail-closed readiness check is identical for both retrievers.
+    """
+
+    def is_ready(self) -> bool: ...
+
+    def collection_exists(self, name: str) -> bool: ...
+
+    def collection_config(self, name: str) -> dict[str, object]: ...
+
+    def count_objects(self) -> int: ...
+
+    def bm25_search(
+        self,
+        *,
+        query: str,
+        limit: int,
+        products: Sequence[Product],
+        query_properties: Sequence[str],
+    ) -> tuple[GatewayHit, ...]: ...
+
+    def close(self) -> None: ...
+
+
+class WeaviateBM25Retriever:
+    """Sparse-only (BM25F) retriever over the canonical Weaviate collection.
+
+    The auto capability plan selects this retriever when hybrid retrieval is
+    unavailable (embedding service unhealthy or the index not
+    hybrid-compatible): every query is one Weaviate BM25F search per planned
+    variant — no embedding service is ever called — fused with the same
+    weighted-RRF ladder as the hybrid retriever. The fail-closed ``open``
+    contract (connection, schema identity, object count vs the manifest) and
+    the bounded transient-retry budget are identical to
+    :class:`WeaviateHybridRetriever`, so a stale or schema-mismatched
+    collection is never served.
+    """
+
+    def __init__(
+        self,
+        *,
+        config: WeaviateIndexConfig,
+        retrieval_limit: int = 4,
+        candidate_depth: int = 20,
+        rrf_k: int = RRF_K,
+        original_query_weight: float = ORIGINAL_WEIGHT,
+        rewritten_query_weight: float = VARIANT_WEIGHT,
+        query_properties: Sequence[str] = BM25F_PROPERTIES,
+        planner: QueryPlanner | None = None,
+        gateway: BM25Gateway | None = None,
+        expected_object_count: int | None = None,
+        schema: MonographEvidenceSchema | None = None,
+        retry: RetryBudget | None = None,
+    ) -> None:
+        _validate_retrieval_tuning(
+            retrieval_limit=retrieval_limit,
+            candidate_depth=candidate_depth,
+            original_query_weight=original_query_weight,
+            rewritten_query_weight=rewritten_query_weight,
+            query_properties=query_properties,
+        )
+        self._config = config
+        self._retrieval_limit = retrieval_limit
+        self._candidate_depth = candidate_depth
+        self._rrf_k = rrf_k
+        self._original_weight = float(original_query_weight)
+        self._rewritten_weight = float(rewritten_query_weight)
+        self._query_properties = tuple(query_properties)
+        self._planner = planner
+        self._expected_object_count = expected_object_count
+        self._schema = schema if schema is not None else MonographEvidenceSchema()
+        self._gateway = gateway
+        self._closed = False
+        self._retry = retry if retry is not None else RetryBudget()
+
+    def open(self) -> None:
+        """Fail-closed readiness: connect, schema identity, object count."""
+        _verify_open_contract(
+            gateway=self._gateway,
+            config=self._config,
+            schema=self._schema,
+            expected_object_count=self._expected_object_count,
+        )
+
+    def close(self) -> None:
+        """Close the gateway when this retriever owns it (idempotent)."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._gateway is not None:
+            self._gateway.close()
+
+    async def search_bm25(
+        self,
+        query: str,
+        products: tuple[Product, ...],
+        *,
+        limit: int | None = None,
+    ) -> tuple[HybridHit, ...]:
+        """One BM25F search over the original query with score diagnostics.
+
+        The read is idempotent, so transient gateway failures (connection/5xx
+        translated to :class:`WeaviateUnavailableError`) are retried with
+        bounded jitter; schema, auth, and malformed-output failures are never
+        retried and map to ``RetrievalUnavailable``.
+        """
+        if not products:
+            return ()
+        if self._gateway is None:
+            raise WeaviateUnavailableError("no gateway configured for the retriever")
+
+        async def _search() -> tuple[GatewayHit, ...]:
+            if self._gateway is None:
+                raise WeaviateUnavailableError("no gateway configured for the retriever")
+            # The SDK call is blocking, so it runs in a worker thread: the
+            # event loop stays free and the request budget can enforce its
+            # deadline even when Weaviate hangs instead of failing fast.
+            return await asyncio.to_thread(
+                self._gateway.bm25_search,
+                query=query,
+                limit=limit if limit is not None else self._candidate_depth,
+                products=products,
+                query_properties=self._query_properties,
+            )
+
+        try:
+            hits = await _retry_transient(
+                self._retry.max_attempts,
+                self._retry.base_delay_seconds,
+                self._retry.max_delay_seconds,
+                _search,
+                transient=WeaviateUnavailableError,
+            )
+        except WeaviateIndexError as error:
+            raise RetrievalUnavailable("bm25 search failed") from error
+        return tuple(_hit_from_gateway(hit, rank) for rank, hit in enumerate(hits, start=1))
+
+    async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
+        """Rank evidence with Weaviate BM25F (optionally variant-fused)."""
+        if not products:
+            return ()
+        try:
+            rankings: list[tuple[Evidence, ...]] = [
+                tuple(to_evidence(hit) for hit in await self.search_bm25(query, products))
+            ]
+            if self._planner is not None:
+                plan = self._planner.plan(query)
+                for variant in plan.variants:
+                    variant_text = " ".join(variant.tokens)
+                    rankings.append(
+                        tuple(
+                            to_evidence(hit)
+                            for hit in await self.search_bm25(
+                                variant_text, products, limit=self._candidate_depth
+                            )
+                        )
+                    )
+            weights = [self._original_weight] + [self._rewritten_weight] * (len(rankings) - 1)
+            return _fuse_ranked_evidence(
+                rankings,
+                weights=weights,
+                rrf_k=self._rrf_k,
+                candidate_depth=self._candidate_depth,
+                limit=self._retrieval_limit,
+            )
+        except asyncio.CancelledError:
+            raise
+        except WeaviateIndexError as error:
+            raise RetrievalUnavailable("weaviate bm25 retrieval failed") from error
