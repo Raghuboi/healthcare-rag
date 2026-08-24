@@ -13,7 +13,7 @@ bound exists.
 mandatory untouched ``original`` plus bounded lexical/semantic query
 channels, canonical monograph ``section_hints``, ``must_include_terms``, a
 ``RewriteReason`` explanation code, and the pinned schema ``rewrite_version``.
-It is the F008 structured-semantic-rewrite contract (decisions/04 and
+It is the bounded structured-rewrite contract (see
 architecture/05): construction removes bag-of-words duplicates and rejects
 output that changes the product, introduces personal data, dosage/treatment
 advice, or instruction-like content, drops the source frame, or exceeds the

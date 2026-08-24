@@ -696,7 +696,7 @@ class EmbeddingServiceConfig(StrictModel):
 class HttpEmbedder:
     """Remote embedder over the embedding-service URL (lazy stdlib transport).
 
-    The lock file has no HTTP client dependency today (P009 owns
+    The lock file has no HTTP client dependency today (the MCP/HTTP transports own
     pyproject/uv.lock), so the transport is stdlib ``urllib``: a single POST
     of ``{"texts": [...]}`` to ``{url}`` expecting ``{"vectors": [...]}``,
     one normalized vector per input in order. If the optional ``httpx``

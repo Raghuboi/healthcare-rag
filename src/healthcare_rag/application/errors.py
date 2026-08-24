@@ -49,7 +49,7 @@ class EmbeddingUnavailable(RetrievalUnavailable):
 class RerankUnavailable(RetrievalUnavailable):
     """The reranker stage failed after bounded transient retries.
 
-    Contract for the reranking adapter (F010 wave): a reranker provider
+    Contract for the reranking adapter: a reranker provider
     failure at the retrieval boundary must surface as this typed error so
     the application abstains with ``retrieval_unavailable`` — never a
     silently un-reranked answer. The current runtime does not compose a
