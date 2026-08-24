@@ -220,7 +220,7 @@ anywhere in the stack:
    `8215cf04918ba6f7b6a62bb44238ce2953d8831c`;
 4. Weaviate `/v1/.well-known/ready` **and** `/v1/meta` version == `1.39.0`;
 5. the in-container `healthcare-rag doctor --format json` payload confirms
-   the ONE product runtime: active profile == `weaviate-hybrid-reranked-v1`
+   the ONE product runtime: active profile == `weaviate-hybrid-v1`
    (the Settings default — no override exists anywhere), semantic safety
    enabled, corpus prepared;
 6. the same doctor payload confirms the live semantic stack: Weaviate
@@ -241,7 +241,7 @@ compact machine-readable proof document prefixed `demo-ready-proof: `
 {
   "schema_version": "1.0",
   "status": "ok",
-  "profile": "weaviate-hybrid-reranked-v1",
+  "profile": "weaviate-hybrid-v1",
   "semantic_safety_enabled": true,
   "prepared": true,
   "evidence_count": 617,
@@ -403,7 +403,7 @@ exhaustive field list. The pre-payload used an integer `schema_version:
 | `readiness` | derived stage checks (corpus/index/model) and the `ready` verdict; for the semantic profile the index stage requires the corpus AND the live semantic stack | derived |
 
 The active profile is reported from Settings at runtime: today the product
-default is `weaviate-hybrid-reranked-v1` with semantic safety enabled, and
+default is `weaviate-hybrid-v1` with semantic safety enabled, and
 `readiness.ready` is true only when the corpus is prepared **and** the live
 semantic stack passes (Weaviate connected, canonical schema, counts match,
 embedding + reranker identities). A Weaviate outage yields an explicit
@@ -618,7 +618,7 @@ The runtime builds its retriever through the retrieval profile seam
 with semantic safety enabled; the lexical profile remains the comparison
 baseline and the explicit-degradation path:
 
-- `weaviate-hybrid-reranked-v1` — **the default**: one hybrid
+- `weaviate-hybrid-v1` — **the default**: one hybrid
   (BM25F + dense) Weaviate search per ranked query (original mandatory and
   highest weighted, then the same bounded lexical variants), fused with the
   same weighted RRF by evidence ID. Requires the live stack (Weaviate,
@@ -659,7 +659,7 @@ deterministic-only policy is used unchanged.
 
 Measured with `scripts/compare_hybrid_vs_lexical.py` on the frozen datasets
 (dev `retrieval-dev.yaml`, holdout v1, blind holdout v2) against the live
-stack; profile `weaviate-hybrid-reranked-v1` fingerprint
+stack; profile `weaviate-hybrid-v1` fingerprint
 `9183f5bdc7d68b9f…`, index manifest fingerprint `ba44e840ef9bd964…`
 (recorded per-run in `artifacts/evals/hybrid-compare-final/`):
 

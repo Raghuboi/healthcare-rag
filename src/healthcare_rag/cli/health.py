@@ -97,7 +97,7 @@ HEALTH_SCHEMA_VERSION: Literal["1.0"] = "1.0"
 #: Diagnostic backend label per implemented retrieval profile.
 _BACKEND_BY_PROFILE: dict[str, str] = {
     "lexical-baseline-v1": "local-bm25",
-    "weaviate-hybrid-reranked-v1": "weaviate-hybrid",
+    "weaviate-hybrid-v1": "weaviate-hybrid",
 }
 
 #: The canned, content-free end-to-end smoke probe. Never printed; the smoke
@@ -459,7 +459,7 @@ def _probe_weaviate(settings: Settings, expected_count: int | None) -> WeaviateI
     of the pinned identities; the reranker service must match its pinned
     identity (see :func:`_probe_reranker`).
     """
-    if settings.retrieval_profile != "weaviate-hybrid-reranked-v1":
+    if settings.retrieval_profile != "weaviate-hybrid-v1":
         return WeaviateInfo(
             connected=False,
             object_count=None,
@@ -531,7 +531,7 @@ def _probe_embedding(settings: Settings) -> bool:
     the operator sees the truth without the probe itself failing
     diagnostics.
     """
-    if settings.retrieval_profile != "weaviate-hybrid-reranked-v1":
+    if settings.retrieval_profile != "weaviate-hybrid-v1":
         return True
     config = settings.build_weaviate_index_config()
     return probe_http_health(config.embedding_base_url, timeout=min(config.timeout_seconds, 2.0))
@@ -553,7 +553,7 @@ def _semantic_safety_degraded(settings: Settings) -> bool:
 def _degradation_info(settings: Settings, weaviate: WeaviateInfo) -> DegradationInfo:
     """Derive the explicit degradation state from bounded live probes."""
     stages: list[str] = []
-    semantic = settings.retrieval_profile == "weaviate-hybrid-reranked-v1"
+    semantic = settings.retrieval_profile == "weaviate-hybrid-v1"
     if semantic and not weaviate.connected:
         stages.append("weaviate")
     if semantic and not _probe_embedding(settings):
@@ -615,7 +615,7 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         product_chunk_counts = {}
         products = {}
     weaviate = _probe_weaviate(settings, expected_count=evidence_count if prepared else None)
-    semantic_profile = settings.retrieval_profile == "weaviate-hybrid-reranked-v1"
+    semantic_profile = settings.retrieval_profile == "weaviate-hybrid-v1"
     if semantic_profile:
         index_ready = bool(
             prepared

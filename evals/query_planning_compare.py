@@ -29,7 +29,7 @@ reports every profile in the production vocabulary
 status. Two profiles exist today: ``lexical-baseline-v1`` (measured under
 both comparison backends — the ``original`` kill-switch without query
 planning and the accepted ``planned`` backend) and
-``weaviate-hybrid-reranked-v1`` (declared, not runnable until a Weaviate
+``weaviate-hybrid-v1`` (declared, not runnable until a Weaviate
 adapter lands in F009; reported as ``declared-not-runnable``, never
 measured). Each measured backend row also reports the pipeline stages
 observed per case, so profile AND stage coverage are explicit rather than

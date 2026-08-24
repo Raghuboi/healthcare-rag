@@ -49,7 +49,7 @@ async def main() -> int:
     for index, overrides in enumerate(GRID):
         settings = Settings(
             generator="extractive",
-            retrieval_profile="weaviate-hybrid-reranked-v1",
+            retrieval_profile="weaviate-hybrid-v1",
             weaviate_index_manifest=MANIFEST,
             **overrides,
         )

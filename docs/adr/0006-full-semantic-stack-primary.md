@@ -41,7 +41,7 @@ the program is organized to implement the complete stack and make it pass.
      eval-owned and is a documented alias only — the product vocabulary does
      not contain it, and migrating it belongs to the eval workstream,
      because changing it would alter baseline verification.
-   - `weaviate-hybrid-reranked-v1` — the target primary profile (pinned
+   - `weaviate-hybrid-v1` — the target primary profile (pinned
      embedding/reranker model identities, pinned vector-index identity,
      hybrid alpha, bounded depth ladder, outer weighted RRF over the
      original and rewritten query searches). The name is fixed by the

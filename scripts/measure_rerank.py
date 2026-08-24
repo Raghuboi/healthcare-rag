@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """F010 rerank measurement: dev sweep + frozen holdout evaluation, before/after.
 
-Measures the promoted hybrid runtime (``weaviate-hybrid-reranked-v1``,
+Measures the promoted hybrid runtime (``weaviate-hybrid-v1``,
 ``backend=semantic``, live Weaviate + pinned embedding) against the learned
 rerank stage (``RerankStage`` over the live pinned TEI reranker) on the
 DEVELOPMENT retrieval suite and the FROZEN holdouts v1/v2. The holdouts are
@@ -291,7 +291,7 @@ async def _measure_answer_suite(settings: Settings) -> dict[str, object]:
         dataset_path=dataset_path,
         dataset_bytes=dataset_bytes,
         backend="extractive",
-        profile="weaviate-hybrid-reranked-v1",
+        profile="weaviate-hybrid-v1",
         corpus_fingerprint=context.corpus_fingerprint,
         index_fingerprint=context.index_fingerprint,
         prompt_fingerprint=context.prompt_fingerprint,
@@ -318,7 +318,7 @@ async def main() -> int:
 
     settings = Settings(
         generator="extractive",
-        retrieval_profile="weaviate-hybrid-reranked-v1",
+        retrieval_profile="weaviate-hybrid-v1",
         weaviate_index_manifest=args.manifest,
     )
     profile = settings.build_retrieval_profile()
@@ -355,7 +355,7 @@ async def main() -> int:
                     retriever=hybrid_retriever,
                     backend="rerank",
                     backend_label="hybrid",
-                    profile_label="weaviate-hybrid-reranked-v1",
+                    profile_label="weaviate-hybrid-v1",
                 )
             finally:
                 hybrid_retriever.close()
@@ -394,7 +394,7 @@ async def main() -> int:
                     retriever=stage,
                     backend="rerank",
                     backend_label=label_name,
-                    profile_label="weaviate-hybrid-reranked-v1",
+                    profile_label="weaviate-hybrid-v1",
                 )
             except RetrievalUnavailable as error:
                 # The live stack can blip mid-run; record the failed backend

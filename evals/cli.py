@@ -16,7 +16,7 @@ Commands:
   canonical report + separate run metadata, apply hard gates. Ordinary runs
   write to ignored ``artifacts/evals/latest`` and never update the accepted
   baseline. ``--backend semantic`` runs the primary
-  ``weaviate-hybrid-reranked-v1`` profile against the live stack (requires
+  ``weaviate-hybrid-v1`` profile against the live stack (requires
   ``WEAVIATE_INDEX_MANIFEST``; fails closed when the stack or index is
   unavailable).
 - ``verify-baseline`` — compare ``artifacts/evals/latest/report.json`` against
@@ -210,7 +210,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         # The semantic backend runs the primary profile against the live
         # stack; the profile selection is part of the backend, so env
         # RETRIEVAL_PROFILE cannot silently switch it to the lexical path.
-        settings = Settings(generator="extractive", retrieval_profile="weaviate-hybrid-reranked-v1")
+        settings = Settings(generator="extractive", retrieval_profile="weaviate-hybrid-v1")
     started = time.monotonic()
     results, context = asyncio.run(run_suite(cases, settings=settings, backend=args.backend))
     wall_seconds = time.monotonic() - started
@@ -220,9 +220,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         dataset_path=dataset,
         dataset_bytes=dataset_bytes,
         backend=args.backend,
-        profile=(
-            "weaviate-hybrid-reranked-v1" if args.backend == "semantic" else "lexical-baseline-v1"
-        ),
+        profile=("weaviate-hybrid-v1" if args.backend == "semantic" else "lexical-baseline-v1"),
         corpus_fingerprint=context.corpus_fingerprint,
         index_fingerprint=context.index_fingerprint,
         prompt_fingerprint=context.prompt_fingerprint,
@@ -416,7 +414,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("bm25", "semantic"),
         default="bm25",
         help="'bm25' runs the planned lexical runtime; 'semantic' runs the "
-        "primary weaviate-hybrid-reranked-v1 profile against the live stack "
+        "primary weaviate-hybrid-v1 profile against the live stack "
         "and requires WEAVIATE_INDEX_MANIFEST",
     )
     run.add_argument("--dataset", type=Path, default=default_eval_dataset())

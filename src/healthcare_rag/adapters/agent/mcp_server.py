@@ -95,7 +95,7 @@ COMPARE_DISABLE_ENV = "MCP_DISABLE_COMPARE_PROFILES"
 #: hybrid profile is the primary product path and lexical is the explicit
 #: comparison and degraded profile. Both profiles are implemented and the
 #: comparison diagnostic can probe either.
-_ACCEPTED_PROFILE_ID: ProfileId = "weaviate-hybrid-reranked-v1"
+_ACCEPTED_PROFILE_ID: ProfileId = "weaviate-hybrid-v1"
 
 _SERVER_INSTRUCTIONS = (
     "Read-only monograph information assistant for the bundled Lipitor and "
