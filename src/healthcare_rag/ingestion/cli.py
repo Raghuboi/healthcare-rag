@@ -389,8 +389,13 @@ def index_main(
 
 if __name__ == "__main__":
     # Module dispatch: `python -m healthcare_rag.ingestion.cli index <cmd>`
-    # routes to the index commands; bare invocation keeps the legacy
+    # routes to the index commands, `... ingest-monograph <args>` to the
+    # optional Docling ingestion command; bare invocation keeps the legacy
     # migration command for the console script entry point.
     if len(sys.argv) > 1 and sys.argv[1] == "index":
         raise SystemExit(index_main(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "ingest-monograph":
+        from healthcare_rag.ingestion.ingest_cli import main as ingest_main
+
+        raise SystemExit(ingest_main(sys.argv[2:]))
     main()

@@ -48,12 +48,27 @@ generation-openai = [
   "openai>=3.3,<4",
 ]
 
+# Opt-in official-monograph ingestion (healthcare-rag-ingest-monograph). Heavy
+# ML stack pinned to the pipeline that produced the canonical corpus
+# (chunk target 512, overlap 64, all-MiniLM-L6-v2 tokenizer, merge_peers,
+# repeat_table_header, do_ocr false, do_table_structure true). NEVER in the
+# default install; enable with:
+#   uv sync --locked --group ingestion-docling
+ingestion-docling = [
+  "docling-slim[feat-chunking,format-pdf]>=2.121,<2.122",
+  "docling-ibm-models",
+  "opencv-python-headless",
+  "scipy",
+  "transformers",
+]
+
 [project.scripts]
 healthcare-rag = "healthcare_rag.cli.interactive:main"
 healthcare-rag-http = "healthcare_rag.cli.http:main"
 healthcare-rag-mcp = "healthcare_rag.cli.mcp:main"
 healthcare-rag-eval = "evals.cli:main"
 healthcare-rag-migrate-chunks = "healthcare_rag.ingestion.cli:main"
+healthcare-rag-ingest-monograph = "healthcare_rag.ingestion.ingest_cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/healthcare_rag", "evals"]

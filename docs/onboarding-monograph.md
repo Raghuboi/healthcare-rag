@@ -128,6 +128,35 @@ Every product starts as a reviewed catalog decision:
 - `scripts/smoke_wheel.py` proves the packaged CLI, doctor, and offline eval
   resolve the packaged corpus and report the accepted corpus fingerprint.
 
+## 8. Ingestion tool
+
+The repository ships an optional, reproducible ingestion command that parses
+an official monograph PDF with the same pinned Docling pipeline that produced
+the canonical corpus (docling-slim 2.121, docling-ibm-models,
+opencv-python-headless, scipy; chunk target 512, overlap 64, tokenizer
+`sentence-transformers/all-MiniLM-L6-v2`, `merge_peers`,
+`repeat_table_header`, OCR disabled, table structure enabled):
+
+```bash
+# one-time: heavy ML stack, never in the default install
+uv sync --locked --group ingestion-docling
+
+# parse the official PDF into the migrate CLI's legacy rows shape
+healthcare-rag-ingest-monograph corpus/sources/<product_id>.pdf \
+  --product <product_id>
+```
+
+- Output: the legacy chunk-row JSON array (`id`/`text`/`contextualized`/
+  `metadata.headings`/`page_numbers`) that `healthcare-rag-migrate-chunks`
+  consumes, written to `artifacts/ingestion/legacy_rows_<product_id>.json`
+  by default. The command never writes into `corpus/`.
+- First run downloads the tokenizer and table-structure models into the
+  Hugging Face cache; set `HF_HUB_OFFLINE=1` once the cache is warm.
+- The command prints the exact next command (the explicit migrate step, which
+  it never runs itself) plus a review checklist: heading paths, page
+  numbers, repeated table headers, dose/contraindication content, chunk
+  boundaries, and the OCR-is-disabled note for scanned PDFs.
+
 ## Done definition
 
 - Catalog entry reviewed and validated; routing boundary in agreement.
