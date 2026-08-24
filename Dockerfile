@@ -49,9 +49,13 @@ WORKDIR /app
 USER app
 
 # Fail-closed readiness: `healthcare-rag doctor` exits 0 even when the corpus
-# is missing, so the healthcheck gates on the JSON payload instead.
+# is missing, so the healthcheck gates on the JSON payload's derived
+# `readiness.ready` instead — for the semantic product profile that means the
+# corpus AND the live Weaviate/embedding/reranker stack.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
     CMD ["/usr/local/bin/app-healthcheck.sh"]
 
-# Interactive CLI loop; compose sets stdin_open so the process stays up.
+# The OpenAI-compatible transport (healthcare-rag-http) is the container's
+# long-running process; compose overrides CMD below. The interactive CLI
+# remains the default for plain `docker run` without a command.
 CMD ["healthcare-rag"]

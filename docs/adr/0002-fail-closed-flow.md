@@ -5,13 +5,13 @@
 
 ## Context
 
-The inherited speculative orchestrator displayed a preliminary unverified answer and the simpler path fell back to raw output when structuring or validation failed. Concurrent branches made response authority difficult to reason about.
+The inherited speculative pipeline displayed a preliminary unverified answer and the simpler path fell back to raw output when structuring or validation failed. Concurrent branches made response authority difficult to reason about.
 
 ## Decision
 
 `RagApplicationService` is the only production response lifecycle: policy, deterministic routing, retrieval, generation, exact-span citation validation, then rendering. Dependency failures can only lower authority to `abstain`. The CLI renders only the final `AssistantResponse`.
 
-Dependencies are constructor-injected through application-owned protocols. The default conversation store is a no-op. The old orchestrator and fail-open pipeline are removed after baseline evidence is recorded; Git history preserves them for source archaeology.
+Dependencies are constructor-injected through application-owned protocols. The default conversation store is a no-op. The old pipeline and fail-open behavior are removed after baseline evidence is recorded; Git history preserves them for source archaeology.
 
 ## Consequences
 

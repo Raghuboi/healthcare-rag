@@ -92,18 +92,18 @@ from healthcare_rag.retrieval.reranking import RERANKER_MODEL_ID, RERANKER_MODEL
 COMPARE_DISABLE_ENV = "MCP_DISABLE_COMPARE_PROFILES"
 
 #: The accepted (default) profile the runtime serves today; the semantic
-#: hybrid profile is the primary product path and lexical is the explicit
-#: comparison and degraded profile. Both profiles are implemented and the
-#: comparison diagnostic can probe either.
+#: hybrid profile is the primary product path and lexical remains the
+#: explicit comparison and degraded profile. Both profiles are implemented
+#: and the comparison diagnostic can probe either.
 _ACCEPTED_PROFILE_ID: ProfileId = "weaviate-hybrid-reranked-v1"
 
 _SERVER_INSTRUCTIONS = (
-    "Read-only monograph information assistant for the bundled Lipitor and "
-    "metformin monographs. For any healthcare question, call ask_monograph and "
-    "display the returned disposition, reason, message, and evidence exactly as "
-    "returned. Never add diagnosis, dosage, or treatment advice. Never "
-    "paraphrase urgent or refusal copy. Do not store queries in memory. Stop "
-    "on tool errors."
+    "Read-only monograph information assistant for the shipped Lipitor, "
+    "Luxturna, and metformin monographs. For any healthcare question, call "
+    "ask_monograph and display the returned disposition, reason, message, and "
+    "evidence exactly as returned. Never add diagnosis, dosage, or treatment "
+    "advice. Never paraphrase urgent or refusal copy. Do not store queries in "
+    "memory. Stop on tool errors."
 )
 
 
@@ -326,7 +326,7 @@ def create_mcp_server(
 
     @server.tool()
     async def ask_monograph(query: str, retrieval_profile: str | None = None) -> dict[str, object]:
-        """Answer a question about the bundled Lipitor or metformin monographs.
+        """Answer a question about the shipped Lipitor, Luxturna, or metformin monographs.
 
         Returns the final outcome envelope: schema_version, disposition,
         reason, message, and evidence pointers (only for grounded answers).
@@ -362,8 +362,8 @@ def create_mcp_server(
                 "planner_fingerprint": planner_sha256(),
                 "note": (
                     "profile selection is owned by the composition root; the semantic "
-                    "hybrid profile is the accepted default and lexical is the explicit "
-                    "comparison and degraded profile"
+                    "hybrid profile is the accepted default and lexical remains the "
+                    "explicit comparison and degraded profile"
                 ),
             },
             "weaviate": weaviate,
@@ -383,9 +383,10 @@ def create_mcp_server(
             """Compare retrieval evidence ranks across profiles (diagnostic only).
 
             Development/demo diagnostic: returns per-profile evidence ranks,
-            fingerprints, and timings with NO generated medical answer. Only
-            the accepted lexical profile is implemented; the target semantic
-            profile reports unavailable until its adapter lands.
+            fingerprints, and timings with NO generated medical answer. Both
+            implemented profiles are probed: the lexical comparison baseline
+            and the semantic hybrid profile (which reports unavailable when
+            the live stack or index is unreachable).
             """
             if not query.strip():
                 raise ValueError("query must not be empty")

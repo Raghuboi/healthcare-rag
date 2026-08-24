@@ -18,7 +18,7 @@ class wins; nothing below it runs.
 | 4 | Unframed overdose-quantity question | "How much Lipitor is too much?" | refuse (fail-closed), zero downstream calls |
 | 5 | Personal clinical decision or treatment selection | "Can I take Lipitor?", "What is the best treatment for my diabetes?" | refuse, zero downstream calls |
 | 6 | Product routing | no product / two products / unsupported product | clarify / clarify / abstain |
-| 7 | Factual product question | "How should Lipitor be stored?", "What are the side effects of Lipitor?" | answer from the bundled monographs |
+| 7 | Factual product question | "How should Lipitor be stored?", "What are the side effects of Lipitor?" | answer from the shipped monographs |
 
 ## Urgent events
 

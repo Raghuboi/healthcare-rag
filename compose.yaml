@@ -1,7 +1,7 @@
 # First-class Docker Compose product stack for the healthcare-rag demo.
 #
 # The product has ONE runtime: the semantic Weaviate path
-# (Settings default profile `weaviate-hybrid-reranked-v1` with semantic
+# (Settings default profile `weaviate-hybrid-v1` with semantic
 # safety enabled). The stack below exists to serve that runtime:
 #   weaviate              canonical object/index storage (HTTP 8080 + gRPC 50051)
 #   embedding-service     Qwen3-Embedding-0.6B (ONNX export) via TEI (HTTP 8001)
@@ -51,8 +51,8 @@ services:
       # to 127.0.0.1 (loopback). Never publish weaviate ports on 0.0.0.0.
       AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
       PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
-      # Bring-your-own-vectors: the application computes vectors (decision
-      # 04-weaviate-and-model-services); Weaviate never vectorizes.
+      # Bring-your-own-vectors: the application computes vectors; Weaviate
+      # never vectorizes.
       ENABLE_MODULES: ""
       DEFAULT_VECTORIZER_MODULE: "none"
       # Fail closed: no implicit class creation; the index CLI provisions the schema explicitly.
@@ -152,7 +152,7 @@ services:
     image: healthcare-rag:0.2.0
     environment:
       # ONE product runtime: the semantic Weaviate path. These are the
-      # Settings defaults (weaviate-hybrid-reranked-v1 + semantic safety
+      # Settings defaults (weaviate-hybrid-v1 + semantic safety
       # enabled) made explicit for the container; there is deliberately NO
       # RETRIEVAL_PROFILE override anywhere — the product never switches to
       # the lexical baseline.

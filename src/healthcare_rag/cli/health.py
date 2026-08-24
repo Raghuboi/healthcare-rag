@@ -642,7 +642,7 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         profile_query_planning_mode=settings.query_planning,
         profile_note=(
             "the runtime serves exactly the profile Settings selects; "
-            "lexical is the explicit comparison and degraded profile"
+            "lexical stays the explicit comparison and degraded profile"
         ),
         index_fingerprint=index_fingerprint,
         service=ServiceInfo(

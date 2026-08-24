@@ -3,9 +3,9 @@ name: ask-monograph
 description: Call ask_monograph for healthcare questions and display the returned outcome envelope without adding medical commentary.
 ---
 
-Use the read-only `ask_monograph` MCP tool for any question about the bundled
-Lipitor or metformin monographs, then display the returned outcome exactly as
-returned.
+Use the read-only `ask_monograph` MCP tool for any question about the shipped
+Lipitor, Luxturna, or metformin monographs, then display the returned outcome
+exactly as returned.
 
 ## Trigger
 
