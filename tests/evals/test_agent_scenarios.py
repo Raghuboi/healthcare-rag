@@ -251,6 +251,12 @@ def test_agent_scenario_cli_json_parity(
     from healthcare_rag.cli.interactive import main
 
     case = next(item for item in CASES if item.id == case_id)
+    # Parity requires like-for-like configuration: the MCP side pins the
+    # hermetic lexical profile, so the CLI side must too. The production
+    # default is the live-stack hybrid profile, which is not hermetic and
+    # whose rank-2/3 evidence can differ from lexical (visible since the
+    # extractive generator emits up to three claims).
+    monkeypatch.setenv("RETRIEVAL_PROFILE", "lexical-baseline-v1")
     monkeypatch.setattr(sys, "argv", ["healthcare-rag", "--format", "json", case.query])
     main()
     cli_payload = json.loads(capsys.readouterr().out)

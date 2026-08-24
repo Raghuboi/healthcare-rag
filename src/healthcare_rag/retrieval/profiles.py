@@ -16,8 +16,13 @@ Two profiles form the retrieval vocabulary of the product:
   the outer weighted-RRF constants over the original and rewritten query
   searches, and the bounded ``final_depth <= rerank_depth <= candidate_depth``
   ladder. Values were tuned on the development suite only and locked by
-  promotion evidence; the rerank stage is finalized by follow-up work
-  (``rerank_depth`` currently equals ``final_depth``).
+  promotion evidence. The rerank stage (F010) blends the normalized learned
+  score with a linear position prior over the fused order
+  (``rerank_blend_weight``/``rerank_blend_mode``), protects an exact
+  high-confidence top hit from demotion below the citation floor
+  (``top_rank_protection``/``top_rank_min_exact_tokens``), and bounds
+  evidence diversity (``diversity_max_per_section``/``_per_page``/
+  ``preserve_top_n``); every knob is fingerprinted.
 
 Every profile is a strict, frozen model whose ``fingerprint`` digests every
 material option, so any reviewed change is visible without re-deriving it.
@@ -117,13 +122,15 @@ class WeaviateHybridRerankedProfileV1(StrictModel):
     property names only, so the set IS the boost decision), the
     ``vector_threshold`` (minimum bounded hybrid score a candidate needs to
     survive into fusion), and the outer weighted-RRF constants (``rrf_k``,
-    ``original_query_weight``, ``rewritten_query_weight``) that fuse the
-    original-query and rewritten-query searches exactly like the lexical
-    profile fuses its variants. Values were tuned on the development suite
-    only (never the holdouts) and locked by the promotion evidence.
-    ``rerank_depth`` currently equals ``final_depth``: the rerank stage is
-    finalized by follow-up work, and widening the ladder is a
-    fingerprint-visible change.
+    ``rrf_k``, ``original_query_weight``, ``rewritten_query_weight``) that
+    fuse the original-query and rewritten-query searches exactly like the
+    lexical profile fuses its variants, plus the learned-reranking contract:
+    the ``rerank_depth``/``final_depth`` ladder (widened from the
+    service limit so the stage reranks a bounded superset and returns the
+    final diverse window), the blend weight and mode, the top-rank
+    protection toggle and exact-token floor, and the diversity caps.
+    Values were tuned on the development suite only (never the holdouts)
+    and locked by the promotion evidence.
     """
 
     schema_version: Literal[1] = PROFILE_SCHEMA_VERSION
@@ -136,13 +143,31 @@ class WeaviateHybridRerankedProfileV1(StrictModel):
     vector_threshold: float = Field(default=0.0, ge=0, le=1)
     retrieval_limit: int = Field(default=4, gt=0)
     candidate_depth: int = Field(gt=0)
-    rerank_depth: int = Field(gt=0)
-    final_depth: int = Field(gt=0)
+    rerank_depth: int = Field(default=8, gt=0)
+    final_depth: int = Field(default=4, gt=0)
+    # Learned-reranking blend and diversity contract (F010): the rerank stage
+    # blends the normalized learned score with a linear position prior over
+    # the fused order, protects an exact high-confidence top hit from being
+    # demoted below the citation floor (final_depth), and bounds evidence
+    # diversity by content hash and section/page caps. Every knob is
+    # fingerprinted, so a reviewed change is visible without re-deriving it.
+    rerank_blend_weight: float = Field(default=0.6, gt=0, le=1)
+    rerank_blend_mode: Literal["position-linear"] = "position-linear"
+    top_rank_protection: bool = True
+    top_rank_min_exact_tokens: int = Field(default=1, ge=1)
+    diversity_max_per_section: int = Field(default=2, gt=0)
+    diversity_max_per_page: int = Field(default=2, gt=0)
+    diversity_preserve_top_n: int = Field(default=1, gt=0)
     rrf_k: int = Field(gt=0)
     original_query_weight: float = Field(gt=0)
     rewritten_query_weight: float = Field(gt=0)
 
-    @field_validator("hybrid_alpha", "original_query_weight", "rewritten_query_weight")
+    @field_validator(
+        "hybrid_alpha",
+        "original_query_weight",
+        "rewritten_query_weight",
+        "rerank_blend_weight",
+    )
     @classmethod
     def _finite_weights(cls, value: float) -> float:
         """Reject non-finite weights before they reach retrieval arithmetic."""
