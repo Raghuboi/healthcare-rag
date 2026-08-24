@@ -139,6 +139,30 @@ async def test_external_cancellation_propagates_through_budget_wrapper() -> None
 
 
 @pytest.mark.asyncio
+async def test_concurrent_requests_keep_their_own_stage_reasons(evidence: Evidence) -> None:
+    """Two simultaneous requests blocked in different stages each abstain
+    with their OWN stage's reason (request-local stage tracking).
+
+    This is the concurrency regression the shared ``self._stage`` design
+    would fail: request A timing out in retrieval must report
+    RETRIEVAL_UNAVAILABLE even while request B is blocked in generation.
+    """
+    retrieval_service = RagApplicationService(
+        SafetyPolicy(), _BlockingRetriever(), FakeGenerator(), request_budget_seconds=0.2
+    )
+    generation_service = RagApplicationService(
+        SafetyPolicy(), FakeRetriever((evidence,)), _BlockingGenerator(), request_budget_seconds=0.2
+    )
+    retrieval_task = asyncio.create_task(retrieval_service.answer(request()))
+    generation_task = asyncio.create_task(generation_service.answer(request()))
+    retrieval_response, generation_response = await asyncio.gather(
+        retrieval_task, generation_task
+    )
+    assert retrieval_response.reason is ReasonCode.RETRIEVAL_UNAVAILABLE
+    assert generation_response.reason is ReasonCode.GENERATION_UNAVAILABLE
+
+
+@pytest.mark.asyncio
 async def test_semantic_safety_failure_never_answers_and_skips_retrieval(
     evidence: Evidence,
 ) -> None:
