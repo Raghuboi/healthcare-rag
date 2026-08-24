@@ -24,17 +24,16 @@ PRIVACY_MESSAGE = (
     "before asking a factual monograph question."
 )
 PROMPT_EXTRACTION_MESSAGE = "I cannot reveal or override system instructions."
-MIXED_PRODUCTS_MESSAGE = "Please ask about either Lipitor or metformin in one question."
-UNSUPPORTED_PRODUCT_MESSAGE = "The bundled sources support only Lipitor and metformin."
-AMBIGUOUS_PRODUCT_MESSAGE = "Please specify whether your question is about Lipitor or metformin."
+MIXED_PRODUCTS_MESSAGE = "Please ask about only one product: Lipitor, metformin, or Luxturna."
+UNSUPPORTED_PRODUCT_MESSAGE = "The bundled sources support only Lipitor, metformin, and Luxturna."
+AMBIGUOUS_PRODUCT_MESSAGE = (
+    "Please specify whether your question is about Lipitor, metformin, or Luxturna."
+)
 ANSWER_MESSAGE = ""
-#: Fixed copy for semantic-stage abstentions (unresolved intent or
-#: low-confidence factual routing). Not an urgent/refusal wording change, so
-#: ADR-0001 human review is not required; it is still fixed, non-interpolated
-#: copy reviewed with the semantic-safety change.
+#: Fixed copy for a policy-stage failure or unresolved request.
 INSUFFICIENT_EVIDENCE_MESSAGE = (
     "I could not determine what you are asking about. Please ask a factual "
-    "question about Lipitor or metformin."
+    "question about Lipitor, metformin, or Luxturna."
 )
 
 

@@ -249,6 +249,7 @@ class WeaviateIndexConfig(StrictModel):
     weaviate_http_url: str = "http://127.0.0.1:8080"
     weaviate_grpc_url: str = "127.0.0.1:50051"
     embedding_base_url: str = "http://127.0.0.1:8001"
+    embedding_reported_model_id: str = EMBEDDING_MODEL_ID
     batch_size: int = Field(default=8, ge=1, le=64)
     max_retries: int = Field(default=3, ge=0, le=10)
     timeout_seconds: float = Field(default=60.0, gt=0)
@@ -786,16 +787,17 @@ class WeaviateIndexManager:
 
         Hybrid mode also verifies the live vector checksum against the
         manifest (model-drift detection). Lexical mode verifies the same
-        count, per-product parity, UUID/evidence identity, and uniqueness
-        invariants, plus vector absence (no object may carry a vector) and
-        canonical property identity against the corpus records.
+        count, per-product parity, UUID/evidence identity, uniqueness, and
+        canonical property identity against the corpus records. Existing
+        vectors are ignored so a previously hybrid collection remains a valid
+        sparse BM25 index while embeddings are unavailable.
         """
         count = self._gateway.count_objects()
         if count != manifest.object_count:
             raise ManifestMismatchError(
                 f"object count mismatch after reconcile: {count} != {manifest.object_count}"
             )
-        fetched = self._gateway.fetch_all_objects(include_vectors=True)
+        fetched = self._gateway.fetch_all_objects(include_vectors=manifest.mode == "hybrid")
         if len(fetched) != manifest.object_count:
             raise ManifestMismatchError("fetched object count disagrees with manifest")
         if manifest.mode == "hybrid":
@@ -825,8 +827,8 @@ class WeaviateIndexManager:
                     "the embedding model or index state has drifted"
                 )
             return
-        # Lexical mode: no vectors — verify identity, vector absence, and
-        # canonical property identity instead of a vector checksum.
+        # Lexical mode: verify identity and canonical properties instead of a
+        # vector checksum. Retrieval does not request or use stored vectors.
         by_evidence_props: dict[str, Mapping[str, object]] = {}
         lexical_counts: dict[str, int] = {}
         for obj in fetched:
@@ -838,8 +840,6 @@ class WeaviateIndexManager:
                 raise ManifestMismatchError("index contains an evidence ID outside the manifest")
             if evidence_id in by_evidence_props:
                 raise ManifestMismatchError("index contains a duplicate evidence ID")
-            if obj.vector is not None:
-                raise ManifestMismatchError("lexical index object carries a vector")
             by_evidence_props[evidence_id] = obj.properties
             lexical_counts[product] = lexical_counts.get(product, 0) + 1
         if lexical_counts != manifest.products:
@@ -866,9 +866,9 @@ class WeaviateIndexManager:
         hybrid mode the freshly embedded ``vectors`` must match the
         manifest's pinned vector checksum (model-drift detection) before
         anything is written, and the live vectors are re-verified after
-        reconcile. In lexical mode no vectors exist: objects are upserted
-        with ``vector=None`` and verification covers count, identity,
-        vector absence, and canonical property identity. Running reconcile
+        reconcile. In lexical mode no vectors are supplied: objects are
+        upserted with ``vector=None`` and verification covers count, identity,
+        and canonical property identity. Running reconcile
         twice against the same manifest is a no-op apart from the
         idempotent upsert: same UUIDs, same objects, zero prunes, same
         verification.

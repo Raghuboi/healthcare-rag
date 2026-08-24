@@ -12,7 +12,7 @@ import asyncio
 import pytest
 
 from healthcare_rag.application.errors import (
-    SemanticSafetyUnavailable,
+    PolicyUnavailable,
 )
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.domain.evidence import Evidence
@@ -56,7 +56,7 @@ class _FailingSafetyPolicy:
 
     def evaluate(self, query: str) -> PolicyDecision:
         del query
-        raise SemanticSafetyUnavailable("safety service unavailable")
+        raise PolicyUnavailable("policy unavailable")
 
 
 @pytest.mark.asyncio

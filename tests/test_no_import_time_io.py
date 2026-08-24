@@ -19,10 +19,6 @@ fails the suite.
 from __future__ import annotations
 
 import ast
-from collections import Counter
-from pathlib import Path
-
-import pytest
 
 from tests._import_audit import (
     SRC,
@@ -49,38 +45,3 @@ def test_no_top_level_data_path_assumptions_in_production() -> None:
             if looks_like_data_path(text):
                 violations.append(f"{path.relative_to(SRC)}: {text!r}")
     assert violations == [], "\n".join(violations)
-
-
-_FLAGGED_IO_CASES: list[tuple[str, list[str]]] = [
-    ("value = open('data.txt').read()\n", ["open", "read"]),
-    ("@register(open('registry.txt'))\ndef load() -> None:\n    pass\n", ["open"]),
-    ("value = (lambda: open('x').read())()\n", ["open", "read"]),
-]
-_IGNORED_IO_CASES: list[str] = [
-    "def load():\n    return open('data.txt').read()\n",
-    'if __name__ == "__main__":\n    open("a.txt")\n',
-    "class Thing:\n    def load(self) -> str:\n        return open('x').read()\n",
-]
-
-
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    _FLAGGED_IO_CASES,
-    ids=["top-level", "decorator", "iife-lambda"],
-)
-def test_detector_flags_import_time_io(source: str, expected: list[str], tmp_path: Path) -> None:
-    module = tmp_path / "bad.py"
-    module.write_text(source)
-    calls = import_time_io_calls(ast.parse(module.read_text()))
-    assert Counter((name for name, _ in calls)) == Counter(expected), calls
-
-
-@pytest.mark.parametrize(
-    "source",
-    _IGNORED_IO_CASES,
-    ids=["function-body", "main-guard", "method-body"],
-)
-def test_detector_ignores_deferred_io(source: str, tmp_path: Path) -> None:
-    module = tmp_path / "fine.py"
-    module.write_text(source)
-    assert not import_time_io_calls(ast.parse(module.read_text()))

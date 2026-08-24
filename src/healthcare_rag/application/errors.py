@@ -55,8 +55,8 @@ class StaleIndexUnavailable(RetrievalUnavailable):
     """
 
 
-class SemanticSafetyUnavailable(OperationalError):
-    """The semantic safety stage is unavailable and can never authorize.
+class PolicyUnavailable(OperationalError):
+    """The policy stage is unavailable and can never authorize.
 
     Safety failure is the lowest authority: the service abstains with
     :attr:`reason_code` (``insufficient_evidence``) and never answers — a

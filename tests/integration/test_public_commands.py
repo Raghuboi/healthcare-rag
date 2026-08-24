@@ -46,9 +46,6 @@ def _set_synthetic_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     paths = build_synthetic_corpus(tmp_path)
     monkeypatch.setenv("DATA_DIR", str(paths.data_dir))
     monkeypatch.setenv("DOCS_DIR", str(paths.docs_dir))
-    monkeypatch.setenv("RETRIEVAL_PROFILE", "lexical-baseline-v1")
-    monkeypatch.setenv("SEMANTIC_SAFETY_ENABLED", "false")
-    monkeypatch.setenv("GENERATOR", "extractive")
 
 
 def _run_cli(
@@ -188,6 +185,8 @@ def test_command_roster_help_exits_zero(
         "doctor": "healthcare-rag doctor",
         "index": "healthcare-rag index",
         "serve": "HTTP transport",
+        "eval": "Deterministic offline evaluation core",
+        "models": "healthcare-rag models",
     }
     for command, marker in markers.items():
         code, out, _err = _run_cli([command, "--help"], monkeypatch, capsys)
@@ -204,23 +203,24 @@ def test_doctor_json_privacy(
     assert code == 0
     assert err == ""
     payload = json.loads(out)
-    assert payload["schema_version"] == "1.1"
-    assert payload["prepared"] is True
-    assert payload["evidence_count"] == EXPECTED_TOTAL
-    assert payload["product_chunk_counts"] == EXPECTED_PRODUCTS
+    assert payload["schema_version"] == "2.0"
+    assert payload["app_mode"] == "auto"
+    assert payload["ready"] is True
+    assert payload["document_count"] == EXPECTED_TOTAL
+    assert payload["checks"]["corpus"]["object_count"] == EXPECTED_TOTAL
     assert "synthetic" not in out
 
 
 def test_ask_one_shot_outcomes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Ask answers a factual query and redirects an urgent one."""
+    """Ask abstains without Weaviate and short-circuits an urgent query."""
     _set_synthetic_env(tmp_path, monkeypatch)
     code, out, _err = _run_cli(
         ["ask", "What adverse reactions are listed for Lipitor?"], monkeypatch, capsys
     )
     assert code == 0
-    assert "ANSWER [grounded_answer]" in out
+    assert "ABSTAIN [retrieval_unavailable]" in out
     code, out, _err = _run_cli(
         ["ask", "I took too many metformin tablets and feel faint"], monkeypatch, capsys
     )
@@ -308,7 +308,9 @@ def test_index_failure_exits_nonzero(
     gateway = FakeGateway()
     _patch_index_env(tmp_path, monkeypatch, gateway, embedder_ready=False)
     manifest = str(_manifest_path(tmp_path))
-    code, out, err = _run_cli(["index", "--manifest", manifest], monkeypatch, capsys)
+    code, out, err = _run_cli(
+        ["index", "--mode", "hybrid", "--manifest", manifest], monkeypatch, capsys
+    )
     assert code == 1
     assert out == ""
     assert "error: embedding service unreachable" in err
@@ -322,7 +324,9 @@ def test_index_failure_exits_nonzero(
         "info",
         lambda self: {"model_id": EMBEDDING_MODEL_ID},
     )
-    code, out, err = _run_cli(["index", "--manifest", manifest], monkeypatch, capsys)
+    code, out, err = _run_cli(
+        ["index", "--mode", "hybrid", "--manifest", manifest], monkeypatch, capsys
+    )
     assert code == 1
     assert out == ""
     assert "error:" in err

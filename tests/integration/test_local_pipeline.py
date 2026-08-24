@@ -9,32 +9,10 @@ import pytest
 from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
 from healthcare_rag.adapters.retrieval.local_bm25 import LocalBM25Retriever, load_local_corpus
 from healthcare_rag.application.service import RagApplicationService
-from healthcare_rag.bootstrap import ApplicationRuntime
 from healthcare_rag.domain.reasons import Disposition
 from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.safety.policy import SafetyPolicy
-from healthcare_rag.settings import Settings
 from tests.support.corpus import build_synthetic_corpus
-
-
-@pytest.mark.asyncio
-async def test_bundled_corpus_answers_without_network() -> None:
-    async with ApplicationRuntime(
-        Settings(
-            generator="extractive",
-            retrieval_profile="lexical-baseline-v1",
-            semantic_safety_enabled=False,
-        )
-    ) as runtime:
-        response = await runtime.service.answer(
-            UserRequest(
-                query="What adverse reactions are listed for Lipitor?",
-                correlation_id="integration-test",
-            )
-        )
-    assert response.disposition is Disposition.ANSWER
-    assert response.evidence
-    assert all(item.product.value == "lipitor" for item in response.evidence)
 
 
 @pytest.mark.asyncio

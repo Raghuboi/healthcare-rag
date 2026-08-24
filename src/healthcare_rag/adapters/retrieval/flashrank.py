@@ -24,6 +24,7 @@ import importlib
 import importlib.util
 import math
 from collections.abc import Callable
+from numbers import Real
 from typing import Any
 
 from healthcare_rag.application.errors import RetrievalUnavailable
@@ -80,7 +81,7 @@ def _scores_in_input_order(results: object, expected: int) -> tuple[float, ...]:
         raw_score = entry.get("score")
         if not isinstance(raw_id, int) or not 0 <= raw_id < expected:
             raise RetrievalUnavailable("flashrank returned an invalid passage id")
-        if isinstance(raw_score, bool) or not isinstance(raw_score, (int, float)):
+        if isinstance(raw_score, bool) or not isinstance(raw_score, Real):
             raise RetrievalUnavailable("flashrank returned a non-numeric score")
         value = float(raw_score)
         if not math.isfinite(value):
@@ -146,6 +147,10 @@ class FlashRankReranker:
                 cache_dir=self._cache_dir,
             )
         return self._ranker
+
+    def prepare(self) -> None:
+        """Load the pinned local model now, failing before requests are served."""
+        self._load_ranker()
 
     async def rerank(self, query: str, texts: tuple[str, ...]) -> tuple[float, ...]:
         """Return one finite raw score per input text, in input order.

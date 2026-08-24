@@ -63,9 +63,6 @@ def _set_synthetic_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     paths = build_synthetic_corpus(tmp_path)
     monkeypatch.setenv("DATA_DIR", str(paths.data_dir))
     monkeypatch.setenv("DOCS_DIR", str(paths.docs_dir))
-    monkeypatch.setenv("RETRIEVAL_PROFILE", "lexical-baseline-v1")
-    monkeypatch.setenv("SEMANTIC_SAFETY_ENABLED", "false")
-    monkeypatch.setenv("GENERATOR", "extractive")
 
 
 class FakeGateway:
@@ -388,7 +385,7 @@ class TestLexicalIndexMode:
         code, text, _err = _run_index(["--mode", "auto", "--manifest", manifest], capsys)
         assert code == 0
         assert "mode=lexical" in text
-        assert "vectors: none" in text
+        assert "retrieval: bm25" in text
         assert f"degradation: {REASON_EMBEDDING_UNHEALTHY}" in text
 
     def test_hybrid_down_or_wrong_fails_closed_exit_1(
@@ -415,7 +412,7 @@ class TestLexicalIndexMode:
             ["--mode", "hybrid", "--format", "json", "--manifest", manifest], capsys
         )
         assert code == 1
-        assert "error: embedding service reports model" in err
+        assert "error: embedding service reports an unexpected model identity" in err
         assert not Path(manifest).exists()
         assert gateway.objects == {}
 

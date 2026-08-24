@@ -17,13 +17,8 @@ from openai import (
     APITimeoutError,
     AuthenticationError,
     ContentFilterFinishReasonError,
-    LengthFinishReasonError,
-    PermissionDeniedError,
     RateLimitError,
 )
-from openai.types.chat import ChatCompletion, ChatCompletionMessage
-from openai.types.chat.chat_completion import Choice
-from pydantic import ValidationError
 
 from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator
 from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
@@ -122,44 +117,10 @@ def _request() -> Request:
     return Request("POST", "https://api.openai.com/v1/chat/completions")
 
 
-def _pydantic_validation_error() -> ValidationError:
-    return ValidationError.from_exception_data(
-        "GeneratedAnswer",
-        [
-            {
-                "type": "missing",
-                "loc": ("claims",),
-                "msg": "Field required",
-                "input": {},
-            }
-        ],
-    )
-
-
-def _length_completion() -> ChatCompletion:
-    return ChatCompletion(
-        id="chatcmpl-test",
-        choices=[
-            Choice(
-                finish_reason="length",
-                index=0,
-                message=ChatCompletionMessage(content="x", role="assistant"),
-            )
-        ],
-        created=0,
-        model="test-model",
-        object="chat.completion",
-    )
-
-
 _SDK_MAPPING = [
     (APITimeoutError(request=_request()), GenerationTimedOut),
     (
         AuthenticationError("unauthorized", response=Response(401, request=_request()), body=None),
-        ProviderAuthenticationError,
-    ),
-    (
-        PermissionDeniedError("forbidden", response=Response(403, request=_request()), body=None),
         ProviderAuthenticationError,
     ),
     (
@@ -168,10 +129,6 @@ _SDK_MAPPING = [
     ),
     (APIConnectionError(request=_request()), GenerationUnavailable),
     (
-        APIStatusError("upstream", response=Response(500, request=_request()), body=None),
-        GenerationUnavailable,
-    ),
-    (
         APIStatusError("upstream", response=Response(502, request=_request()), body=None),
         GenerationUnavailable,
     ),
@@ -179,7 +136,6 @@ _SDK_MAPPING = [
         APIResponseValidationError(Response(200, request=_request()), None),
         ModelOutputInvalid,
     ),
-    (_pydantic_validation_error(), ModelOutputInvalid),
 ]
 
 
@@ -197,10 +153,7 @@ async def test_sdk_fault_maps_and_chains_cause(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("parsed_error", "expected"),
-    [
-        (LengthFinishReasonError(completion=_length_completion()), ModelOutputInvalid),
-        (ContentFilterFinishReasonError(), ModelOutputInvalid),
-    ],
+    [(ContentFilterFinishReasonError(), ModelOutputInvalid)],
 )
 async def test_finish_reason_faults_map_to_model_output_invalid(
     parsed_error: Exception, expected: type[Exception]

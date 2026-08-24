@@ -15,20 +15,11 @@ from healthcare_rag.safety.decisions import PolicyDecision
 class PolicyEvaluator(Protocol):
     """Classify a request before any external dependency can be called.
 
-    The policy boundary is asynchronous: ``PolicyEvaluator.evaluate``
-    becomes async because semantic safety may call a local model or
-    service. Two implementations satisfy it:
+    The policy boundary is asynchronous so callers share one stable contract;
+    the shipped implementation is deterministic and performs no I/O.
 
-    - the deterministic policy (``safety.policy.SafetyPolicy``) stays a
-      pure synchronous component and returns the decision directly;
-    - the composite policy (``adapters/safety.CompositeSafetyPolicy``) is
-      asynchronous: its ``evaluate`` is a coroutine that awaits the
-      semantic classifier stage.
-
-    The application awaits the result either way, so both satisfy the
-    boundary and the frozen composition root keeps passing the
-    deterministic policy. The evaluation suite observes policy decisions
-    through this port without changing production behavior.
+    The application accepts a direct decision or an awaitable so test failure
+    adapters can exercise timeout and cancellation behavior through this port.
     """
 
     def evaluate(self, query: str) -> PolicyDecision | Awaitable[PolicyDecision]: ...

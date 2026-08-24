@@ -24,11 +24,9 @@ ownership layer between the two:
 - ``catalog_summary`` — review metadata and product/source-revision coverage
   per catalog file (audit 05 target structure).
 
-The behavior holdout (``behavior-holdout.yaml``) uses the P005 route-example
-schema (see ``healthcare_rag.adapters.safety.examples``), not the strict v4
-``EvalDataset`` schema; it is cataloged for hashing, id/query uniqueness, and
-ownership but is parsed with its own lightweight reader so the strict v4
-loader keeps rejecting the other files' shape drift.
+The behavior holdout (``behavior-holdout.yaml``) uses a compact exemplar
+schema rather than the strict v4 ``EvalDataset`` schema; it is cataloged for
+hashing, id/query uniqueness, and ownership through a small local reader.
 """
 
 from __future__ import annotations
@@ -204,24 +202,6 @@ def _parsed_cases(root: Path, name: str) -> tuple[Mapping[str, object], ...]:
     return tuple(cases)
 
 
-#: The P005 development route bank is part of the development set for
-#: blindness purposes: a frozen holdout row whose text also appears there is
-#: not blind (this was the documented F013 caveat).
-DEV_ROUTE_BANK = Path("configs") / "safety" / "examples-dev.yaml"
-
-
-def _route_bank_queries(root: Path) -> tuple[tuple[str, str], ...]:
-    """(id, query) rows from the dev route bank when present in the checkout."""
-    path = root.parent / DEV_ROUTE_BANK
-    if not path.is_file():
-        return ()
-    try:
-        payload = yaml.safe_load(path.read_bytes())
-    except yaml.YAMLError as error:
-        raise ValueError(f"route bank {path} is not valid YAML: {error}") from error
-    return _exemplar_rows(payload)
-
-
 def verify_aggregate_consistency(root: Path) -> AggregateConsistency:
     """Prove the accepted development aggregate equals the domain partition.
 
@@ -291,10 +271,9 @@ def verify_aggregate_consistency(root: Path) -> AggregateConsistency:
 def duplicate_queries(root: Path) -> tuple[tuple[str, str, str], ...]:
     """Every query that appears verbatim in more than one dataset location.
 
-    Collects queries from the catalog files and the dev route bank
-    (``configs/safety/examples-dev.yaml`` when present; the accepted
-    aggregates are excluded because :func:`verify_aggregate_consistency`
-    already proves they are exact views of the domain files). Returns
+    Collects queries from the catalog files; accepted aggregates are excluded
+    because :func:`verify_aggregate_consistency` already proves they are exact
+    views of the domain files. Returns
     ``(case_id, query, locations)`` rows where ``locations`` names every
     occurrence as ``<id> in <file>``. Same-utterance cross-contract
     rows (e.g. a behavior refusal case and a retrieval probe sharing one
@@ -314,14 +293,7 @@ def duplicate_queries(root: Path) -> tuple[tuple[str, str, str], ...]:
                 seen[key] = (case_id, name)
                 locations[key] = []
                 order.append(key)
-    for case_id, query in _route_bank_queries(root):
-        key = query.strip().casefold()
-        if key in seen:
-            locations[key].append(f"{case_id} in configs/safety/examples-dev.yaml")
-        else:
-            seen[key] = (case_id, "configs/safety/examples-dev.yaml")
-            locations[key] = []
-            order.append(key)
+
     duplicates: list[tuple[str, str, str]] = []
     for key in order:
         if locations[key]:
@@ -335,7 +307,7 @@ def blind_holdout_leaks(root: Path) -> tuple[tuple[str, str, str], ...]:
     """Query duplicates that break holdout blindness (fail-closed class).
 
     A frozen holdout row whose query text also appears in any development
-    dataset or the route bank is not blind and inflates measured recall.
+    dataset is not blind and inflates measured recall.
     Rows in ``behavior-holdout.yaml`` (F013 integrity fix) and
     ``retrieval-holdout-v2.yaml`` (authored blind at F013) must never leak,
     and neither may ``retrieval-holdout-v3.yaml`` (the Luxturna blind

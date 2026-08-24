@@ -534,10 +534,10 @@ def _retrieval_configuration() -> dict[str, object]:
     return {
         "planner_version": PLANNER_VERSION,
         "planner_sha256": planner_sha256(),
-        "mode": settings.query_planning,
-        "candidate_depth": settings.query_planning_candidate_depth,
-        "variant_weight": settings.query_planning_variant_weight,
-        "rrf_k": settings.query_planning_rrf_k,
+        "mode": "full",
+        "candidate_depth": settings.hybrid_candidate_depth,
+        "variant_weight": settings.hybrid_variant_weight,
+        "rrf_k": settings.hybrid_rrf_k,
         "result_limit": settings.retrieval_limit,
     }
 

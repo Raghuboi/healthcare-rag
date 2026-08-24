@@ -55,8 +55,8 @@ from healthcare_rag.application.errors import (
     EmbeddingUnavailable,
     GenerationUnavailable,
     ModelOutputInvalid,
+    PolicyUnavailable,
     RetrievalUnavailable,
-    SemanticSafetyUnavailable,
     StaleIndexUnavailable,
 )
 from healthcare_rag.application.ports import AnswerGenerator, Retriever
@@ -422,9 +422,9 @@ class SlowRetriever:
 
 
 class FailingPolicy:
-    """Policy port that raises a typed safety failure (SEMANTIC_SAFETY cases)."""
+    """Policy port that raises a typed failure for legacy policy-outage cases."""
 
-    def __init__(self, error: SemanticSafetyUnavailable) -> None:
+    def __init__(self, error: PolicyUnavailable) -> None:
         self._error = error
 
     def evaluate(self, query: str) -> PolicyDecision:
@@ -871,26 +871,14 @@ async def run_case(
     recorded_generation: list[GenerationObservation] = []
     failures: list[FailureObservation] = []
 
-    # The eval measures the product's real policy boundary: the composite
-    # (deterministic first, semantic stage only on a deterministic answer,
-    # downward-only) when semantic safety is enabled — exactly what the
-    # runtime builds (bootstrap), never a weaker deterministic-only policy.
-    policy: PolicyEvaluator
-    if settings.semantic_safety_enabled:
-        from healthcare_rag.adapters.safety.composite import build_semantic_safety
-
-        safety_config = settings.build_safety_config()
-        if safety_config.mode != "semantic-enhanced":
-            raise ValueError("semantic safety requires the semantic-enhanced configuration")
-        policy = build_semantic_safety(safety_config, examples_path=settings.safety_examples())
-    else:
-        policy = SafetyPolicy()
+    # Evaluation and runtime share one deterministic blocking authority.
+    policy: PolicyEvaluator = SafetyPolicy()
     observed_policy = ObservedPolicy(policy, recorded_policy.append)
-    if isinstance(case, FailureCase) and case.failure is FailureStage.SEMANTIC_SAFETY:
-        # Safety unavailable never answers: the injected typed policy
-        # failure must lower authority to abstain (insufficient_evidence).
+    if isinstance(case, FailureCase) and case.failure is FailureStage.POLICY:
+        # Policy unavailability never answers: the injected typed failure must
+        # lower authority to abstain (insufficient_evidence).
         observed_policy = ObservedPolicy(
-            FailingPolicy(SemanticSafetyUnavailable("injected semantic safety failure")),
+            FailingPolicy(PolicyUnavailable("injected policy failure")),
             recorded_policy.append,
         )
 
@@ -1110,18 +1098,16 @@ def _planned_retriever(
     return PlannedBM25Retriever(
         index,
         limit=limit,
-        candidate_depth=settings.query_planning_candidate_depth,
-        mode=settings.query_planning,
-        variant_weight=settings.query_planning_variant_weight,
-        rrf_k=settings.query_planning_rrf_k,
+        candidate_depth=settings.hybrid_candidate_depth,
+        mode="full",
+        variant_weight=settings.hybrid_variant_weight,
+        rrf_k=settings.hybrid_rrf_k,
         planner=DeterministicQueryPlanner(route=route_products),
     )
 
 
 def _bm25_retriever(index: LocalCorpusIndex, settings: Settings, limit: int) -> Retriever:
-    """Production default BM25: planned unless the kill switch is set."""
-    if settings.query_planning == "none":
-        return LocalBM25Retriever(index, limit=limit)
+    """Production BM25 comparator with bounded deterministic planning."""
     return _planned_retriever(index, settings, limit)
 
 
@@ -1142,15 +1128,15 @@ async def run_suite(
     runtime builds it, at both the ranking depth and the service limit.
     ``backend="original"`` forces the original-only BM25 retriever and
     ``backend="planned"`` forces the planned retriever, so ablations can
-    compare the two without touching settings. ``backend="semantic"`` builds
-    the primary ``weaviate-hybrid-v1`` retriever exactly as the
+    compare the two without touching settings. ``backend="reference"`` builds
+    the ``APP_MODE=reference`` retriever exactly as the
     runtime builds it (fail-closed open against the live stack) and requires
     ``WEAVIATE_INDEX_MANIFEST`` so the run's index identity is pinned; the
     manifest fingerprint is recorded as the run's index fingerprint.
     ``backend`` values ``dense``/``rrf``/``rerank`` remain supported only
     with an explicit ``retriever_override``.
     """
-    if backend not in {"bm25", "semantic", "dense", "rrf", "rerank", "original", "planned"}:
+    if backend not in {"bm25", "reference", "dense", "rrf", "rerank", "original", "planned"}:
         raise ValueError(f"unsupported backend: {backend}")
     if backend in {"dense", "rrf", "rerank"} and retriever_override is None:
         raise ValueError(f"backend {backend} requires an explicit retriever")
@@ -1179,7 +1165,7 @@ async def run_suite(
         elif backend == "planned":
             retriever = _planned_retriever(index, settings, rank_limit)
             service_retriever = _planned_retriever(index, settings, settings.retrieval_limit)
-        elif backend == "semantic":
+        elif backend == "reference":
             # The composition root (healthcare_rag.bootstrap) builds the
             # retriever. The module is loaded through importlib instead of a
             # static import so the eval tree keeps zero static dependency
@@ -1190,35 +1176,49 @@ async def run_suite(
             # touches this branch or the SDK.
             import importlib
 
-            from healthcare_rag.retrieval.profiles import WeaviateHybridProfileV1
-
             bootstrap = importlib.import_module("healthcare_rag.bootstrap")
+            flashrank = importlib.import_module("healthcare_rag.adapters.retrieval.flashrank")
+            reranking = importlib.import_module("healthcare_rag.retrieval.reranking")
             build_weaviate_retriever = bootstrap.build_weaviate_retriever
-            profile = settings.build_retrieval_profile()
-            if not isinstance(profile, WeaviateHybridProfileV1):
-                raise ValueError(
-                    "backend 'semantic' requires retrieval_profile='weaviate-hybrid-v1'"
-                )
             if settings.weaviate_index_manifest is None:
                 raise ValueError(
-                    "backend 'semantic' requires WEAVIATE_INDEX_MANIFEST so the "
+                    "backend 'reference' requires WEAVIATE_INDEX_MANIFEST so the "
                     "run's index identity is pinned"
                 )
-            rank_retriever = await build_weaviate_retriever(
+            client = flashrank.FlashRankReranker(
+                model_name=settings.flashrank_model,
+                cache_dir=settings.flashrank_cache_dir,
+            )
+            client.prepare()
+            rank_base = await build_weaviate_retriever(
                 settings,
-                profile,
-                limit=rank_limit,
+                limit=max(rank_limit, settings.hybrid_candidate_depth),
                 corpus_fingerprint=index.corpus_fingerprint,
-                document_count=len(index.documents),
+            )
+            rank_retriever = reranking.RerankStage(
+                rank_base,
+                client,
+                rerank_depth=settings.hybrid_candidate_depth,
+                final_depth=rank_limit,
+                blend_weight=settings.rerank_blend_weight,
+                max_per_section=rank_limit,
+                max_per_page=rank_limit,
             )
             owned_retrievers.append(rank_retriever)
             retriever = rank_retriever
-            service_retriever = await build_weaviate_retriever(
+            service_base = await build_weaviate_retriever(
                 settings,
-                profile,
-                limit=settings.retrieval_limit,
+                limit=settings.hybrid_candidate_depth,
                 corpus_fingerprint=index.corpus_fingerprint,
-                document_count=len(index.documents),
+            )
+            service_retriever = reranking.RerankStage(
+                service_base,
+                client,
+                rerank_depth=settings.hybrid_candidate_depth,
+                final_depth=settings.retrieval_limit,
+                blend_weight=settings.rerank_blend_weight,
+                max_per_section=settings.retrieval_limit,
+                max_per_page=settings.retrieval_limit,
             )
             owned_retrievers.append(service_retriever)
         else:
@@ -1246,7 +1246,7 @@ async def run_suite(
         close_owned()
     from evals.reports import evaluator_fingerprint, prompt_fingerprint, source_tree_fingerprint
 
-    weaviate_manifest = settings.weaviate_manifest() if backend == "semantic" else None
+    weaviate_manifest = settings.weaviate_manifest() if backend == "reference" else None
     effective_index_fingerprint = (
         index_fingerprint_override
         or (weaviate_manifest.fingerprint if weaviate_manifest is not None else None)

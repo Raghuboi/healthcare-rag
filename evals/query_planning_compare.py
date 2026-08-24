@@ -22,18 +22,8 @@ failed": the holdout's 6 critical retrieval targets are reported as
 language is "zero critical retrieval regressions" + aggregate
 non-inferiority.
 
-Profiles are NOT hardcoded: the comparison instantiates the production
-retrieval-profile factory (``Settings.build_retrieval_profile``) and
-reports every profile in the production vocabulary
-(``healthcare_rag.retrieval.profiles.PROFILE_IDS``) with its fingerprint and
-status. Two profiles exist today: ``lexical-baseline-v1`` (measured under
-both comparison backends — the ``original`` kill-switch without query
-planning and the accepted ``planned`` backend) and
-``weaviate-hybrid-v1`` (declared, not runnable until a Weaviate
-adapter lands in F009; reported as ``declared-not-runnable``, never
-measured). Each measured backend row also reports the pipeline stages
-observed per case, so profile AND stage coverage are explicit rather than
-implicit.
+This comparison is intentionally offline: original-query BM25 versus bounded
+planned-query BM25 over the same canonical corpus.
 
 Warm-latency promotion evidence: each dataset's
 retrieval queries are re-run warm ``WARM_REPETITIONS`` times per backend and
@@ -65,7 +55,6 @@ from healthcare_rag.adapters.retrieval.local_bm25 import (
 )
 from healthcare_rag.application.ports import Retriever
 from healthcare_rag.retrieval.index import LocalCorpusIndex
-from healthcare_rag.retrieval.profiles import PROFILE_IDS
 from healthcare_rag.retrieval.query_planning import planner_sha256
 from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.safety.routing import route_products
@@ -237,52 +226,13 @@ def _retriever_factories(index: LocalCorpusIndex, settings: Settings) -> dict[st
         "planned": PlannedBM25Retriever(
             index,
             limit=RANK_LIMIT,
-            candidate_depth=settings.query_planning_candidate_depth,
-            mode=settings.query_planning,
-            variant_weight=settings.query_planning_variant_weight,
-            rrf_k=settings.query_planning_rrf_k,
+            candidate_depth=settings.hybrid_candidate_depth,
+            mode="full",
+            variant_weight=settings.hybrid_variant_weight,
+            rrf_k=settings.hybrid_rrf_k,
             planner=planner,
         ),
     }
-
-
-def _profile_rows() -> list[dict[str, object]]:
-    """Report every production retrieval profile with fingerprint and status.
-
-    The comparison instantiates the production profile factory
-    (``Settings.build_retrieval_profile``) for each id in the production
-    vocabulary (``healthcare_rag.retrieval.profiles.PROFILE_IDS``). The
-    accepted lexical profile is measured under the comparison backends; the
-    weaviate profile is runnable (built by the factory) but is not part of
-    this query-planning comparison, so it is reported as ``runnable`` with
-    no comparison backends and is never measured or implied to be.
-    """
-    rows: list[dict[str, object]] = []
-    for profile_id in PROFILE_IDS:
-        try:
-            profile = Settings(retrieval_profile=profile_id).build_retrieval_profile()
-        except ValueError:
-            profile = None
-        if profile is not None and profile.kind == profile_id:
-            status = "measured" if profile_id == "lexical-baseline-v1" else "runnable"
-            rows.append(
-                {
-                    "profile_id": profile_id,
-                    "status": status,
-                    "fingerprint": profile.fingerprint,
-                    "comparison_backends": list(MEASURED_BACKENDS) if status == "measured" else [],
-                }
-            )
-        else:
-            rows.append(
-                {
-                    "profile_id": profile_id,
-                    "status": "declared-not-runnable",
-                    "fingerprint": None,
-                    "comparison_backends": [],
-                }
-            )
-    return rows
 
 
 def _stages_observed(report: dict[str, object]) -> list[str]:
@@ -593,7 +543,6 @@ async def run_query_planning_comparison(
         "baseline": "original",
         "decision": "promote_planned" if promote_planned else "retain_original",
         "winner": "planned" if promote_planned else "original",
-        "profiles": _profile_rows(),
         "datasets": {
             "development": development,
             "holdout": holdout,

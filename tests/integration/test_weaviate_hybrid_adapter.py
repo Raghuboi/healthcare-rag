@@ -123,8 +123,8 @@ class TestRetrieverOpen:
         return WeaviateHybridRetriever(
             config=WeaviateIndexConfig(),
             alpha=0.5,
-            gateway=gateway,  # type: ignore[arg-type] - protocol duck-typing
-            embedder=FakeEmbedder(),  # type: ignore[arg-type] - protocol duck-typing
+            gateway=gateway,
+            embedder=FakeEmbedder(),
             expected_object_count=expected_object_count,
         )
 
@@ -142,8 +142,8 @@ class TestRetrieve:
         retriever = WeaviateHybridRetriever(
             config=WeaviateIndexConfig(),
             alpha=0.5,
-            gateway=gateway,  # type: ignore[arg-type] - protocol duck-typing
-            embedder=FakeEmbedder(),  # type: ignore[arg-type] - protocol duck-typing
+            gateway=gateway,
+            embedder=FakeEmbedder(),
         )
         retriever.open()
         # The service goes down after open: every query now fails closed with
@@ -198,8 +198,8 @@ class TestRetrieve:
         retriever = WeaviateHybridRetriever(
             config=WeaviateIndexConfig(),
             alpha=0.5,
-            gateway=gateway,  # type: ignore[arg-type] - protocol duck-typing
-            embedder=FakeEmbedder(block=blocker),  # type: ignore[arg-type] - protocol duck-typing
+            gateway=gateway,
+            embedder=FakeEmbedder(block=blocker),
         )
         retriever.open()
         task = asyncio.create_task(retriever.retrieve("question", PRODUCTS))
@@ -227,8 +227,8 @@ class TestVectorThreshold:
             candidate_depth=20,
             vector_threshold=threshold,
             planner=planner,
-            gateway=gateway,  # type: ignore[arg-type] - protocol duck-typing
-            embedder=FakeEmbedder(),  # type: ignore[arg-type] - protocol duck-typing
+            gateway=gateway,
+            embedder=FakeEmbedder(),
         )
 
 

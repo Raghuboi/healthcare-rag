@@ -570,6 +570,12 @@ def build_gateway(config: WeaviateIndexConfig) -> SdkWeaviateGateway:
     return SdkWeaviateGateway.connect(config)
 
 
+class SyncEmbedder(Protocol):
+    """Minimal synchronous embedding boundary used by the hybrid adapter."""
+
+    def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]: ...
+
+
 class TEIEmbeddingClient:
     """Async ``EmbeddingClient`` protocol implementation over the TEI embedder.
 
@@ -578,7 +584,7 @@ class TEIEmbeddingClient:
     embedder before they reach the hybrid search.
     """
 
-    def __init__(self, embedder: TEIEmbedder) -> None:
+    def __init__(self, embedder: SyncEmbedder) -> None:
         self._embedder = embedder
 
     async def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
@@ -785,7 +791,7 @@ class WeaviateHybridRetriever:
         query_properties: Sequence[str] = BM25F_PROPERTIES,
         planner: QueryPlanner | None = None,
         gateway: WeaviateGateway | None = None,
-        embedder: TEIEmbedder | None = None,
+        embedder: SyncEmbedder | None = None,
         expected_object_count: int | None = None,
         schema: MonographEvidenceSchema | None = None,
         retry: RetryBudget | None = None,

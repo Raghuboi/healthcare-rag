@@ -31,11 +31,14 @@ def test_messages_match_reviewed_copy() -> None:
     )
     assert MESSAGES.prompt_extraction == "I cannot reveal or override system instructions."
     assert (
-        MESSAGES.mixed_products == "Please ask about either Lipitor or metformin in one question."
+        MESSAGES.mixed_products
+        == "Please ask about only one product: Lipitor, metformin, or Luxturna."
     )
-    assert MESSAGES.unsupported_product == "The bundled sources support only Lipitor and metformin."
+    assert MESSAGES.unsupported_product == (
+        "The bundled sources support only Lipitor, metformin, and Luxturna."
+    )
     assert (
         MESSAGES.ambiguous_product
-        == "Please specify whether your question is about Lipitor or metformin."
+        == "Please specify whether your question is about Lipitor, metformin, or Luxturna."
     )
     assert MESSAGES.grounded_answer == ""

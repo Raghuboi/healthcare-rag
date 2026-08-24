@@ -130,6 +130,28 @@ class OwnedOpenAIGenerator:
         await self._client.close()
 
 
-def create_owned_generator(api_key: str, model: str) -> OwnedOpenAIGenerator:
-    """Create an adapter-owned generator; the wrapper owns the client lifecycle."""
-    return OwnedOpenAIGenerator(AsyncOpenAI(api_key=api_key), model=model)
+def create_owned_generator(
+    api_key: str,
+    model: str,
+    *,
+    base_url: str | None = None,
+    timeout: float = 8.0,
+) -> OwnedOpenAIGenerator:
+    """Create an adapter-owned generator; the wrapper owns the client lifecycle.
+
+    The client is bounded and non-retrying: ``max_retries=0`` keeps every
+    request at exactly ONE provider call, and ``timeout`` is the bounded SDK
+    timeout the composition root validates strictly below the generation
+    stage budget. ``base_url`` points the transport at any OpenAI-compatible
+    endpoint (``GENERATION_BASE_URL``); ``None`` uses the provider SDK
+    default.
+    """
+    return OwnedOpenAIGenerator(
+        AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=timeout,
+            max_retries=0,
+        ),
+        model=model,
+    )

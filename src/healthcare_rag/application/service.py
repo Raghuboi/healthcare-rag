@@ -14,8 +14,8 @@ from healthcare_rag.application.errors import (
     GenerationUnavailable,
     ModelOutputInvalid,
     OperationalError,
+    PolicyUnavailable,
     RetrievalUnavailable,
-    SemanticSafetyUnavailable,
 )
 from healthcare_rag.application.ports import (
     AnswerGenerator,
@@ -73,7 +73,7 @@ class RagApplicationService:
     ``asyncio.timeout(request_budget_seconds)`` so connect/read/retry
     chains can never stack into an unbounded wait. An expired budget
     abstains with the typed error of the stage that was in flight (policy →
-    :class:`SemanticSafetyUnavailable`, retrieval →
+    :class:`PolicyUnavailable`, retrieval →
     :class:`RetrievalUnavailable`, generation → :class:`GenerationTimedOut`),
     tracked request-locally so concurrent requests never observe each
     other's stage. ``asyncio.CancelledError`` is never caught: external
@@ -127,16 +127,15 @@ class RagApplicationService:
         """One request inside (or without) the total time budget."""
         try:
             decision = await self._evaluate_policy(request.query, tracker)
-        except SemanticSafetyUnavailable as error:
+        except PolicyUnavailable as error:
             # Safety unavailable never answers: the abstention is the
             # lowest authority (closed user-visible reason vocabulary).
             self._log_degradation(request, "policy", error)
             return self._abstain(request, error.reason_code)
         except TimeoutError:
-            # The policy stage budget expired (the semantic stage may call
-            # an embedding service): same typed abstention as any other
-            # policy unavailability (lowest authority, never answers).
-            budget_error = SemanticSafetyUnavailable("policy stage budget exceeded")
+            # The policy stage budget expired: same typed abstention as any
+            # other policy unavailability (lowest authority, never answers).
+            budget_error = PolicyUnavailable("policy stage budget exceeded")
             self._log_degradation(request, "policy", budget_error)
             return self._abstain(request, budget_error.reason_code)
         if decision.disposition is not Disposition.ANSWER:
@@ -169,8 +168,8 @@ class RagApplicationService:
     def _budget_abstain(self, request: UserRequest, stage: str) -> Abstained:
         """Map the expired total budget to the typed error of the stage in flight."""
         if stage == "policy":
-            error: SemanticSafetyUnavailable | GenerationTimedOut | RetrievalUnavailable = (
-                SemanticSafetyUnavailable("request budget exceeded in the safety stage")
+            error: PolicyUnavailable | GenerationTimedOut | RetrievalUnavailable = (
+                PolicyUnavailable("request budget exceeded in the safety stage")
             )
         elif stage == "generation":
             error = GenerationTimedOut("request budget exceeded in generation")

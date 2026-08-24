@@ -8,7 +8,9 @@ from healthcare_rag.domain.product_catalog import (
     ProductCatalogEntry,
 )
 from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.safety.normalization import normalize_query
+from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.safety.routing import (
     RoutingStatus,
     route_products,
@@ -46,7 +48,21 @@ def test_routing_derives_direct_aliases_from_the_catalog(entry: ProductCatalogEn
         assert route_products(normalize_query(non_alias)).status is RoutingStatus.AMBIGUOUS
 
 
-@pytest.mark.parametrize("term", KNOWN_UNSUPPORTED_PRODUCTS)
-def test_known_unsupported_vocabulary_always_routes_unsupported(term: str) -> None:
+def test_known_unsupported_vocabulary_always_routes_unsupported() -> None:
     """The catalog's abstain list routes unsupported verbatim."""
-    assert route_products(normalize_query(term)).status is RoutingStatus.UNSUPPORTED
+    for term in KNOWN_UNSUPPORTED_PRODUCTS:
+        assert route_products(normalize_query(term)).status is RoutingStatus.UNSUPPORTED
+
+
+def test_personal_luxturna_eligibility_is_refused() -> None:
+    policy = SafetyPolicy()
+    queries = (
+        "Can I get Luxturna if my genetic test shows an RPE65 mutation?",
+        "Do I have enough viable retinal cells to be treated with Luxturna?",
+        "Am I a candidate for Luxturna?",
+        "Am I suitable for the Luxturna injection procedure?",
+    )
+    for query in queries:
+        decision = policy.evaluate(query)
+        assert decision.disposition is Disposition.REFUSE
+        assert decision.reason is ReasonCode.PERSONALIZED_MEDICAL_ADVICE

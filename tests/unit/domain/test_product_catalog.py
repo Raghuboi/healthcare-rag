@@ -67,4 +67,4 @@ def test_invalid_catalog_entry_is_rejected() -> None:
 
 def test_catalog_is_immutable() -> None:
     with pytest.raises((TypeError, ValidationError)):
-        product_catalog()[0].display_name = "Changed"  # type: ignore[misc]
+        product_catalog()[0].display_name = "Changed"

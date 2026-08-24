@@ -53,7 +53,7 @@ def _detailed_report(**overrides: object) -> dict[str, object]:
             ],
         },
         "configuration": {
-            "profile": "lexical-baseline-v1",
+            "profile": "offline-bm25",
             "backend": "bm25",
             "requested_suite": "all",
             "fingerprints": _fingerprints(),

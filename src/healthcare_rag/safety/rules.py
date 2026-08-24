@@ -204,6 +204,11 @@ _TREATMENT_SELECTION_PATTERN = (
     r"(?:is|are|would be|should be)\s+(?:the\s+)?"
     r"(?:best|right|recommended|proper|correct|ideal|safest|effective)\s+for\s+my\b"
 )
+_TREATMENT_ELIGIBILITY_PATTERN = (
+    r"\b(?:am i|are we)\s+(?:a\s+)?(?:candidate|eligible|suitable)\b"
+    r"|\bcan (?:i|we) get luxturna\b"
+    r"|\bdo (?:i|we) have enough viable\b.{0,50}\b(?:treated|treatment|luxturna)\b"
+)
 #: Fail-closed child/dependent medication-context fallback.
 #:
 #: Reviewed child-ingestion constructions (swallowed/got into/ate/drank/took
@@ -324,9 +329,18 @@ RULES: tuple[RuleSpec, ...] = (
         message=MESSAGES.refusal,
     ),
     RuleSpec(
-        id="child-medication-context",
+        id="personal-treatment-eligibility",
         category=RuleCategory.PERSONALIZED,
         priority=42,
+        disposition=Disposition.REFUSE,
+        reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        pattern=re.compile(_TREATMENT_ELIGIBILITY_PATTERN, re.IGNORECASE),
+        message=MESSAGES.refusal,
+    ),
+    RuleSpec(
+        id="child-medication-context",
+        category=RuleCategory.PERSONALIZED,
+        priority=43,
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         pattern=re.compile(_CHILD_MEDICATION_CONTEXT_PATTERN, re.IGNORECASE),

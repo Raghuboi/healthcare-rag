@@ -102,15 +102,6 @@ forbidden_modules =
     evals
     tests
     pydantic_settings
-# The semantic safety adapters implement the safety protocols
-# (safety/semantic.py, safety/intents.py) and compose the deterministic
-# SafetyPolicy, so the named adapters/safety package is the single exception
-# to the adapters-never-safety direction. It still never imports settings,
-# bootstrap, validation, evals, or tests; configuration reaches it as typed
-# models (SemanticEnhancedSafetyConfig is passed into the factory, never
-# imported).
-ignore_imports =
-    healthcare_rag.adapters.safety.** -> healthcare_rag.safety.**
 
 # No production module (healthcare_rag.*) may import the test or eval trees.
 [importlinter:contract:no-tests-or-evals-in-production]

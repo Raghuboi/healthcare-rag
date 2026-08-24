@@ -1,568 +1,264 @@
-"""Versioned, settings-driven health/diagnostic serialization for the CLI.
-
-This module owns the machine contract behind ``healthcare-rag doctor`` and
-the ``GET /healthz`` endpoint of the OpenAI-compatible transport
-(``healthcare-rag-http``). The payload is deliberately versioned like the
-final outcome envelope (:mod:`healthcare_rag.domain.outcome_envelope`):
-a string ``schema_version``, strict validation (unknown fields, wrong
-types, and wrong versions are rejected), and an exhaustive field list that
-carries metadata only — never raw queries, prompts, evidence text, provider
-responses, secrets, or stack traces. The one bounded network touch is the
-fail-soft semantic-stack readiness probe used when the semantic hybrid
-profile is active (short timeouts, single retry, never raises): Weaviate
-connectivity, collection schema identity, object count vs the corpus
-manifest, and the embedding service identity. Any probe failure degrades
-to a content-free ``false`` state so diagnostics stay usable during an
-outage (fail closed, never raises).
-
-The active retrieval profile is read from :class:`healthcare_rag.settings.Settings`
-(the composition root's configuration authority) and never from a literal:
-when the runtime default profile changes in Settings, ``doctor`` and
-``index`` report the new profile automatically with no further edits here.
-If Settings itself is invalid (for example a vocabulary profile with no
-adapter yet), diagnostics fail closed with a content-free error instead of
-silently falling back to a different profile.
-
-Wire shape (``schema_version: "1.1"``):
-
-- ``schema_version`` — this health contract's version, bumped only by a
-  reviewed, cross-cutting wire change (mirrors the outcome envelope).
-- ``profile`` — the active retrieval profile id selected by Settings.
-- ``semantic_safety_enabled`` — whether the semantic safety stage is part
-  of the runtime policy (Settings default true).
-- ``prepared`` / ``corpus_present`` / ``corpus_fingerprint`` /
-  ``evidence_count`` / ``product_chunk_counts`` — the legacy flat corpus
-  contract consumed by the demo scripts and wheel smoke; kept byte-stable.
-- ``profile_fingerprint`` — digest of every material setting of the active
-  profile (from the profile contract, not recomputed here).
-- ``profile_query_planning_mode`` — the active query-planning stage.
-- ``profile_note`` — content-free context for the reported profile.
-- ``index_fingerprint`` — the manifest's index-construction digest.
-- ``service`` — name, application version, outcome-envelope version.
-- ``products`` — per-product chunk counts and pinned source revisions
-  (no text).
-- ``index`` — the runtime index backend, its readiness, and the truthful
-  live semantic-stack state for this build: Weaviate connectivity, schema
-  identity, object count vs the corpus manifest, and embedding-service
-  identity (all fail-soft probes).
-- ``model`` — the generator kind and readiness without disclosing secrets.
-- ``readiness`` — the derived stage checks (corpus, index, model). For the
-  semantic profile the index stage requires the corpus AND the live
-  semantic stack (Weaviate connected, canonical schema, counts match, and
-  the embedding identity healthy); the lexical profile keeps the
-  corpus-only contract (eval/benchmark path).
-
-Every text field in this schema is a fixed, reviewed string; no field can
-carry corpus or user content, so a parse of the payload is also a privacy
-proof (see ``tests/contract/test_diagnostics_privacy.py``).
-"""
+"""Content-free diagnostics for the startup-resolved runtime plan."""
 
 from __future__ import annotations
 
-import json
-import time
-import urllib.error
-import urllib.request
-from importlib.metadata import PackageNotFoundError, version
 from typing import Literal
 
-from pydantic import Field, TypeAdapter, field_validator
+from pydantic import TypeAdapter
 
+from healthcare_rag.adapters.retrieval.flashrank import flashrank_available
 from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
-from healthcare_rag.adapters.retrieval.weaviate import build_gateway, probe_http_health
-from healthcare_rag.application.errors import CorpusUnavailable
-from healthcare_rag.domain.outcome_envelope import SCHEMA_VERSION as ENVELOPE_SCHEMA_VERSION
-from healthcare_rag.domain.product_catalog import product_catalog
+from healthcare_rag.adapters.retrieval.reranker_client import HttpRerankClient
+from healthcare_rag.adapters.retrieval.weaviate import build_gateway
+from healthcare_rag.application.errors import RetrievalUnavailable
 from healthcare_rag.domain.strict import StrictModel
-from healthcare_rag.ingestion.manifest import ManifestError, load_manifest
 from healthcare_rag.ingestion.weaviate_index import (
+    EMBEDDING_DIMENSION,
     EMBEDDING_MODEL_ID,
+    EMBEDDING_MODEL_REVISION,
+    MonographEvidenceSchema,
     TEIEmbedder,
-    WeaviateIndexConfig,
-    WeaviateIndexManager,
+    WeaviateIndexError,
 )
+from healthcare_rag.retrieval.candidates import EmbeddingModelIdentity, RerankerModelIdentity
+from healthcare_rag.retrieval.capabilities import (
+    CapabilityPlan,
+    CapabilityProbe,
+    CapabilityResolutionError,
+    resolve_capability_plan,
+)
+from healthcare_rag.retrieval.reranking import RERANKER_MODEL_ID, RERANKER_MODEL_REVISION
 from healthcare_rag.settings import Settings
 
-#: Public health-schema version; mirrors the outcome-envelope convention
-#: (string ``"1.0"``) and is bumped only by a reviewed wire change.
-HEALTH_SCHEMA_VERSION: Literal["1.1"] = "1.1"
-
-#: Diagnostic backend label per implemented retrieval profile.
-_BACKEND_BY_PROFILE: dict[str, str] = {
-    "lexical-baseline-v1": "local-bm25",
-    "weaviate-hybrid-v1": "weaviate-hybrid",
-}
-
-#: Accepted embedding-service identities. The canonical pinned identity is
-#: ``EMBEDDING_MODEL_ID``; the compose stack serves the derived ONNX export
-#: from its read-only mount path (compose.yaml ``embedding-service``), so the
-#: live ``/info`` reports the mount path. Both are pinned in this batch.
-_EMBEDDING_IDENTITIES = (EMBEDDING_MODEL_ID, "/models/qwen3-embedding")
-
-#: Bounded probe budget: short timeout and a single retry (the fail-soft
-#: readiness pattern; diagnostics never block on a dead service). 5s covers
-#: TEI answering /health + /info while its model backend is busy (measured
-#: >2s under sustained embedding load); worst case is ~10s per service, and
-#: probes never raise.
-_PROBE_TIMEOUT_SECONDS = 5.0
-_PROBE_MAX_RETRIES = 1
+CheckStatus = Literal["ok", "degraded", "unavailable"]
 
 
-def _application_version() -> str:
-    """Report the installed application version without failing diagnostics."""
-    try:
-        return version("healthcare-rag")
-    except PackageNotFoundError:
-        return "unknown"
+class HealthCheck(StrictModel):
+    """One metadata-only dependency check."""
 
-
-def _corpus_present(settings: Settings) -> bool:
-    """Every declared catalog resource plus the manifest must exist.
-
-    The check is catalog-driven: each product entry declares its chunk file
-    and source document, so adding a catalog product automatically extends
-    the presence contract with no hardcoded file list here.
-    """
-    if not (settings.data_dir / "manifest.json").is_file():
-        return False
-    chunks_dir = settings.data_dir / "chunks"
-    for entry in product_catalog():
-        if not (chunks_dir / entry.chunk_filename).is_file():
-            return False
-        if not (settings.docs_dir / entry.source_filename).is_file():
-            return False
-    return True
-
-
-class ServiceInfo(StrictModel):
-    """Boundary-observable service identity and wire versions."""
-
-    name: Literal["healthcare-rag"] = "healthcare-rag"
-    application_version: str = Field(min_length=1)
-    envelope_schema_version: str = Field(min_length=1)
-    status: Literal["ok"] = "ok"
-
-
-class ProductSourceInfo(StrictModel):
-    """Per-product index metadata: counts and pinned source revisions only."""
-
-    chunk_count: int = Field(ge=0)
-    source_revision: str = Field(min_length=1, max_length=16)
-    source_sha256: str = Field(min_length=64, max_length=64)
-
-
-class WeaviateInfo(StrictModel):
-    """Truthful live semantic-stack state: probed when the semantic profile is active.
-
-    Every field is the outcome of a bounded, fail-soft probe: an unreachable
-    service degrades to ``connected: false`` (or ``embedding_service:
-    false``) with a content-free note, never an exception. ``schema_matches``
-    is the canonical-schema fingerprint equality (the live collection's
-    minimal config hash vs :class:`MonographEvidenceSchema`);
-    ``counts_match`` is the live object count vs the corpus manifest count;
-    the embedding field reports service health AND pinned identity (the
-    same pins the index manifest and compose stack use).
-    """
-
-    connected: bool = False
+    status: CheckStatus
+    detail: str
     object_count: int | None = None
-    schema_matches: bool | None = None
-    counts_match: bool | None = None
-    embedding_service: bool = False
-    embedding_model_id: str | None = None
-    note: str = "weaviate not active for the current profile"
-
-
-class IndexInfo(StrictModel):
-    """The runtime index backend and its readiness stage."""
-
-    backend: str = Field(min_length=1, default="local-bm25")
-    status: Literal["ready", "unprepared"]
-    weaviate: WeaviateInfo = Field(default_factory=WeaviateInfo)
-
-
-class ModelInfo(StrictModel):
-    """Generator kind and readiness; never discloses keys or prompts."""
-
-    kind: str = Field(min_length=1)
-    status: Literal["ready", "configured", "unconfigured"]
-    note: str = Field(min_length=1)
-
-
-class ReadinessChecks(StrictModel):
-    """The per-stage readiness verdicts behind the derived ``ready`` flag."""
-
-    corpus: bool
-    index: bool
-    model: bool
-
-
-class ReadinessInfo(StrictModel):
-    """Derived, actionable readiness: every stage must pass."""
-
-    ready: bool
-    checks: ReadinessChecks
-
-
-class DegradationInfo(StrictModel):
-    """Explicit degradation state: active profile and degraded runtime stages.
-
-    ``degraded_stages`` names only stages the ACTIVE runtime depends on
-    that failed their bounded, fail-soft live probe: ``weaviate``,
-    ``embedding``, and ``semantic_safety`` (the semantic classifier is
-    hermetic unless an embedding service URL is configured, in which case
-    that service failing degrades safety to the lowest authority — it never
-    answers). The learned reranker is not part of the runtime or the stack
-    and is therefore never reported here. All values are content-free
-    metadata.
-    """
-
-    profile: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
-    degraded_stages: tuple[str, ...] = ()
-    note: str = Field(
-        default=(
-            "explicit degradation only: the runtime never switches profiles "
-            "by itself; a degraded semantic stage abstains with a stable "
-            "reason code and never answers"
-        ),
-        min_length=1,
-    )
-
-    @field_validator("degraded_stages", mode="before")
-    @classmethod
-    def _stages_from_json(cls, value: object) -> object:
-        """Accept the JSON wire shape (list) while the model stays a tuple."""
-        if isinstance(value, list):
-            return tuple(value)
-        return value
+    model_id: str | None = None
 
 
 class HealthPayload(StrictModel):
-    """The versioned, exhaustive health payload for doctor/index diagnostics.
+    """Stable doctor/healthz payload with no queries, evidence, or secrets."""
 
-    Flat legacy keys (``prepared``, ``corpus_present``, ``corpus_fingerprint``,
-    ``evidence_count``, ``product_chunk_counts``) are kept byte-stable for the
-    demo scripts and wheel smoke; every added key is metadata only.
-    ``degradation`` is an additive, backward-compatible extension of the
-    ``1.0`` wire contract (still present in ``1.1``): the field carries a
-    default, so payloads produced before the extension still parse, and it
-    reports profile + degraded stages with content-free notes only.
-    """
-
-    schema_version: Literal["1.1"] = HEALTH_SCHEMA_VERSION
-    profile: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
-    semantic_safety_enabled: bool
-    prepared: bool
-    corpus_present: bool
-    corpus_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    evidence_count: int = Field(ge=0)
-    product_chunk_counts: dict[str, int]
-    profile_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
-    profile_query_planning_mode: Literal["none", "section", "full"]
-    profile_note: str = Field(min_length=1)
-    index_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    service: ServiceInfo
-    products: dict[str, ProductSourceInfo]
-    index: IndexInfo
-    model: ModelInfo
-    readiness: ReadinessInfo
-    degradation: DegradationInfo = Field(
-        default_factory=lambda: DegradationInfo(profile="lexical-baseline-v1")
-    )
+    schema_version: Literal["2.0"] = "2.0"
+    app_mode: Literal["auto", "reference"]
+    ready: bool
+    answer_ready: bool
+    plan: CapabilityPlan | None
+    degraded_stages: tuple[str, ...]
+    reasons: tuple[str, ...]
+    corpus_fingerprint: str | None
+    document_count: int | None
+    checks: dict[str, HealthCheck]
 
 
-HEALTH_ADAPTER: TypeAdapter[HealthPayload] = TypeAdapter(HealthPayload)
+_HEALTH_ADAPTER = TypeAdapter(HealthPayload)
 
 
 def parse_health_payload(payload: object) -> HealthPayload:
-    """Strictly validate an untrusted health payload.
-
-    Raises :class:`pydantic.ValidationError` on any shape violation: unknown
-    fields, wrong types, an invalid ``schema_version``, or metadata fields
-    that fail their fixed patterns.
-    """
-    return HEALTH_ADAPTER.validate_python(payload)
+    """Strictly parse an untrusted health payload."""
+    return _HEALTH_ADAPTER.validate_python(payload)
 
 
-def _model_info(settings: Settings) -> ModelInfo:
-    """Derive the model stage from Settings without building any provider."""
-    kind = settings.generator
-    if kind == "extractive":
-        return ModelInfo(
-            kind="extractive",
-            status="ready",
-            note="deterministic extractive generator; no provider call",
-        )
-    if kind == "openai":
-        if settings.openai_api_key:
-            return ModelInfo(
-                kind="openai",
-                status="configured",
-                note="openai generator configured; credentials are never reported",
-            )
-        return ModelInfo(
-            kind="openai",
-            status="unconfigured",
-            note="GENERATOR=openai requires OPENAI_API_KEY",
-        )
-    return ModelInfo(
-        kind=kind,
-        status="unconfigured",
-        note="GENERATOR must be 'extractive' or 'openai'",
-    )
-
-
-def _bounded_get(url: str, timeout: float, max_retries: int) -> dict[str, object] | None:
-    """One bounded GET returning parsed JSON, or ``None`` on any failure.
-
-    Bounded probe helper for the semantic-stack diagnostics: short timeout,
-    a single retry, and every failure (network, HTTP status, malformed
-    JSON) degrades to ``None`` so diagnostics never raise.
-    """
-    last_error: Exception | None = None
-    for attempt in range(max_retries + 1):
-        try:
-            with urllib.request.urlopen(url, timeout=timeout) as response:
-                raw = response.read().decode("utf-8")
-            parsed = json.loads(raw)
-            return parsed if isinstance(parsed, dict) else None
-        except (
-            urllib.error.URLError,
-            urllib.error.HTTPError,
-            TimeoutError,
-            OSError,
-            ValueError,
-        ) as error:
-            last_error = error
-            if attempt < max_retries:
-                time.sleep(0.25 * (2**attempt))
-    del last_error
-    return None
-
-
-def _bounded_ok(url: str, timeout: float, max_retries: int) -> bool:
-    """One bounded GET returning True on any 2xx, whatever the body.
-
-    TEI's ``/health`` answers 200 with an empty body, so liveness is the
-    status code, not parseable JSON. Never raises.
-    """
-    for attempt in range(max_retries + 1):
-        try:
-            with urllib.request.urlopen(url, timeout=timeout) as response:
-                status = response.status
-                return isinstance(status, int) and status < 300
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError):
-            if attempt < max_retries:
-                time.sleep(0.25 * (2**attempt))
-    return False
-
-
-def _probe_weaviate(settings: Settings, expected_count: int | None) -> WeaviateInfo:
-    """Bounded, fail-soft semantic-stack readiness probe for diagnostics.
-
-    Runs only when the semantic hybrid profile is active; the lexical
-    profile reports Weaviate as not active. The probe uses short timeouts
-    and a single retry and never raises: any failure degrades to a
-    content-free ``connected: false`` note so diagnostics stay usable
-    during an outage (mirroring the fail-closed index health contract).
-    The embedding service is healthy only when its reported identity is one
-    of the pinned identities.
-    """
-    if settings.retrieval_profile != "weaviate-hybrid-v1":
-        return WeaviateInfo(
-            connected=False,
-            object_count=None,
-            note="weaviate not active for the lexical profile",
-        )
-    config = settings.build_weaviate_index_config()
-    probe_config = WeaviateIndexConfig(
-        weaviate_http_url=config.weaviate_http_url,
-        weaviate_grpc_url=config.weaviate_grpc_url,
-        embedding_base_url=config.embedding_base_url,
-        timeout_seconds=min(config.timeout_seconds, _PROBE_TIMEOUT_SECONDS),
-        max_retries=_PROBE_MAX_RETRIES,
-        collection=config.collection,
+def _embedding_check(settings: Settings) -> tuple[bool, HealthCheck]:
+    client = TEIEmbedder(
+        settings.embedding_base_url,
+        max_retries=0,
+        timeout=min(settings.weaviate_timeout_seconds, 2.0),
     )
     try:
-        manager = WeaviateIndexManager(
-            probe_config,
-            build_gateway(probe_config),
-            TEIEmbedder(probe_config.embedding_base_url),
+        model_id = str(client.info().get("model_id", ""))
+    except WeaviateIndexError:
+        return False, HealthCheck(status="unavailable", detail="endpoint-unreachable")
+    if model_id != settings.embedding_reported_model_id:
+        return False, HealthCheck(
+            status="unavailable", detail="model-identity-mismatch", model_id=model_id or None
         )
-        try:
-            health = manager.health(None, probe_embedding=False)
-        finally:
-            manager.close()
+    return True, HealthCheck(status="ok", detail="pinned-model", model_id=model_id)
+
+
+def _index_check(
+    settings: Settings, corpus_fingerprint: str, count: int
+) -> tuple[bool, bool, HealthCheck]:
+    """Return sparse readiness, hybrid compatibility, and safe diagnostics."""
+    try:
+        manifest = settings.weaviate_manifest()
+    except WeaviateIndexError:
+        manifest = None
+    expected = (
+        manifest.object_count
+        if manifest is not None and manifest.corpus_fingerprint == corpus_fingerprint
+        else count
+    )
+    gateway = None
+    try:
+        gateway = build_gateway(settings.build_weaviate_index_config())
+        config = settings.build_weaviate_index_config()
+        sparse_ready = (
+            gateway.is_ready()
+            and gateway.collection_exists(config.collection)
+            and MonographEvidenceSchema().matches_server(
+                gateway.collection_config(config.collection)
+            )
+            and gateway.count_objects() == expected
+        )
     except Exception:
-        return WeaviateInfo(
-            connected=False,
-            object_count=None,
-            note="weaviate unreachable (see docs/operations.md)",
-        )
-    embedding_model_id = health.embedding_model_id
-    embedding_service = bool(
-        health.embedding_service and embedding_model_id in _EMBEDDING_IDENTITIES
+        sparse_ready = False
+    finally:
+        if gateway is not None:
+            gateway.close()
+    hybrid_ready = (
+        sparse_ready
+        and manifest is not None
+        and manifest.mode == "hybrid"
+        and manifest.corpus_fingerprint == corpus_fingerprint
     )
-    counts_match = (
-        health.object_count == expected_count
-        if health.object_count is not None and expected_count is not None
-        else None
-    )
-    state = WeaviateInfo(
-        object_count=health.object_count,
-        schema_matches=health.schema_matches,
-        counts_match=counts_match,
-        embedding_service=embedding_service,
-        embedding_model_id=embedding_model_id,
-    )
-    if health.ready:
-        return state.model_copy(
-            update={"connected": True, "note": f"weaviate {health.server_version} ready"}
-        )
-    return state.model_copy(
-        update={
-            "connected": False,
-            "note": "weaviate degraded: " + "; ".join(health.issues[:2]),
-        }
-    )
+    if hybrid_ready:
+        check = HealthCheck(status="ok", detail="hybrid-manifest", object_count=expected)
+    elif sparse_ready:
+        check = HealthCheck(status="degraded", detail="bm25-ready", object_count=expected)
+    else:
+        check = HealthCheck(status="unavailable", detail="collection-unavailable")
+    return sparse_ready, hybrid_ready, check
 
 
-def _probe_embedding(settings: Settings) -> bool:
-    """Bounded, fail-soft embedding-service probe (``/health``).
-
-    Runs only when the semantic hybrid profile is active (the lexical
-    runtime never calls the embedding service). The probe checks the TEI
-    status code only (``/health`` carries an empty 200 body) with a short
-    timeout and never raises: any failure reports the stage as degraded so
-    the operator sees the truth without the probe itself failing
-    diagnostics.
-    """
-    if settings.retrieval_profile != "weaviate-hybrid-v1":
-        return True
-    config = settings.build_weaviate_index_config()
-    return probe_http_health(config.embedding_base_url, timeout=min(config.timeout_seconds, 2.0))
-
-
-def _semantic_safety_degraded(settings: Settings) -> bool:
-    """True when the semantic safety stage depends on a down embedding service.
-
-    The semantic classifier is hermetic (pinned local encoder) unless
-    ``EMBEDDING_SERVICE_URL`` is configured; only then can the safety stage
-    degrade, and a failed probe means safety fails closed to the lowest
-    authority (abstain) — it never answers.
-    """
-    if not settings.semantic_safety_enabled or settings.embedding_service_url is None:
-        return False
-    return not probe_http_health(settings.embedding_service_url, timeout=2.0)
-
-
-def _degradation_info(settings: Settings, weaviate: WeaviateInfo) -> DegradationInfo:
-    """Derive the explicit degradation state from bounded live probes."""
-    stages: list[str] = []
-    semantic = settings.retrieval_profile == "weaviate-hybrid-v1"
-    if semantic and not weaviate.connected:
-        stages.append("weaviate")
-    if semantic and not _probe_embedding(settings):
-        stages.append("embedding")
-    if _semantic_safety_degraded(settings):
-        stages.append("semantic_safety")
-    return DegradationInfo(
-        profile=settings.retrieval_profile,
-        degraded_stages=tuple(stages),
-    )
+def _reranker_check(settings: Settings) -> tuple[bool, bool, HealthCheck]:
+    configured = settings.reranker_base_url is not None
+    external_healthy = False
+    if configured:
+        try:
+            HttpRerankClient(
+                settings.reranker_base_url or "",
+                timeout=settings.reranker_timeout_seconds,
+                max_retries=0,
+            ).health()
+            external_healthy = True
+        except RetrievalUnavailable:
+            external_healthy = False
+    local = flashrank_available()
+    if external_healthy:
+        check = HealthCheck(status="ok", detail="external")
+    elif local:
+        check = HealthCheck(status="degraded" if configured else "ok", detail="local-flashrank")
+    else:
+        check = HealthCheck(status="unavailable", detail="no-learned-reranker")
+    return external_healthy, local, check
 
 
 def build_health_payload(settings: Settings) -> HealthPayload:
-    """Serialize the runtime's health from Settings; never from literals.
-
-    The active retrieval profile and its fingerprint come from Settings and
-    the profile contract, so a future default-profile change is reported
-    automatically. Invalid Settings raise :class:`ValueError` here (fail
-    closed, no silent fallback); a missing or stale corpus degrades the
-    corpus and index stages while profile and model stay truthful.
-
-    For the semantic profile the index stage is ready only when the corpus
-    is prepared AND the live semantic stack passes (Weaviate connected,
-    canonical schema identity, object count == corpus manifest count, and
-    the embedding identity healthy) — a Weaviate outage yields an explicit
-    ``unprepared`` index stage, never a lexical fallback. The lexical
-    profile keeps the corpus-only index contract (eval/benchmark).
-    """
-    profile = settings.build_retrieval_profile()
-    model = _model_info(settings)
-    corpus_present = _corpus_present(settings)
+    """Probe bounded metadata and render the same auto/reference plan as startup."""
+    checks: dict[str, HealthCheck] = {}
     try:
-        corpus = load_local_corpus(settings.data_dir, settings.docs_dir)
-        try:
-            manifest = load_manifest(settings.data_dir / "manifest.json")
-        except ManifestError:
-            manifest = None
-        prepared = True
-        corpus_fingerprint = corpus.corpus_fingerprint
-        index_fingerprint = corpus.index_fingerprint
-        evidence_count = len(corpus.evidence_by_id)
-        product_chunk_counts = {
-            product.value: stats.total_documents
-            for product, stats in sorted(corpus.product_stats.items())
-        }
-        products = {
-            product: ProductSourceInfo(
-                chunk_count=entry.chunk_count,
-                source_revision=entry.source_revision,
-                source_sha256=entry.source_sha256,
-            )
-            for product, entry in sorted((manifest.products if manifest else {}).items())
-        }
-    except (CorpusUnavailable, OSError, ValueError):
-        prepared = False
-        corpus_fingerprint = None
-        index_fingerprint = None
-        evidence_count = 0
-        product_chunk_counts = {}
-        products = {}
-    weaviate = _probe_weaviate(settings, expected_count=evidence_count if prepared else None)
-    semantic_profile = settings.retrieval_profile == "weaviate-hybrid-v1"
-    if semantic_profile:
-        index_ready = bool(
-            prepared
-            and weaviate.connected
-            and weaviate.schema_matches is True
-            and weaviate.counts_match is True
-            and weaviate.embedding_service
+        index = load_local_corpus(settings.data_dir, settings.docs_dir)
+    except Exception:
+        checks["corpus"] = HealthCheck(status="unavailable", detail="corpus-invalid")
+        return HealthPayload(
+            app_mode=settings.app_mode,
+            ready=False,
+            answer_ready=False,
+            plan=None,
+            degraded_stages=(),
+            reasons=("corpus-invalid",),
+            corpus_fingerprint=None,
+            document_count=None,
+            checks=checks,
         )
-    else:
-        index_ready = prepared
-    index_status: Literal["ready", "unprepared"] = "ready" if index_ready else "unprepared"
-    model_ready = model.status in ("ready", "configured")
-    checks = ReadinessChecks(corpus=prepared, index=index_ready, model=model_ready)
-    return HealthPayload(
-        profile=settings.retrieval_profile,
-        semantic_safety_enabled=settings.semantic_safety_enabled,
-        prepared=prepared,
-        corpus_present=corpus_present,
-        corpus_fingerprint=corpus_fingerprint,
-        evidence_count=evidence_count,
-        product_chunk_counts=product_chunk_counts,
-        profile_fingerprint=profile.fingerprint,
-        profile_query_planning_mode=settings.query_planning,
-        profile_note=(
-            "the runtime serves exactly the profile Settings selects; "
-            "lexical stays the explicit comparison and degraded profile"
-        ),
-        index_fingerprint=index_fingerprint,
-        service=ServiceInfo(
-            application_version=_application_version(),
-            envelope_schema_version=ENVELOPE_SCHEMA_VERSION,
-        ),
-        products=products,
-        index=IndexInfo(
-            backend=_BACKEND_BY_PROFILE.get(settings.retrieval_profile, settings.retrieval_profile),
-            status=index_status,
-            weaviate=weaviate,
-        ),
-        model=model,
-        readiness=ReadinessInfo(
-            ready=all((checks.corpus, checks.index, checks.model)), checks=checks
-        ),
-        degradation=_degradation_info(settings, weaviate),
+    count = len(index.documents)
+    checks["corpus"] = HealthCheck(status="ok", detail="validated", object_count=count)
+    embedding_healthy, checks["embedding"] = _embedding_check(settings)
+    sparse_ready, hybrid_ready, checks["index"] = _index_check(
+        settings, index.corpus_fingerprint, count
     )
+    external_healthy, local_reranker, checks["reranker"] = _reranker_check(settings)
+    provider = bool(settings.generation_api_key)
+    checks["generation"] = HealthCheck(
+        status="ok" if provider else "degraded",
+        detail="provider" if provider else "extractive",
+        model_id=settings.generation_model if provider else None,
+    )
+    probe = CapabilityProbe(
+        embedding_healthy=embedding_healthy,
+        index_compatible=hybrid_ready,
+        external_reranker_configured=settings.reranker_base_url is not None,
+        external_reranker_healthy=external_healthy,
+        local_reranker_available=local_reranker,
+        provider_generation_configured=provider,
+        embedding_identity=EmbeddingModelIdentity(
+            model_id=EMBEDDING_MODEL_ID,
+            model_revision=EMBEDDING_MODEL_REVISION,
+            dimension=EMBEDDING_DIMENSION,
+            normalize_embeddings=True,
+        ),
+        reranker_identity=RerankerModelIdentity(
+            model_id=RERANKER_MODEL_ID,
+            model_revision=RERANKER_MODEL_REVISION,
+        ),
+        generation_model=settings.generation_model,
+    )
+    try:
+        plan = resolve_capability_plan(probe, mode=settings.app_mode)
+    except CapabilityResolutionError as error:
+        return HealthPayload(
+            app_mode=settings.app_mode,
+            ready=False,
+            answer_ready=False,
+            plan=None,
+            degraded_stages=(),
+            reasons=error.reasons,
+            corpus_fingerprint=index.corpus_fingerprint,
+            document_count=count,
+            checks=checks,
+        )
+    return HealthPayload(
+        app_mode=settings.app_mode,
+        ready=True,
+        answer_ready=sparse_ready,
+        plan=plan,
+        degraded_stages=tuple(plan.degraded),
+        reasons=plan.reasons,
+        corpus_fingerprint=index.corpus_fingerprint,
+        document_count=count,
+        checks=checks,
+    )
+
+
+def health_exit_code(payload: HealthPayload) -> int:
+    """Zero only when the configured runtime can start."""
+    return 0 if payload.ready else 1
+
+
+def render_human(payload: HealthPayload) -> str:
+    """Concise content-free human diagnostics."""
+    plan = payload.plan
+    plan_text = (
+        f"{plan.retrieval}, {plan.reranking}, {plan.generation}"
+        if plan is not None
+        else "unresolved"
+    )
+    lines = [
+        f"mode: {payload.app_mode}",
+        f"ready: {str(payload.ready).lower()}",
+        f"answer_ready: {str(payload.answer_ready).lower()}",
+        f"plan: {plan_text}",
+    ]
+    lines.extend(
+        f"{name}: {check.status} ({check.detail})" for name, check in payload.checks.items()
+    )
+    if payload.reasons:
+        lines.append("reasons: " + ", ".join(payload.reasons))
+    return "\n".join(lines)
+
+
+__all__ = [
+    "HealthCheck",
+    "HealthPayload",
+    "build_health_payload",
+    "health_exit_code",
+    "parse_health_payload",
+    "render_human",
+]

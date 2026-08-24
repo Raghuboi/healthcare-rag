@@ -1,51 +1,31 @@
-"""Read-only MCP server contract: schemas, envelopes, zero write surface, fail-closed errors."""
+"""MCP contract: two read-only tools and the final outcome envelope."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
 
 import pytest
 from mcp import Client
-from mcp.types import CallToolResult, TextContent
+from mcp.server import MCPServer
+from mcp.types import CallToolResult, Prompt, Resource, TextContent, Tool
 
 from healthcare_rag.adapters.agent.mcp_server import create_mcp_server
+from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
+from healthcare_rag.adapters.retrieval.local_bm25 import LocalBM25Retriever, load_local_corpus
 from healthcare_rag.application.service import RagApplicationService
-from healthcare_rag.bootstrap import ApplicationRuntime
-from healthcare_rag.domain.outcome_envelope import ENVELOPE_SCHEMA_VERSION, parse_envelope
+from healthcare_rag.domain.outcome_envelope import (
+    ENVELOPE_SCHEMA_VERSION,
+    AnsweredEnvelope,
+    parse_envelope,
+)
+from healthcare_rag.retrieval.capabilities import (
+    CapabilityPlan,
+    CapabilityProbe,
+    resolve_capability_plan,
+)
+from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.settings import Settings
-
-
-def _tool_schemas(server: Any) -> dict[str, dict[str, Any]]:
-    """Map tool name -> input schema from the server's declared surface."""
-
-    async def _list() -> dict[str, dict[str, Any]]:
-        return {tool.name: tool.input_schema for tool in await server.list_tools()}
-
-    return _run(_list())
-
-
-def _run(coro: Any) -> Any:
-    return asyncio.run(coro)
-
-
-def _call(server: Any, name: str, arguments: dict[str, Any]) -> CallToolResult:
-    result = _run(server.call_tool(name, arguments))
-    assert isinstance(result, CallToolResult)
-    return result
-
-
-def _client_call(server: Any, name: str, arguments: dict[str, Any]) -> CallToolResult:
-    """Call through the in-memory client, the exact shape a host receives."""
-
-    async def _go() -> CallToolResult:
-        async with Client(server) as client:
-            result = await client.call_tool(name, arguments)
-            assert isinstance(result, CallToolResult)
-            return result
-
-    return _run(_go())
 
 
 def _text(result: CallToolResult) -> str:
@@ -55,160 +35,113 @@ def _text(result: CallToolResult) -> str:
     return content.text
 
 
-def _error_text(result: CallToolResult) -> str:
-    assert result.is_error
-    content = result.content[0]
-    assert isinstance(content, TextContent)
-    return content.text
+def _call(server: MCPServer, name: str, arguments: dict[str, object]) -> CallToolResult:
+    async def call() -> CallToolResult:
+        result = await server.call_tool(name, arguments)
+        assert isinstance(result, CallToolResult)
+        return result
+
+    return asyncio.run(call())
 
 
-def _envelope(result: CallToolResult) -> dict[str, Any]:
-    return json.loads(_text(result))
+def _tools(server: MCPServer) -> list[Tool]:
+    async def listed() -> list[Tool]:
+        return await server.list_tools()
+
+    return asyncio.run(listed())
 
 
-class _FakeRuntime:
-    """Minimal RuntimeLike: a fake service with an idempotent start."""
+def _resources(server: MCPServer) -> list[Resource]:
+    async def listed() -> list[Resource]:
+        return await server.list_resources()
 
-    def __init__(self, service: RagApplicationService) -> None:
+    return asyncio.run(listed())
+
+
+def _prompts(server: MCPServer) -> list[Prompt]:
+    async def listed() -> list[Prompt]:
+        return await server.list_prompts()
+
+    return asyncio.run(listed())
+
+
+class _Runtime:
+    def __init__(self, service: RagApplicationService, plan: CapabilityPlan) -> None:
         self._service = service
+        self._plan = plan
         self.started = 0
 
     @property
     def service(self) -> RagApplicationService:
         return self._service
 
+    @property
+    def capability_plan(self) -> CapabilityPlan:
+        return self._plan
+
     async def start(self) -> None:
         self.started += 1
 
 
 @pytest.fixture()
-def runtime() -> ApplicationRuntime:
-    runtime = ApplicationRuntime(
-        Settings(
-            generator="extractive",
-            retrieval_profile="lexical-baseline-v1",
-            semantic_safety_enabled=False,
-        )
+def runtime() -> _Runtime:
+    settings = Settings()
+    corpus = load_local_corpus(settings.data_dir, settings.docs_dir)
+    service = RagApplicationService(
+        SafetyPolicy(),
+        LocalBM25Retriever(corpus, limit=settings.retrieval_limit),
+        ExtractiveAnswerGenerator(),
     )
-    asyncio.run(runtime.start())
-    return runtime
+    plan = resolve_capability_plan(
+        CapabilityProbe(
+            embedding_healthy=False,
+            index_compatible=False,
+            external_reranker_configured=False,
+            external_reranker_healthy=False,
+            local_reranker_available=False,
+            provider_generation_configured=False,
+        ),
+        mode="auto",
+    )
+    return _Runtime(service, plan)
 
 
-class TestToolSchemas:
-    def test_exposes_only_the_three_declared_tools(self, runtime: ApplicationRuntime) -> None:
-        server = create_mcp_server(runtime)
-        schemas = _tool_schemas(server)
-        assert set(schemas) == {"ask_monograph", "health", "compare_retrieval_profiles"}
-
-    def test_ask_monograph_schema(self, runtime: ApplicationRuntime) -> None:
-        server = create_mcp_server(runtime)
-        schema = _tool_schemas(server)["ask_monograph"]
-        assert schema["type"] == "object"
-        assert schema["required"] == ["query"]
-        properties = schema["properties"]
-        assert properties["query"]["type"] == "string"
-        assert "retrieval_profile" in properties
+def test_tool_surface_and_ask_schema(runtime: _Runtime) -> None:
+    server = create_mcp_server(runtime)
+    tools = {tool.name: tool.input_schema for tool in _tools(server)}
+    assert set(tools) == {"ask_monograph", "health"}
+    assert tools["ask_monograph"]["required"] == ["query"]
+    assert set(tools["ask_monograph"]["properties"]) == {"query"}
 
 
-class TestAskMonograph:
-    def test_answer_returns_valid_envelope(self, runtime: ApplicationRuntime) -> None:
-        server = create_mcp_server(runtime)
-        payload = _envelope(
-            _call(server, "ask_monograph", {"query": "How should Lipitor be stored?"})
-        )
-        envelope = parse_envelope(payload)
-        assert envelope.schema_version == ENVELOPE_SCHEMA_VERSION
-        assert envelope.disposition.value == "answer"
-        assert envelope.reason.value == "grounded_answer"
-        assert len(envelope.evidence) >= 1
-        assert all(item.evidence_id for item in envelope.evidence)
-
-    def test_empty_query_is_a_protocol_error(self, runtime: ApplicationRuntime) -> None:
-        server = create_mcp_server(runtime)
-        result = _client_call(server, "ask_monograph", {"query": ""})
-        assert result.is_error
-
-    def test_unknown_profile_fails_closed(self, runtime: ApplicationRuntime) -> None:
-        server = create_mcp_server(runtime)
-        result = _client_call(
-            server,
-            "ask_monograph",
-            {
-                "query": "How should Lipitor be stored?",
-                "retrieval_profile": "nonexistent-profile-v9",
-            },
-        )
-        assert result.is_error
+def test_answer_returns_the_final_envelope(runtime: _Runtime) -> None:
+    server = create_mcp_server(runtime)
+    result = _call(server, "ask_monograph", {"query": "How should Lipitor be stored?"})
+    envelope = parse_envelope(json.loads(_text(result)))
+    assert envelope.schema_version == ENVELOPE_SCHEMA_VERSION
+    assert isinstance(envelope, AnsweredEnvelope)
+    assert envelope.evidence
 
 
-class TestCompareRetrievalProfiles:
-    def test_semantic_profile_probe_returns_ranks_and_timings(
-        self, runtime: ApplicationRuntime, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from healthcare_rag.adapters.agent import mcp_server as mcp_module
+def test_invalid_query_is_a_protocol_error(runtime: _Runtime) -> None:
+    server = create_mcp_server(runtime)
 
-        async def fake_probe(query: str) -> dict[str, object]:
-            del query
-            return {
-                "status": "ok",
-                "profile": "weaviate-hybrid-v1",
-                "fingerprint": "9" * 64,
-                "mode": "hybrid",
-                "ranks": [
-                    {
-                        "rank": 1,
-                        "evidence_id": "lipitor-evidence-0001",
-                        "product": "lipitor",
-                        "score": 0.9,
-                    }
-                ],
-                "timings_ms": {"retrieval": 12.3},
-            }
+    async def _call() -> CallToolResult:
+        async with Client(server) as client:
+            return await client.call_tool("ask_monograph", {"query": ""})
 
-        monkeypatch.setattr(mcp_module, "_probe_hybrid", fake_probe)
-        server = create_mcp_server(runtime)
-        payload = json.loads(
-            _text(_call(server, "compare_retrieval_profiles", {"query": "Lipitor storage"}))
-        )
-        assert payload["diagnostic_only"] is True
-        semantic = payload["profiles"]["weaviate-hybrid-v1"]
-        assert semantic["status"] == "ok"
-        assert len(semantic["ranks"]) >= 1
-        assert "timings_ms" in semantic
-        assert "message" not in semantic
-        assert "disposition" not in payload
-
-    def test_semantic_profile_fails_closed_when_service_unreachable(
-        self, runtime: ApplicationRuntime, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from healthcare_rag.adapters.agent import mcp_server as mcp_module
-
-        async def boom(query: str) -> dict[str, object]:
-            del query
-            raise RuntimeError("weaviate down")
-
-        monkeypatch.setattr(mcp_module, "_probe_hybrid", boom)
-        server = create_mcp_server(runtime)
-        payload = json.loads(
-            _text(_call(server, "compare_retrieval_profiles", {"query": "Lipitor storage"}))
-        )
-        semantic = payload["profiles"]["weaviate-hybrid-v1"]
-        assert semantic["status"] == "unavailable"
-        assert "unreachable" in semantic["reason"]
-        assert "RuntimeError" not in semantic["reason"]
-
-    def test_unknown_profile_is_a_protocol_error(self, runtime: ApplicationRuntime) -> None:
-        server = create_mcp_server(runtime)
-        result = _client_call(
-            server,
-            "compare_retrieval_profiles",
-            {"query": "Lipitor storage", "profile_ids": ["lexical-baseline-v1", "bogus-v1"]},
-        )
-        assert result.is_error
+    assert asyncio.run(_call()).is_error
 
 
-class TestZeroWriteSurface:
-    def test_no_resources_no_prompts(self, runtime: ApplicationRuntime) -> None:
-        server = create_mcp_server(runtime)
-        assert _run(server.list_resources()) == []
-        assert _run(server.list_prompts()) == []
+def test_health_reports_the_resolved_plan(runtime: _Runtime) -> None:
+    server = create_mcp_server(runtime)
+    payload = json.loads(_text(_call(server, "health", {})))
+    assert payload["status"] == "ok"
+    assert payload["capability_plan"] == runtime.capability_plan.model_dump(mode="json")
+    assert payload["supported_products"] == ["lipitor", "metformin", "luxturna"]
+
+
+def test_zero_write_surface(runtime: _Runtime) -> None:
+    server = create_mcp_server(runtime)
+    assert _resources(server) == []
+    assert _prompts(server) == []

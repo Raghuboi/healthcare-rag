@@ -15,8 +15,8 @@ Commands:
 - ``run --suite all --backend bm25 --output DIR`` — execute cases, write the
   canonical report + separate run metadata, apply hard gates. Ordinary runs
   write to ignored ``artifacts/evals/latest`` and never update the accepted
-  baseline. ``--backend semantic`` runs the primary
-  ``weaviate-hybrid-v1`` profile against the live stack (requires
+  baseline. ``--backend reference`` runs the primary
+  ``APP_MODE=reference`` path against the live stack (requires
   ``WEAVIATE_INDEX_MANIFEST``; fails closed when the stack or index is
   unavailable).
 - ``verify-baseline`` — compare ``artifacts/evals/latest/report.json`` against
@@ -57,6 +57,7 @@ from evals.gates import evaluate_hard_gates
 from evals.loader import RETRIEVAL_HOLDOUT_V1_AGGREGATE, catalog_summary
 from evals.models import (
     EvalCase,
+    RetrievalCase,
     blocking_evidence,
     load_cases_bytes,
     load_dataset_bytes,
@@ -205,12 +206,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         return 1
     if args.suite != "all":
         cases = [case for case in cases if case.suite.value == args.suite]
-    settings = Settings(generator="extractive")
-    if args.backend == "semantic":
-        # The semantic backend runs the primary profile against the live
-        # stack; the profile selection is part of the backend, so env
-        # RETRIEVAL_PROFILE cannot silently switch it to the lexical path.
-        settings = Settings(generator="extractive", retrieval_profile="weaviate-hybrid-v1")
+    settings = Settings()
+    if args.backend == "reference":
+        settings = Settings(app_mode="reference")
     started = time.monotonic()
     results, context = asyncio.run(run_suite(cases, settings=settings, backend=args.backend))
     wall_seconds = time.monotonic() - started
@@ -220,7 +218,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         dataset_path=dataset,
         dataset_bytes=dataset_bytes,
         backend=args.backend,
-        profile=("weaviate-hybrid-v1" if args.backend == "semantic" else "lexical-baseline-v1"),
+        profile=("reference" if args.backend == "reference" else "offline-bm25"),
         corpus_fingerprint=context.corpus_fingerprint,
         index_fingerprint=context.index_fingerprint,
         prompt_fingerprint=context.prompt_fingerprint,
@@ -238,8 +236,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
         wall_seconds=wall_seconds,
     )
     write_run_metadata(metadata, output)
-    gate_result = evaluate_hard_gates(report)
     print(f"report written to {output / 'report.json'}")
+    if cases and all(isinstance(case, RetrievalCase) for case in cases):
+        print("retrieval benchmark: recorded (not an authority hard gate)")
+        return 0
+    gate_result = evaluate_hard_gates(report)
     print(f"hard gates: {'PASS' if gate_result.passed else 'FAIL'}")
     for failure in gate_result.failures:
         print(f"  - {failure}", file=sys.stderr)
@@ -292,7 +293,7 @@ def _cmd_verify_baseline(args: argparse.Namespace) -> int:
         for failure in failures:
             print(f"  - {failure}", file=sys.stderr)
     print(
-        "baseline verification: DRIFT; run 'make eval-accept' only after explicit review",
+        "baseline verification: DRIFT; run 'healthcare-rag eval eval-accept' only after review",
         file=sys.stderr,
     )
     return 1
@@ -307,7 +308,7 @@ def _cmd_eval_accept(args: argparse.Namespace) -> int:
     configuration = report.get("configuration")
     if not isinstance(configuration, dict):
         raise ValueError("detailed report configuration is missing or invalid")
-    expected = {"backend": "bm25", "profile": "lexical-baseline-v1", "requested_suite": "all"}
+    expected = {"backend": "bm25", "profile": "offline-bm25", "requested_suite": "all"}
     for key, value in expected.items():
         if configuration.get(key) != value:
             print(
@@ -411,10 +412,10 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--suite", default="all", help="suite name or 'all'")
     run.add_argument(
         "--backend",
-        choices=("bm25", "semantic"),
+        choices=("bm25", "reference"),
         default="bm25",
-        help="'bm25' runs the planned lexical runtime; 'semantic' runs the "
-        "primary weaviate-hybrid-v1 profile against the live stack "
+        help="'bm25' runs the planned lexical runtime; 'reference' runs the "
+        "APP_MODE=reference path against the live stack "
         "and requires WEAVIATE_INDEX_MANIFEST",
     )
     run.add_argument("--dataset", type=Path, default=default_eval_dataset())

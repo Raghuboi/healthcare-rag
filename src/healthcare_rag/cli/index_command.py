@@ -52,16 +52,13 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from healthcare_rag.adapters.retrieval.weaviate import build_gateway
-from healthcare_rag.cli.health import _EMBEDDING_IDENTITIES
 from healthcare_rag.ingestion.models import ChunkRecord, CorpusManifest
 from healthcare_rag.ingestion.weaviate_index import (
-    EMBEDDING_MODEL_ID,
     EmbeddingServiceError,
     IndexMode,
     MonographEvidenceSchema,
@@ -98,7 +95,7 @@ def _corpus_paths(settings: Settings) -> tuple[Path, Path]:
     return settings.data_dir, settings.docs_dir
 
 
-def _probe_embedding(embedder: TEIEmbedder, base_url: str) -> str | None:
+def _probe_embedding(embedder: TEIEmbedder, base_url: str, expected_model_id: str) -> str | None:
     """Fail closed unless the embedding service is ready with the pinned model.
 
     Returns the reported model id, or raises :class:`EmbeddingServiceError`
@@ -110,18 +107,15 @@ def _probe_embedding(embedder: TEIEmbedder, base_url: str) -> str | None:
     except WeaviateIndexError as error:
         raise EmbeddingServiceError(
             f"embedding service unreachable at {base_url}; start the embedding "
-            "service and re-run 'index' (the runtime fails closed without it)"
+            "service for hybrid indexing or use --mode lexical"
         ) from error
     model_id = str(info.get("model_id", "")) or None
-    if model_id not in _EMBEDDING_IDENTITIES:
-        raise EmbeddingServiceError(
-            f"embedding service reports model {model_id!r}; expected one of "
-            f"{_EMBEDDING_IDENTITIES!r} (pin: {EMBEDDING_MODEL_ID})"
-        )
+    if model_id != expected_model_id:
+        raise EmbeddingServiceError("embedding service reports an unexpected model identity")
     return model_id
 
 
-def _probe_embedding_bounded(embedder: TEIEmbedder) -> str | None:
+def _probe_embedding_bounded(embedder: TEIEmbedder, expected_model_id: str) -> str | None:
     """Bounded startup capability probe for ``--mode auto`` (never raises).
 
     Returns the pinned model id when the embedding service answers with an
@@ -136,7 +130,7 @@ def _probe_embedding_bounded(embedder: TEIEmbedder) -> str | None:
     except WeaviateIndexError:
         return None
     model_id = str(info.get("model_id", "")) or None
-    if model_id not in _EMBEDDING_IDENTITIES:
+    if model_id != expected_model_id:
         return None
     return model_id
 
@@ -214,7 +208,9 @@ def run_index(
         timeout=config.timeout_seconds,
     )
     if mode == "hybrid":
-        embedding_model_id = _probe_embedding(embedder, config.embedding_base_url)
+        embedding_model_id = _probe_embedding(
+            embedder, config.embedding_base_url, config.embedding_reported_model_id
+        )
         vectors = embed_corpus(
             records, embedder, batch_size=config.batch_size, should_cancel=should_cancel
         )
@@ -275,7 +271,7 @@ def _render(payload: dict[str, object]) -> str:
     checksum_line = (
         f"verified: {payload['verified_count']} checksum_verified: {payload['checksum_verified']}"
         if mode == "hybrid"
-        else f"verified: {payload['verified_count']} vectors: none"
+        else f"verified: {payload['verified_count']} retrieval: bm25"
     )
     lines = [
         f"index: {payload['status']} (collection {payload['collection']}, mode={mode}, "
@@ -351,7 +347,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _index_config(batch_size: int | None) -> WeaviateIndexConfig:
+def _index_config(batch_size: int | None, settings: Settings) -> WeaviateIndexConfig:
     """The operator index config: env endpoints, index-tooling timeouts.
 
     Mirrors the documented index environment (``WEAVIATE_HTTP_URL`` /
@@ -360,10 +356,8 @@ def _index_config(batch_size: int | None) -> WeaviateIndexConfig:
     apply here, not the runtime per-query timeout: embedding a whole corpus
     is a batch operation, and an 8s query budget would fail under load.
     """
-    config = WeaviateIndexConfig(
-        weaviate_http_url=os.environ.get("WEAVIATE_HTTP_URL", "http://127.0.0.1:8080"),
-        weaviate_grpc_url=os.environ.get("WEAVIATE_GRPC_URL", "127.0.0.1:50051"),
-        embedding_base_url=os.environ.get("EMBEDDING_BASE_URL", "http://127.0.0.1:8001"),
+    config = settings.build_weaviate_index_config().model_copy(
+        update={"timeout_seconds": 60.0, "max_retries": 3}
     )
     if batch_size is not None:
         config = config.model_copy(update={"batch_size": batch_size})
@@ -375,7 +369,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     settings = Settings()
-    config = _index_config(args.batch_size)
+    config = _index_config(args.batch_size, settings)
     manifest_path = (
         args.manifest
         if args.manifest is not None
@@ -405,7 +399,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_retries=_AUTO_PROBE_MAX_RETRIES,
             timeout=_AUTO_PROBE_TIMEOUT_SECONDS,
         )
-        if _probe_embedding_bounded(probe) is None:
+        if _probe_embedding_bounded(probe, settings.embedding_reported_model_id) is None:
             mode = "lexical"
             embedding_available = False
             degradation = REASON_EMBEDDING_UNHEALTHY

@@ -258,11 +258,9 @@ class TestFlashRankReranker:
             Ranker = _RankerFactory
 
         monkeypatch.setattr(flashrank_module, "_flashrank_module", lambda: _Module())
-        loaded = FlashRankReranker()._load_ranker()
-        assert isinstance(loaded, _RankerFactory)
-        assert created == [
-            {"model_name": "ms-marco-TinyBERT-L-2-v2", "max_length": 128}
-        ]
+        prepared = FlashRankReranker()
+        prepared.prepare()
+        assert created == [{"model_name": "ms-marco-TinyBERT-L-2-v2", "max_length": 128}]
         assert flashrank_available()
 
 

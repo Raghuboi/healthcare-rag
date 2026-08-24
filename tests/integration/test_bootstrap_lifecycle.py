@@ -1,71 +1,146 @@
-"""ApplicationRuntime resource-ownership and lifecycle contract tests.
+"""Runtime-mode wiring, fail-closed startup, and resource ownership."""
 
-The runtime accepts an optional *borrowed* :class:`AnswerGenerator` (never a
-provider client) and closes only the adapter-owned generator it created
-through ``create_owned_generator``; a borrowed generator's client is never
-closed here.
-"""
+from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 
-pytest.importorskip("openai")  # optional generation-openai group
-
-from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator
+import healthcare_rag.bootstrap as bootstrap_module
+from healthcare_rag.application.ports import AnswerGenerator
 from healthcare_rag.bootstrap import ApplicationRuntime
+from healthcare_rag.domain.evidence import Evidence
+from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.requests import UserRequest
+from healthcare_rag.generation.contracts import GeneratedAnswer
+from healthcare_rag.retrieval.capabilities import CapabilityProbe, CapabilityResolutionError
 from healthcare_rag.settings import Settings
+from tests.support.corpus import build_synthetic_corpus
 
 
-class FakeClient:
-    """Duck-typed AsyncOpenAI stand-in that records close() calls."""
-
+class _Retriever:
     def __init__(self) -> None:
-        self.closes = 0
+        self.closed = False
 
-    async def close(self) -> None:
-        self.closes += 1
+    async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
+        del query, products
+        return ()
 
-
-class FakeOwnedGenerator:
-    """Adapter-owned wrapper stand-in: exposes ``.generator`` and records close()."""
-
-    def __init__(self, generator: object) -> None:
-        self.generator = generator
-        self.closes = 0
-
-    async def close(self) -> None:
-        self.closes += 1
+    def close(self) -> None:
+        self.closed = True
 
 
-def _openai_settings() -> Settings:
-    return Settings(generator="openai", openai_api_key="test-key", openai_model="test-model")
+class _Generator(AnswerGenerator):
+    async def generate(self, query: str, evidence: tuple[Evidence, ...]) -> GeneratedAnswer:
+        del query, evidence
+        raise AssertionError("urgent policy path must not generate")
 
 
-@pytest.mark.asyncio
-async def test_borrowed_generator_is_never_closed() -> None:
-    fake_client = FakeClient()
-    borrowed = OpenAIAnswerGenerator(fake_client)
-    async with ApplicationRuntime(_openai_settings(), generator=borrowed) as runtime:
-        assert runtime.service._generator is borrowed
-    assert fake_client.closes == 0
-
-
-@pytest.mark.asyncio
-async def test_runtime_owns_and_closes_the_generator_it_creates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake_client = FakeClient()
-    owned = FakeOwnedGenerator(OpenAIAnswerGenerator(fake_client))
-    monkeypatch.setattr(
-        "healthcare_rag.bootstrap.create_owned_generator", lambda *_args, **_kwargs: owned
+def _settings(tmp_path: Path, **overrides: object) -> Settings:
+    paths = build_synthetic_corpus(tmp_path)
+    return Settings.model_validate(
+        {"data_dir": paths.data_dir, "docs_dir": paths.docs_dir, **overrides}
     )
-    async with ApplicationRuntime(_openai_settings()) as runtime:
-        assert runtime.service._generator is owned.generator
-    assert owned.closes == 1
-    assert fake_client.closes == 0  # the wrapper owns the client, not the runtime
+
+
+def _probe(**overrides: object) -> bootstrap_module._StartupProbe:
+    values: dict[str, object] = {
+        "embedding_healthy": False,
+        "index_compatible": False,
+        "external_reranker_configured": False,
+        "external_reranker_healthy": False,
+        "local_reranker_available": False,
+        "provider_generation_configured": False,
+    }
+    values.update(overrides)
+    return bootstrap_module._StartupProbe(
+        capabilities=CapabilityProbe.model_validate(values),
+        gateway=None,
+        expected_object_count=None,
+    )
 
 
 @pytest.mark.asyncio
-async def test_startup_rejects_openai_without_key() -> None:
-    runtime = ApplicationRuntime(Settings(generator="openai", openai_api_key=None))
-    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+async def test_auto_starts_without_backends_and_safety_short_circuits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def probe(*args: object, **kwargs: object) -> bootstrap_module._StartupProbe:
+        return _probe()
+
+    monkeypatch.setattr(bootstrap_module, "probe_capabilities", probe)
+    async with ApplicationRuntime(_settings(tmp_path)) as runtime:
+        assert runtime.capability_plan.retrieval == "weaviate-bm25"
+        outcome = await runtime.service.answer(
+            UserRequest(query="I am having chest pain", correlation_id="test-auto-urgent")
+        )
+    assert outcome.disposition.value == "urgent_redirect"
+
+
+@pytest.mark.asyncio
+async def test_reference_requires_every_capability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def probe(*args: object, **kwargs: object) -> bootstrap_module._StartupProbe:
+        return _probe()
+
+    monkeypatch.setattr(bootstrap_module, "probe_capabilities", probe)
+    runtime = ApplicationRuntime(_settings(tmp_path, app_mode="reference"))
+    with pytest.raises(CapabilityResolutionError):
         await runtime.start()
+
+
+@pytest.mark.asyncio
+async def test_reference_uses_one_plan_and_closes_only_owned_retriever(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    retriever = _Retriever()
+    borrowed = _Generator()
+
+    async def probe(*args: object, **kwargs: object) -> bootstrap_module._StartupProbe:
+        return bootstrap_module._StartupProbe(
+            capabilities=CapabilityProbe(
+                embedding_healthy=True,
+                index_compatible=True,
+                external_reranker_configured=False,
+                external_reranker_healthy=False,
+                local_reranker_available=True,
+                provider_generation_configured=True,
+            ),
+            gateway=object(),
+            expected_object_count=6,
+        )
+
+    async def build(*args: object, **kwargs: object) -> _Retriever:
+        return retriever
+
+    monkeypatch.setattr(bootstrap_module, "probe_capabilities", probe)
+    monkeypatch.setattr(bootstrap_module, "build_weaviate_retriever", build)
+    monkeypatch.setattr(bootstrap_module.FlashRankReranker, "prepare", lambda self: None)
+    settings = _settings(
+        tmp_path,
+        app_mode="reference",
+        generation_api_key="test-key",
+    )
+    runtime = ApplicationRuntime(settings, generator=borrowed)
+    await runtime.start()
+    assert runtime.capability_plan.mode == "reference"
+    await runtime.close()
+    assert retriever.closed
+
+
+@pytest.mark.asyncio
+async def test_timeout_ladder_fails_before_probes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    called = False
+
+    async def probe(*args: object, **kwargs: object) -> bootstrap_module._StartupProbe:
+        nonlocal called
+        called = True
+        return _probe()
+
+    monkeypatch.setattr(bootstrap_module, "probe_capabilities", probe)
+    runtime = ApplicationRuntime(_settings(tmp_path, reranker_timeout_seconds=10.0))
+    with pytest.raises(ValueError, match="timeout ladder"):
+        await runtime.start()
+    assert not called

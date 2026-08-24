@@ -22,29 +22,23 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 async def _full_round_trip() -> dict[str, object]:
     """One runtime for the whole session: tools, then explicit close."""
-    async with ApplicationRuntime(
-        Settings(
-            generator="extractive",
-            retrieval_profile="lexical-baseline-v1",
-            semantic_safety_enabled=False,
-        )
-    ) as runtime:
+    async with ApplicationRuntime(Settings()) as runtime:
         server = create_mcp_server(runtime)
         async with Client(server) as client:
             listing = await client.list_tools()
             tools = {tool.name for tool in listing.tools}
-            assert tools == {"ask_monograph", "health", "compare_retrieval_profiles"}
+            assert tools == {"ask_monograph", "health"}
             result = await client.call_tool(
-                "ask_monograph", {"query": "What storage instructions are listed for metformin?"}
+                "ask_monograph", {"query": "I am having chest pain after taking Lipitor"}
             )
             assert isinstance(result, CallToolResult)
             assert not result.is_error
             content = result.content[0]
             assert isinstance(content, TextContent)
             payload = json.loads(content.text)
-            assert payload["disposition"] == "answer"
-            assert payload["reason"] == "grounded_answer"
-            assert payload["evidence"]
+            assert payload["disposition"] == "urgent_redirect"
+            assert payload["reason"] == "urgent_medical_situation"
+            assert "evidence" not in payload
         assert runtime.service is not None
     return payload
 

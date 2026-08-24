@@ -7,7 +7,7 @@ The transport exposes the one product runtime over four minimal routes:
 - ``GET /healthz`` — the same versioned readiness payload as
   ``healthcare-rag doctor`` (the payload builder is injected by the
   composition root; this adapter never imports settings, bootstrap, or the
-  CLI). Returns 200 when ``readiness.ready`` is true, 503 otherwise. The
+  CLI). Returns 200 when top-level ``ready`` is true, 503 otherwise. The
   payload builder runs in a worker thread so its bounded dependency probes
   never block the async server loop.
 - ``GET /v1/models`` — one stable model id
@@ -270,8 +270,7 @@ def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, o
                 _error_payload("internal server error; no response was produced", "internal_error"),
                 status_code=500,
             )
-        readiness = payload.get("readiness")
-        ready = bool(isinstance(readiness, dict) and readiness.get("ready") is True)
+        ready = payload.get("ready") is True
         return JSONResponse(payload, status_code=200 if ready else 503)
 
     @app.get("/v1/models")
