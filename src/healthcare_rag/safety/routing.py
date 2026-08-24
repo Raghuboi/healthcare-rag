@@ -1,10 +1,15 @@
-"""Product alias tables and explicit routing result.
+"""Product routing derived from the reviewed catalog.
 
 Routing is a pure function over a normalized query: it returns an explicit
 :class:`ProductRoute` carrying one of four statuses (supported, mixed,
-ambiguous, unsupported) instead of a bare tuple with implicit meaning. The
-alias tables and the known-unsupported list are the reviewed product
-boundary; broadening them requires human review (ADR-0001).
+ambiguous, unsupported) instead of a bare tuple with implicit meaning.
+
+``domain.product_catalog`` is the single authority for the product
+boundary: the direct-alias vocabulary (``ProductCatalogEntry.aliases``)
+and the known-unsupported abstain list (``KNOWN_UNSUPPORTED_PRODUCTS``).
+The compiled matchers below are derived from the catalog at import time, so
+onboarding a monograph is one reviewed catalog entry and routing follows
+automatically; there is no second vocabulary to keep in sync (ADR-0001).
 """
 
 from __future__ import annotations
@@ -14,15 +19,12 @@ from enum import StrEnum
 
 from pydantic import Field
 
+from healthcare_rag.domain.product_catalog import (
+    KNOWN_UNSUPPORTED_PRODUCTS,
+    PRODUCT_CATALOG,
+)
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.strict import StrictModel
-
-_LIPITOR_PATTERN = r"\b(lipitor|atorvastatin)\b"
-_METFORMIN_PATTERN = r"\b(metformin|glucophage)\b"
-_LUXTURNA_PATTERN = r"\b(luxturna|voretigene neparvovec)\b"
-_KNOWN_UNSUPPORTED_PATTERN = (
-    r"\b(aspirin|warfarin|insulin|amoxicillin|ibuprofen|acetaminophen|ozempic)\b"
-)
 
 
 class RoutingStatus(StrEnum):
@@ -41,19 +43,45 @@ class ProductRoute(StrictModel):
     products: tuple[Product, ...] = Field(default=())
 
 
-PRODUCT_ALIASES: dict[Product, tuple[str, ...]] = {
-    Product.LIPITOR: ("lipitor", "atorvastatin"),
-    Product.METFORMIN: ("metformin", "glucophage"),
-    Product.LUXTURNA: ("luxturna", "voretigene neparvovec"),
-}
+def _compile_pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
+    """Compile the reviewed word-boundary matcher for one vocabulary."""
+    return re.compile(
+        r"\b(" + "|".join(re.escape(term) for term in terms) + r")\b",
+        re.IGNORECASE,
+    )
 
+
+#: Per-product direct-alias matchers derived from the catalog's reviewed
+#: ``aliases`` vocabulary (single authority, in stable catalog order).
 _PRODUCT_PATTERNS: dict[Product, re.Pattern[str]] = {
-    Product.LIPITOR: re.compile(_LIPITOR_PATTERN, re.IGNORECASE),
-    Product.METFORMIN: re.compile(_METFORMIN_PATTERN, re.IGNORECASE),
-    Product.LUXTURNA: re.compile(_LUXTURNA_PATTERN, re.IGNORECASE),
+    entry.product_id: _compile_pattern(entry.aliases) for entry in PRODUCT_CATALOG
 }
 
-_KNOWN_UNSUPPORTED_PRODUCT = re.compile(_KNOWN_UNSUPPORTED_PATTERN, re.IGNORECASE)
+#: Reviewed abstain vocabulary from the catalog: no supported product named
+#: plus one of these -> unsupported (never answer).
+_KNOWN_UNSUPPORTED_PRODUCT = _compile_pattern(KNOWN_UNSUPPORTED_PRODUCTS)
+
+
+def _validate_non_aliases_never_route() -> None:
+    """Catalog ``non_aliases`` must never match any product's alias matcher.
+
+    A non-alias is a term that must never route to its product (for example
+    Luxturna's disease vocabulary).  The catalog validates within-entry
+    disjointness; this closes the cross-entry gap at the routing layer so a
+    non-alias can never resolve to ANY supported product.
+    """
+    for entry in PRODUCT_CATALOG:
+        for term in entry.non_aliases:
+            for product, pattern in _PRODUCT_PATTERNS.items():
+                if pattern.search(term):
+                    raise RuntimeError(
+                        f"catalog non-alias {term!r} for {entry.product_id.value!r} "
+                        f"matches the routing vocabulary of {product.value!r}; "
+                        "non-aliases must never route to a supported product"
+                    )
+
+
+_validate_non_aliases_never_route()
 
 
 def route_products(normalized: str) -> ProductRoute:

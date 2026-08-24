@@ -1,4 +1,4 @@
-"""Product catalog contract tests: vocabulary, parity with routing, source identity."""
+"""Product catalog contract tests: vocabulary, routing authority, source identity."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from healthcare_rag.domain.product_catalog import (
+    KNOWN_UNSUPPORTED_PRODUCTS,
     PRODUCT_CATALOG,
     ProductCatalogEntry,
     entry_for,
@@ -13,7 +14,6 @@ from healthcare_rag.domain.product_catalog import (
     product_ids,
 )
 from healthcare_rag.domain.products import Product
-from healthcare_rag.safety.routing import PRODUCT_ALIASES
 
 
 def test_catalog_covers_exactly_the_product_enum() -> None:
@@ -21,14 +21,6 @@ def test_catalog_covers_exactly_the_product_enum() -> None:
     assert len(PRODUCT_CATALOG) == len(Product)
     # Stable wire identifiers are the catalog keys: no drift possible.
     assert {entry.product_id for entry in PRODUCT_CATALOG} == set(Product)
-
-
-def test_catalog_aliases_match_reviewed_routing_boundary() -> None:
-    # Routing parity: the catalog's direct aliases must reproduce the
-    # reviewed safety routing table exactly (lipitor/atorvastatin,
-    # metformin/glucophage). Broadening either side is a reviewed change.
-    for entry in PRODUCT_CATALOG:
-        assert entry.aliases == PRODUCT_ALIASES[entry.product_id]
 
 
 def test_product_id_is_always_a_direct_alias() -> None:
@@ -42,6 +34,17 @@ def test_vocabulary_is_lowercase_disjoint_and_nonempty() -> None:
         assert all(term == term.lower() for term in all_terms)
         assert all(term for term in all_terms)
         assert len(set(all_terms)) == len(all_terms)
+
+
+def test_known_unsupported_vocabulary_is_lowercase_disjoint_and_alias_free() -> None:
+    # The abstain list is part of the reviewed boundary: lowercase, unique,
+    # and never overlapping the supported alias vocabulary (a supported
+    # product always wins in routing, so overlap would be contradictory
+    # data).  ``safety.routing`` compiles its matcher from this tuple.
+    assert all(term == term.lower() and term for term in KNOWN_UNSUPPORTED_PRODUCTS)
+    assert len(set(KNOWN_UNSUPPORTED_PRODUCTS)) == len(KNOWN_UNSUPPORTED_PRODUCTS)
+    alias_terms = {alias for entry in PRODUCT_CATALOG for alias in entry.aliases}
+    assert set(KNOWN_UNSUPPORTED_PRODUCTS).isdisjoint(alias_terms)
 
 
 def test_weaviate_filter_values_match_product_ids() -> None:

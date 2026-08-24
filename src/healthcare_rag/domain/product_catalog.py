@@ -1,12 +1,13 @@
 """Data-driven product catalog: names, aliases, source identity, index filter.
 
-The catalog is the reviewed product boundary for ingestion and packaging:
-adding a supported monograph means adding one catalog entry (and its
+The catalog is the reviewed product boundary for ingestion, packaging, and
+ROUTING: adding a supported monograph means adding one catalog entry (and its
 ``Product`` enum member in ``domain.products``) after human review
-(ADR-0001).  Direct aliases here must mirror the reviewed routing boundary in
-``safety.routing``; broadening them requires the same review.  Runtime
-query-to-product routing stays in ``safety.routing``; this module owns the
-product DATA that ingestion, packaging, and index administration read.
+(ADR-0001).  ``safety.routing`` derives its compiled direct-alias matchers
+and the known-unsupported abstain list from this module at import time, so
+there is exactly one reviewed vocabulary.  Runtime query-to-product routing
+stays in ``safety.routing``; this module owns the product DATA that
+ingestion, packaging, index administration, and routing read.
 
 Every entry is validated at import time: the product id must be a supported
 ``Product`` member, the product id must be its own direct alias, all terms
@@ -30,11 +31,12 @@ class ProductCatalogEntry(StrictModel):
     """One supported monograph's catalog record (immutable, validated).
 
     ``aliases`` is the complete direct-routing vocabulary for the product,
-    including the product id itself, matching the reviewed routing table in
-    ``safety.routing``.  ``non_aliases`` lists terms that must never route to
-    this product even when they appear in the same query.  Source identity
-    (filename, SHA-256, 16-character revision) is declared here and verified
-    against the tracked corpus by the packaging/corpus integrity tests.
+    including the product id itself; ``safety.routing`` compiles its
+    per-product matchers from it.  ``non_aliases`` lists terms that must
+    never route to this product even when they appear in the same query.
+    Source identity (filename, SHA-256, 16-character revision) is declared
+    here and verified against the tracked corpus by the packaging/corpus
+    integrity tests.
     """
 
     product_id: Product
@@ -66,8 +68,8 @@ class ProductCatalogEntry(StrictModel):
 
 
 #: Reviewed catalog for the bundled monograph corpus, in stable id order.
-#: Adding a product is a reviewed change: enum member + this entry + the
-#: routing boundary in ``safety.routing`` stay in agreement.
+#: Adding a product is a reviewed change: enum member + this entry; the
+#: routing boundary in ``safety.routing`` derives from this automatically.
 PRODUCT_CATALOG: tuple[ProductCatalogEntry, ...] = (
     ProductCatalogEntry(
         product_id=Product.LIPITOR,
@@ -112,6 +114,40 @@ PRODUCT_CATALOG: tuple[ProductCatalogEntry, ...] = (
         weaviate_filter_value="luxturna",
     ),
 )
+
+
+#: Reviewed abstain vocabulary: medicines the assistant must never answer
+#: about even though they are not supported monographs.  Pinned by the
+#: ``abstain-unsupported`` eval cases (cases.yaml, behavior-dev.yaml,
+#: agent-scenarios.yaml): a query naming only these is ``unsupported``;
+#: any OTHER unknown medicine stays ``ambiguous`` (clarify).  Routing
+#: compiles its matcher from this tuple; broadening it is a reviewed change.
+KNOWN_UNSUPPORTED_PRODUCTS: tuple[str, ...] = (
+    "aspirin",
+    "warfarin",
+    "insulin",
+    "amoxicillin",
+    "ibuprofen",
+    "acetaminophen",
+    "ozempic",
+)
+
+
+def _validate_known_unsupported_vocabulary() -> None:
+    """Require a lowercase, unique, alias-disjoint abstain vocabulary."""
+    if any(term != term.lower() or not term for term in KNOWN_UNSUPPORTED_PRODUCTS):
+        raise ValueError("KNOWN_UNSUPPORTED_PRODUCTS must be lowercase and non-empty")
+    if len(set(KNOWN_UNSUPPORTED_PRODUCTS)) != len(KNOWN_UNSUPPORTED_PRODUCTS):
+        raise ValueError("KNOWN_UNSUPPORTED_PRODUCTS must not repeat terms")
+    alias_terms = {alias for entry in PRODUCT_CATALOG for alias in entry.aliases}
+    overlap = alias_terms.intersection(KNOWN_UNSUPPORTED_PRODUCTS)
+    if overlap:
+        raise ValueError(
+            f"KNOWN_UNSUPPORTED_PRODUCTS overlaps the supported alias vocabulary: {sorted(overlap)}"
+        )
+
+
+_validate_known_unsupported_vocabulary()
 
 
 def product_catalog() -> tuple[ProductCatalogEntry, ...]:
