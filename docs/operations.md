@@ -543,7 +543,7 @@ run is a demo-time operation — see measured evidence above).
 
 The Weaviate stack is a **rebuildable index over the canonical evidence
 corpus** — never a source of truth. One collection (`MonographEvidence`)
-holds the 617 canonical chunks (lipitor 119 + luxturna 444 + metformin 54)
+holds the 518 canonical chunks (lipitor 119 + luxturna 345 + metformin 54)
 with caller-supplied vectors (no automatic vectorizer), a deterministic
 product filter, and stable object identity.
 
@@ -585,7 +585,7 @@ Host (loopback dev endpoints; the compose stack publishes
 
 ```bash
 uv run python -m healthcare_rag.ingestion.cli index manifest   # deterministic pre-build view
-uv run python -m healthcare_rag.ingestion.cli index build      # embed 617 chunks, write manifest
+uv run python -m healthcare_rag.ingestion.cli index build      # embed 518 chunks, write manifest
 uv run python -m healthcare_rag.ingestion.cli index reconcile --manifest artifacts/weaviate-index/manifest.json
 uv run python -m healthcare_rag.ingestion.cli index health --manifest artifacts/weaviate-index/manifest.json
 ```

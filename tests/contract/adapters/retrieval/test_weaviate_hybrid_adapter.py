@@ -278,7 +278,7 @@ class TestRetrieverOpen:
         gateway = FakeGateway()
         gateway.created_collections.append("MonographEvidence")
         with pytest.raises(WeaviateSchemaError, match="object count"):
-            self._retriever(gateway, expected_object_count=173).open()
+            self._retriever(gateway, expected_object_count=518).open()
 
     def test_open_succeeds_on_healthy_index(self) -> None:
         gateway = FakeGateway()
