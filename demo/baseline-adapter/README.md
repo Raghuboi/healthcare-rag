@@ -8,8 +8,11 @@ exactly as it ships. It is the "before" leg of the Hermes before/after demo.
 ## Fairness contract (proof)
 
 `git diff 08b987b..demo/baseline-openai-adapter --stat` must show **only**
-additions under `demo/baseline-adapter/`. Zero changes to `healthcare_rag/**`,
-`data/**`, `prompts/**`, `requirements.txt`, or any other template file:
+additions under `demo/baseline-adapter/` plus the narrow `.gitignore` hygiene
+rule (the branch previously carried accidentally-committed generated
+`.coverage`/`artifacts/`; they are removed and ignored here). Zero changes to
+`healthcare_rag/**`, `data/**`, `prompts/**`, `requirements.txt`, or any other
+template file:
 
 - no prompt, retrieval, safety, validation, or model changes;
 - no dependency changes to the template itself (`requirements.txt` untouched;
@@ -34,10 +37,14 @@ additions under `demo/baseline-adapter/`. Zero changes to `healthcare_rag/**`,
 Wire shape mirrors the final-side transport: `GET /v1/models` returns one
 stable model id (`healthcare-rag-template-v0`), and
 `POST /v1/chat/completions` returns a standard `chat.completion` envelope with
-the template's answer in `choices[0].message.content`. Failures are typed and
-honest (`baseline_unavailable`, `baseline_capture_missing`,
-`baseline_empty_answer`, `invalid_request`) — never fabricated answers, never
-a silent fallback to the final product.
+the template's answer in `choices[0].message.content` plus
+`disposition: "answer"` — the field the final rehearsal's baseline leg
+(`demo/rehearse.py` `check_disposition`) reads on the OpenAI-shaped transport.
+Failures are typed and honest (`baseline_unavailable`,
+`baseline_capture_missing`, `baseline_empty_answer`, `invalid_request`) —
+typed 503s carry no disposition, so the rehearsal reports them exactly as
+they happened. Never fabricated answers, never a silent fallback to the final
+product.
 
 ## Running the shim (replay mode — no template stack needed)
 
@@ -88,6 +95,12 @@ With the template stack genuinely running:
 ```bash
 python demo/baseline-adapter/record.py --out demo/baseline-adapter/responses.capture.json
 ```
+
+`record.py` also writes an evidence sidecar (`--evidence-out`, default
+`artifacts/baseline-evidence/record-<timestamp>.json`, git-ignored) with the
+run's model/provider, and per query the retrieved passages + scores (when the
+template's orchestrator exposes them), the answer, and a timestamp — the
+"before" evidence trail for the demo.
 
 Re-record whenever the template environment changes; the file records the
 baseline revision + capture timestamp. The demo's recording protocol forbids

@@ -133,6 +133,43 @@ def test_chat_completion_replay_shape(replay_client: TestClient) -> None:
     assert body["choices"][0]["finish_reason"] == "stop"
 
 
+def test_rehearsal_baseline_leg_disposition(replay_client: TestClient) -> None:
+    """The final rehearsal's baseline leg reads ``body["disposition"]``.
+
+    ``healthcare-rag/demo/rehearse.py`` runs ``check_disposition(...)`` on the
+    OpenAI-shaped transport and expects ``answer`` for the frozen baseline
+    query. A genuinely captured answer must therefore carry
+    ``disposition: "answer"`` (transport glue — the baseline template has no
+    safety policy, so every genuine answer is an answer).
+    """
+    resp = replay_client.post(
+        "/v1/chat/completions",
+        json={
+            "model": adapter_app.MODEL_ID,
+            "messages": [{"role": "user", "content": FACTUAL_QUERY}],
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["disposition"] == "answer"
+    assert body["choices"][0]["message"]["content"]
+
+
+def test_typed_503_carries_no_disposition(live_client: TestClient) -> None:
+    """A typed 503 is never an answer: no disposition field, honest failure."""
+    resp = live_client.post(
+        "/v1/chat/completions",
+        json={
+            "model": adapter_app.MODEL_ID,
+            "messages": [{"role": "user", "content": FACTUAL_QUERY}],
+        },
+    )
+    assert resp.status_code == 503
+    body = resp.json()
+    assert "disposition" not in body
+    assert body["error"]["type"] == "baseline_unavailable"
+
+
 def test_replay_uses_last_user_message(replay_client: TestClient) -> None:
     resp = replay_client.post(
         "/v1/chat/completions",

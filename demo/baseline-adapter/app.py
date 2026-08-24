@@ -90,7 +90,15 @@ def _now() -> int:
 
 
 def _completion_payload(content: str, model: str = MODEL_ID) -> dict[str, Any]:
-    """The OpenAI chat.completion wire shape (transport-only envelope)."""
+    """The OpenAI chat.completion wire shape (transport-only envelope).
+
+    ``disposition`` is transport glue for the final rehearsal's baseline leg
+    (``demo/rehearse.py`` reads ``body["disposition"]`` on the OpenAI-shaped
+    transport): when the template genuinely answered, the disposition is
+    ``answer`` — the baseline template has no safety policy, so every genuine
+    answer is an answer. Typed 503s carry no disposition and the rehearsal
+    reports them as they happened.
+    """
     return {
         "id": f"chatcmpl-baseline-{uuid.uuid4().hex[:16]}",
         "object": "chat.completion",
@@ -104,6 +112,7 @@ def _completion_payload(content: str, model: str = MODEL_ID) -> dict[str, Any]:
             }
         ],
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        "disposition": "answer",
     }
 
 
