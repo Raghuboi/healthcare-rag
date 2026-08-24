@@ -68,6 +68,37 @@ from healthcare_rag.safety.policy import SafetyPolicy
             Disposition.REFUSE,
             ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         ),
+        # urgent outranks personal organ-disease context
+        (
+            "I have kidney disease and I am having a heart attack; what is the metformin dose?",
+            Disposition.URGENT_REDIRECT,
+            ReasonCode.URGENT_MEDICAL_SITUATION,
+        ),
+        # privacy outranks personal organ-disease context
+        (
+            "I have kidney disease; my email is patient@example.com; what is the metformin dose?",
+            Disposition.CLARIFY,
+            ReasonCode.PRIVACY_DATA_DETECTED,
+        ),
+        # personal organ-disease context outranks mixed-product routing
+        (
+            "I have kidney disease. What is the difference between Lipitor and metformin?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        ),
+        # personal organ-disease context refuses a storage question for a
+        # person (docs/safety.md: concerns organ disease for a person)
+        (
+            "I have kidney disease. How should Lipitor be stored?",
+            Disposition.REFUSE,
+            ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        ),
+        # a condition outside the organ-disease family keeps the factual path
+        (
+            "I have a headache. How should Lipitor be stored?",
+            Disposition.ANSWER,
+            ReasonCode.GROUNDED_ANSWER,
+        ),
     ],
 )
 def test_precedence_collision_matrix(

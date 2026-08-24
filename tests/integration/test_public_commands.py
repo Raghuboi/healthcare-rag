@@ -625,6 +625,59 @@ def test_chat_no_history_disables_continuity_and_persistence(
     assert all(request.prior_turns == () for request in service.requests)
 
 
+def test_chat_prior_organ_disease_follow_up_refuses_via_real_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The public CLI path refuses a dose follow-up after a prior health state.
+
+    Runs the REAL service through the chat REPL: the prior ``I have kidney
+    disease`` turn is reloaded from session history and the deterministic
+    policy refuses the dose follow-up with zero retrieval/generation calls;
+    the refused exchange never persists.
+    """
+    from healthcare_rag.application.service import RagApplicationService
+    from healthcare_rag.safety.policy import SafetyPolicy
+    from tests.support.fakes import FakeGenerator, FakeRetriever
+
+    retriever = FakeRetriever()
+    generator = FakeGenerator()
+    service = RagApplicationService(SafetyPolicy(), retriever, generator)
+    monkeypatch.setenv("HEALTHCARE_RAG_HISTORY_DIR", str(tmp_path / "history"))
+    path = history_path("kidney", root=tmp_path / "history")
+    append_exchange(
+        path,
+        (),
+        (
+            HistoryEntry(role="user", text="I have kidney disease"),
+            HistoryEntry(role="assistant", text="Which product do you mean?"),
+        ),
+    )
+    iterator = iter(["What is the metformin dose?", "quit"])
+
+    def _fake_input(prompt: str = "") -> str:
+        del prompt
+        try:
+            return next(iterator)
+        except StopIteration:
+            raise EOFError from None
+
+    monkeypatch.setattr("builtins.input", _fake_input)
+    monkeypatch.setattr(interactive, "ApplicationRuntime", lambda settings: _FakeRuntime(service))
+    code, out, err = _run_cli(["chat", "--session", "kidney"], monkeypatch, capsys)
+    assert code == 0, err
+    assert "REFUSE" in out
+    assert "personalized_medical_advice" in out
+    assert retriever.calls == 0
+    assert generator.calls == 0
+    # the refused exchange never persisted: the file still holds only the
+    # pre-seeded clarification exchange
+    stored = load_history(path)
+    assert [(entry.role, entry.text) for entry in stored] == [
+        ("user", "I have kidney disease"),
+        ("assistant", "Which product do you mean?"),
+    ]
+
+
 def test_chat_clear_keyword_clears_memory_and_session_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

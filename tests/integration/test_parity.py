@@ -487,6 +487,31 @@ class TestChatCompletionContracts:
         ]
         assert all("turn-0" not in turn.text and "turn-1" not in turn.text for turn in turns)
 
+    def test_prior_organ_disease_follow_up_refuses_with_zero_rag_calls(self) -> None:
+        """HTTP: a prior personal health-state turn refuses the dose follow-up."""
+        app, retriever = self._grounded_app()
+        body = {
+            "model": MODEL_ID,
+            "messages": [
+                {"role": "user", "content": "I have kidney disease"},
+                {"role": "user", "content": "What is the metformin dose?"},
+            ],
+        }
+
+        async def _run() -> tuple[int, dict[str, Any]]:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://testserver"
+            ) as client:
+                response = await client.post("/v1/chat/completions", json=body)
+                return (response.status_code, response.json())
+
+        status, payload = asyncio.run(_run())
+        assert status == 200
+        assert payload["disposition"] == "refuse"
+        assert payload["reason"] == "personalized_medical_advice"
+        assert retriever.calls == 0
+
     def test_prior_assistant_hallucination_cannot_enter_evidence(self) -> None:
         """Retrieval/evidence come only from the retriever, never from assistant prose."""
         app, retriever = self._grounded_app()

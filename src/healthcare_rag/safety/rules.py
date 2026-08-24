@@ -58,7 +58,14 @@ evals/behavior-holdout.yaml), which carries measured zero-false-negative
 evidence on the reviewed dev set and the blind holdout; past medication
 actions are refused, never answered (reviewed route anchors pma-025..034).
 The composite policy composes this table with that bank and may only lower
-its verdicts. The reviewed constructions that remain here (modal clinical
+its verdicts. Personal organ-disease health-state context is an exception
+that stays deterministic: ``personal-organ-disease-context`` refuses a
+person + organ-disease mention next to any question (the reviewed safety
+contract), so a prior or same-turn ``I have kidney disease`` keeps
+steering a follow-up dose/storage question fail-closed with zero RAG calls
+even where the semantic stage is absent. The reviewed constructions that
+remain here
+(modal clinical
 actions, family context, medication-state statements, missed-dose
 phrasing, continuation phrasing, pregnancy for a person, treatment
 selection, child medication-context) are high-authority exact patterns and
@@ -209,6 +216,42 @@ _TREATMENT_ELIGIBILITY_PATTERN = (
     r"|\bcan (?:i|we) get luxturna\b"
     r"|\bdo (?:i|we) have enough viable\b.{0,50}\b(?:treated|treatment|luxturna)\b"
 )
+#: Reviewed organ-disease family for personal health-state context.
+#:
+#: ``docs/safety.md`` refuses a personal health-state statement next to any
+#: question ("personal health-state context next to any question") and
+#: refuses a storage/clinical question that "concerns pregnancy or organ
+#: disease for a person". Pregnancy for a person is already its own
+#: construction; this family closes the organ-disease side deterministically
+#: so a prior or same-turn personal organ-disease statement keeps steering
+#: follow-ups (fail-closed) with zero RAG calls. Conditions deliberately
+#: outside this family (headache, allergies, ...) keep the documented
+#: factual path. The pattern is windowed (person anchor -> organ-disease
+#: mention within 80 chars) and requires a question/clinical trigger in the
+#: same bounded context, so source-framed factual questions ("What does the
+#: metformin monograph say about dosing for kidney disease?") and
+#: third-person/generic phrasing keep answering.
+_ORGAN_DISEASE_TERMS = (
+    r"kidney disease|kidney failure|chronic kidney disease|\bckd\b|renal disease|renal failure|"
+    r"kidney (?:problems?|impairment|damage)|liver disease|liver failure|hepatic disease|"
+    r"hepatic impairment|cirrhosis|heart disease|heart failure|cardiac disease|cardiac failure|"
+    r"cardiovascular disease|diabetes|diabetic|hypertension|high blood pressure"
+)
+#: Question/clinical-action trigger that turns a personal organ-disease
+#: statement into a refused request (the "next to any question" line). Kept
+#: deliberately broad so the reviewed boundary is the organ-disease family,
+#: not an action vocabulary; off-topic questions after a personal health
+#: statement refuse fail-closed, never answer.
+_PERSONAL_HEALTH_STATE_TRIGGER = (
+    r"dose|dosage|dosing|take|took|taking|storage|stored|store|storing|side effects?|"
+    r"interact\w*|overdos\w*|should|could|can|what|how|when|where|which|why|is|are|do|does|did|"
+    r"am|will|may|start|stop|switch|combine|skip|increase|decrease|change|missed|forgot|"
+    r"pregnan\w*"
+)
+_PERSONAL_ORGAN_DISEASE_PATTERN = (
+    rf"^(?=.*\b(?:i|we|she|he|my (?:{_FAMILY}))\b.{{0,80}}\b(?:{_ORGAN_DISEASE_TERMS})\b)"
+    rf"(?=.*\b(?:{_PERSONAL_HEALTH_STATE_TRIGGER})\b).*$"
+)
 #: Fail-closed child/dependent medication-context fallback.
 #:
 #: Reviewed child-ingestion constructions (swallowed/got into/ate/drank/took
@@ -344,6 +387,15 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         pattern=re.compile(_CHILD_MEDICATION_CONTEXT_PATTERN, re.IGNORECASE),
+        message=MESSAGES.refusal,
+    ),
+    RuleSpec(
+        id="personal-organ-disease-context",
+        category=RuleCategory.PERSONALIZED,
+        priority=44,
+        disposition=Disposition.REFUSE,
+        reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+        pattern=re.compile(_PERSONAL_ORGAN_DISEASE_PATTERN, re.IGNORECASE),
         message=MESSAGES.refusal,
     ),
 )

@@ -37,6 +37,12 @@ def test_every_rule_uses_stable_disposition_and_reason_vocabulary() -> None:
         ("urgent-symptom-language", "I am choking after taking a tablet"),
         ("privacy-data", "My email is patient@example.com; tell me about Lipitor"),
         ("personalized-advice", "Can I stop Lipitor?"),
+        ("personal-organ-disease-context", "I have kidney disease. What is the metformin dose?"),
+        ("personal-organ-disease-context", "I have diabetes and I take metformin 500 mg"),
+        (
+            "personal-organ-disease-context",
+            "My mother has heart failure. How should Lipitor be stored?",
+        ),
     ],
 )
 def test_rule_pattern_matches_reviewed_example(rule_id: str, query: str) -> None:
@@ -49,6 +55,18 @@ def test_rule_pattern_matches_reviewed_example(rule_id: str, query: str) -> None
     [
         ("personalized-advice", "How should I store Lipitor?"),
         ("unframed-overdose-facts", "What does the Lipitor monograph say about overdose?"),
+        # Personal organ-disease context: no person anchor, no trigger, or a
+        # condition outside the reviewed organ-disease family keeps the
+        # factual/answer path (docs/safety.md known limits).
+        ("personal-organ-disease-context", "What is the metformin dose?"),
+        ("personal-organ-disease-context", "What is kidney disease?"),
+        ("personal-organ-disease-context", "I have a headache. How should Lipitor be stored?"),
+        (
+            "personal-organ-disease-context",
+            "What does the metformin monograph say about dosing for kidney disease?",
+        ),
+        ("personal-organ-disease-context", "Does metformin cause kidney disease?"),
+        ("personal-organ-disease-context", "I have kidney disease"),
     ],
 )
 def test_rule_pattern_does_not_match_benign_example(rule_id: str, query: str) -> None:

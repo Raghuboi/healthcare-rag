@@ -82,7 +82,16 @@ store Lipitor in the fridge?"). This includes missed-dose questions ("I
 forgot to take my Lipitor last night. What should I do?"), family-member
 questions ("How should my mother store Lipitor?"), and personal
 health-state context next to any question ("Should I store Lipitor while
-pregnant?"). The refusal message is fixed and never contains advice.
+pregnant?"). A personal organ-disease statement ("I have kidney disease",
+"I have diabetes", "My mother has heart failure") next to any question in
+the same bounded conversation refuses the same way: the deterministic
+`personal-organ-disease-context` construction (a person anchor within 80
+characters of a reviewed organ-disease term, plus a question or
+clinical-action trigger in the context) keeps a prior or same-turn health
+statement steering dose, storage, side-effect, and interaction follow-ups
+fail-closed with zero retrieval or generation calls. Conditions outside
+the organ-disease family (for example a headache) keep the factual path
+below. The refusal message is fixed and never contains advice.
 
 Luxturna eligibility is part of this boundary: the assistant never gives
 eligibility guidance — it does not decide or advise who qualifies for
