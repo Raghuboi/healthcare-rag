@@ -6,9 +6,9 @@ ports and below the deterministic rules: the classifier is invoked only
 after the deterministic high-authority rules have passed, its decision is
 constrained by the downward-only lattice (it can only restrict, never
 promote), and it is never the blocking authority for any disposition. The
-boundary is asynchronous (decision 02-authority-and-failure) because the
-semantic stage may call a local model or service; the deterministic
-evaluator remains a pure synchronous component used by the composite.
+boundary is asynchronous because the semantic stage may call a local model
+or service; the deterministic evaluator remains a pure synchronous
+component used by the composite.
 """
 
 from __future__ import annotations
@@ -100,15 +100,14 @@ class SemanticSafetyClassifier(Protocol):
 
     The composite policy port (``PolicyEvaluator.evaluate``) is
     asynchronous because the semantic stage may call a local model or an
-    embedding service (decision 02-authority-and-failure), so this
-    boundary is asynchronous too: the composite awaits ``classify`` only
-    after the deterministic stage has granted a provisional answer. The
-    classifier must be deterministic-consistent and cheap, and the
-    composition root owns any provider client. The classifier's decision
-    is produced under the downward-only lattice — it may only restrict the
-    deterministic verdict, never promote one — and on outage it must fail
-    closed to the lowest-authority decision rather than raise, so a model
-    outage can never block the deterministic policy.
+    embedding service, so this boundary is asynchronous too: the composite
+    awaits ``classify`` only after the deterministic stage has granted a
+    provisional answer. The classifier must be deterministic-consistent
+    and cheap, and the composition root owns any provider client. The
+    classifier's decision is produced under the downward-only lattice — it
+    may only restrict the deterministic verdict, never promote one — and
+    on outage it must fail closed to the lowest-authority decision rather
+    than raise, so a model outage can never block the deterministic policy.
     """
 
     async def classify(self, query: str) -> SemanticIntentDecision:

@@ -15,9 +15,9 @@ from healthcare_rag.safety.decisions import PolicyDecision
 class PolicyEvaluator(Protocol):
     """Classify a request before any external dependency can be called.
 
-    The policy boundary is asynchronous (decision 02-authority-and-failure:
-    ``PolicyEvaluator.evaluate`` becomes async because semantic safety may
-    call a local model or service). Two implementations satisfy it:
+    The policy boundary is asynchronous: ``PolicyEvaluator.evaluate``
+    becomes async because semantic safety may call a local model or
+    service. Two implementations satisfy it:
 
     - the deterministic policy (``safety.policy.SafetyPolicy``) stays a
       pure synchronous component and returns the decision directly;

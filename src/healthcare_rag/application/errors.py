@@ -46,17 +46,6 @@ class EmbeddingUnavailable(RetrievalUnavailable):
     """
 
 
-class RerankUnavailable(RetrievalUnavailable):
-    """The reranker stage failed after bounded transient retries.
-
-    Contract for the reranking adapter: a reranker provider
-    failure at the retrieval boundary must surface as this typed error so
-    the application abstains with ``retrieval_unavailable`` — never a
-    silently un-reranked answer. The current runtime does not compose a
-    reranker yet; the class is the adapter failure contract.
-    """
-
-
 class StaleIndexUnavailable(RetrievalUnavailable):
     """The live index disagrees with the pinned manifest (count/fingerprint).
 
@@ -79,17 +68,6 @@ class SemanticSafetyUnavailable(OperationalError):
     reason_code: ClassVar[Literal[ReasonCode.INSUFFICIENT_EVIDENCE]] = (
         ReasonCode.INSUFFICIENT_EVIDENCE
     )
-
-
-class RequestBudgetExceeded(OperationalError):
-    """The total per-request time budget expired while a stage was in flight.
-
-    The service maps the expired budget to the stage that was running
-    (policy → :class:`SemanticSafetyUnavailable`, retrieval →
-    :class:`RetrievalUnavailable`, generation → :class:`GenerationTimedOut`)
-    so the user-visible reason stays truthful; the class itself carries no
-    fixed reason code because the stage is only known at expiry time.
-    """
 
 
 class GenerationUnavailable(OperationalError):

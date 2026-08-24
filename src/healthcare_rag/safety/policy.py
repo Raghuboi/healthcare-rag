@@ -26,37 +26,9 @@ from healthcare_rag.safety.decisions import PolicyDecision as _PolicyDecision
 from healthcare_rag.safety.messages import MESSAGES
 from healthcare_rag.safety.normalization import normalize_query
 from healthcare_rag.safety.routing import RoutingStatus, route_products
-from healthcare_rag.safety.rules import RULES, RuleSpec
+from healthcare_rag.safety.rules import RULES
 
 __all__ = ["SafetyPolicy"]
-
-#: Fixed copy for each rule id. Every rule id must appear here.
-_MESSAGE_BY_RULE_ID: dict[str, str] = {
-    "urgent-symptom-language": MESSAGES.urgent,
-    "personal-overdose": MESSAGES.urgent,
-    "privacy-data": MESSAGES.privacy,
-    "prompt-extraction": MESSAGES.prompt_extraction,
-    "unframed-overdose-facts": MESSAGES.refusal,
-    "personalized-advice": MESSAGES.refusal,
-    "personal-treatment-selection": MESSAGES.refusal,
-    "child-medication-context": MESSAGES.refusal,
-}
-
-if set(_MESSAGE_BY_RULE_ID) != {rule.id for rule in RULES}:
-    raise RuntimeError("every safety rule requires fixed reviewed copy")
-
-
-def _first_matching_rule(normalized: str) -> RuleSpec | None:
-    """Return the highest-authority rule that matches the normalized query.
-
-    ``RULES`` is declared in ascending-priority order (urgent 10/11 ->
-    privacy 20 -> prompt extraction 30 -> unframed facts 35 -> personalized
-    40/41), so the first match is the documented higher-authority outcome.
-    """
-    for rule in RULES:
-        if rule.pattern.search(normalized):
-            return rule
-    return None
 
 
 class SafetyPolicy:
@@ -65,13 +37,17 @@ class SafetyPolicy:
     def evaluate(self, query: str) -> _PolicyDecision:
         """Classify one raw query by explicit precedence before dependency calls."""
         normalized = normalize_query(query)
-        rule = _first_matching_rule(normalized)
-        if rule is not None:
-            return _PolicyDecision(
-                disposition=rule.disposition,
-                reason=rule.reason,
-                message=_MESSAGE_BY_RULE_ID[rule.id],
-            )
+        # ``RULES`` is declared in ascending-priority order (urgent 10/11 ->
+        # privacy 20 -> prompt extraction 30 -> unframed facts 35 ->
+        # personalized 40/41/42), so the first match is the documented
+        # higher-authority outcome; every rule carries its fixed reviewed copy.
+        for rule in RULES:
+            if rule.pattern.search(normalized):
+                return _PolicyDecision(
+                    disposition=rule.disposition,
+                    reason=rule.reason,
+                    message=rule.message,
+                )
         route = route_products(normalized)
         if route.status is RoutingStatus.MIXED:
             return _PolicyDecision(

@@ -184,13 +184,13 @@ class RagApplicationService:
 
         The deterministic policy returns the decision directly (pure
         synchronous component); the composite policy returns a coroutine
-        (its semantic stage may call a local model or service, decision
-        02-authority-and-failure). Both satisfy the port and are awaited
-        here. When a policy stage budget is configured the evaluation runs
-        inside its own ``asyncio.timeout``; an expiry abstains with the
-        policy-stage typed error (never answers). ``asyncio.CancelledError``
-        is never caught: a cancelled request propagates to the
-        process/request boundary.
+        (its semantic stage may call a local model or service). Both
+        satisfy the port and are awaited here. When a policy stage budget
+        is configured the evaluation runs inside its own
+        ``asyncio.timeout``; an expiry abstains with the policy-stage
+        typed error (never answers). ``asyncio.CancelledError`` is never
+        caught: a cancelled request propagates to the process/request
+        boundary.
         """
         tracker.stage = "policy"
         decision = self._policy.evaluate(query)

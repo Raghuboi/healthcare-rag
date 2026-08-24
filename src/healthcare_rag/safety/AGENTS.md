@@ -6,7 +6,7 @@ Read root AGENTS first.
 
 - `decisions.py` - `PolicyDecision`: typed routing verdict before any external call.
 - `normalization.py` - `normalize_query`: the single normalization; rules and routing never re-normalize. Pipeline: NFKC + small reviewed Cyrillic/Greek lookalike fold (homoglyphs collapse to ASCII) -> deterministic contraction expansion (`n't` -> `not`; `won't`/`shan't`/`can't` handled first) -> remove reviewed zero-width format separators (U+200B/U+200C/U+200D/U+2060/U+FEFF) -> Unicode whitespace collapse -> spaced-letter fold for reviewed policy words.
-- `rules.py` - `RULES`: immutable typed `RuleSpec` table (id, category, priority, disposition, reason, pattern).
+- `rules.py` - `RULES`: immutable typed `RuleSpec` table (id, category, priority, disposition, reason, pattern, message). Each rule carries its own fixed reviewed copy, so the table is self-contained and needs no id-to-message lookup.
 - `routing.py` - product alias tables and `route_products`, returning an explicit `ProductRoute`.
 - `messages.py` - fixed user copy (`URGENT_MESSAGE`, `REFUSAL_MESSAGE`, `PRIVACY_MESSAGE`) in frozen `PolicyMessages`.
 - `policy.py` - orchestrator only: exact precedence. Exports `SafetyPolicy` only; other symbols live in their modules.

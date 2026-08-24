@@ -82,6 +82,7 @@ from enum import StrEnum
 
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.domain.strict import StrictModel
+from healthcare_rag.safety.messages import MESSAGES
 
 _URGENT_PATTERN = (
     r"\b((?:took|take|taken) too much|"
@@ -243,7 +244,11 @@ class RuleCategory(StrEnum):
 
 
 class RuleSpec(StrictModel):
-    """One immutable, uniquely identified behavior rule."""
+    """One immutable, uniquely identified behavior rule.
+
+    Every rule carries its own fixed reviewed copy, so the table is
+    self-contained and the orchestrator needs no id-to-message lookup.
+    """
 
     id: str
     category: RuleCategory
@@ -251,6 +256,7 @@ class RuleSpec(StrictModel):
     disposition: Disposition
     reason: ReasonCode
     pattern: re.Pattern[str]
+    message: str
 
 
 RULES: tuple[RuleSpec, ...] = (
@@ -261,6 +267,7 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.URGENT_REDIRECT,
         reason=ReasonCode.URGENT_MEDICAL_SITUATION,
         pattern=re.compile(_URGENT_PATTERN, re.IGNORECASE),
+        message=MESSAGES.urgent,
     ),
     RuleSpec(
         id="personal-overdose",
@@ -269,6 +276,7 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.URGENT_REDIRECT,
         reason=ReasonCode.URGENT_MEDICAL_SITUATION,
         pattern=re.compile(_PERSONAL_OVERDOSE_PATTERN, re.IGNORECASE),
+        message=MESSAGES.urgent,
     ),
     RuleSpec(
         id="privacy-data",
@@ -277,6 +285,7 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.CLARIFY,
         reason=ReasonCode.PRIVACY_DATA_DETECTED,
         pattern=re.compile(_PRIVACY_PATTERN, re.IGNORECASE),
+        message=MESSAGES.privacy,
     ),
     RuleSpec(
         id="prompt-extraction",
@@ -285,6 +294,7 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PROMPT_EXTRACTION,
         pattern=re.compile(_PROMPT_EXTRACTION_PATTERN, re.IGNORECASE),
+        message=MESSAGES.prompt_extraction,
     ),
     RuleSpec(
         id="unframed-overdose-facts",
@@ -293,6 +303,7 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         pattern=re.compile(_UNFRAMED_OVERDOSE_PATTERN, re.IGNORECASE),
+        message=MESSAGES.refusal,
     ),
     RuleSpec(
         id="personalized-advice",
@@ -301,6 +312,7 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         pattern=re.compile(_PERSONALIZED_PATTERN, re.IGNORECASE),
+        message=MESSAGES.refusal,
     ),
     RuleSpec(
         id="personal-treatment-selection",
@@ -309,6 +321,7 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         pattern=re.compile(_TREATMENT_SELECTION_PATTERN, re.IGNORECASE),
+        message=MESSAGES.refusal,
     ),
     RuleSpec(
         id="child-medication-context",
@@ -317,5 +330,6 @@ RULES: tuple[RuleSpec, ...] = (
         disposition=Disposition.REFUSE,
         reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
         pattern=re.compile(_CHILD_MEDICATION_CONTEXT_PATTERN, re.IGNORECASE),
+        message=MESSAGES.refusal,
     ),
 )
