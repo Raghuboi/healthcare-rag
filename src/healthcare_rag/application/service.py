@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import logging
 import time
+from dataclasses import dataclass
 
 from healthcare_rag.application.errors import (
     CorpusUnavailable,
@@ -48,6 +49,19 @@ _ABSTAIN_MESSAGES: dict[ReasonCode, str] = {
 }
 
 
+@dataclass
+class _StageTracker:
+    """Request-local stage marker for truthful budget-expiry mapping.
+
+    One tracker is created per :meth:`RagApplicationService.answer` call and
+    is never shared between requests, so concurrent requests can each time
+    out in their own stage without cross-request races. The value is
+    content-free diagnostic metadata only (never user data).
+    """
+
+    stage: str = "policy"
+
+
 class RagApplicationService:
     """Apply policy, retrieve, generate, validate, and render with monotonic authority.
 
@@ -58,8 +72,9 @@ class RagApplicationService:
     unbounded wait. An expired budget abstains with the typed error of the
     stage that was in flight (policy → :class:`SemanticSafetyUnavailable`,
     retrieval → :class:`RetrievalUnavailable`, generation →
-    :class:`GenerationTimedOut`). ``asyncio.CancelledError`` is never
-    caught: external cancellation propagates to the process/request
+    :class:`GenerationTimedOut`), tracked request-locally so concurrent
+    requests never observe each other's stage. ``asyncio.CancelledError`` is
+    never caught: external cancellation propagates to the process/request
     boundary unchanged (the timeout converts only its own internal
     cancellation into ``TimeoutError``).
     """
@@ -76,34 +91,33 @@ class RagApplicationService:
         self._retriever = retriever
         self._generator = generator
         self._request_budget_seconds = request_budget_seconds
-        #: The stage currently in flight (content-free diagnostic for the
-        #: budget-expiry mapping); set immediately before each stage await.
-        self._stage: str | None = None
 
     async def answer(self, request: UserRequest) -> AssistantOutcome:
         """Execute policy-first retrieval/generation and return one final typed outcome."""
         started = time.monotonic()
         budget = self._request_budget_seconds
+        tracker = _StageTracker()
         response: AssistantOutcome
         try:
             if budget is None:
-                response = await self._answer(request)
+                response = await self._answer(request, tracker)
             else:
                 async with asyncio.timeout(budget):
-                    response = await self._answer(request)
+                    response = await self._answer(request, tracker)
         except TimeoutError:
             # The total request budget expired: map to the stage that was
-            # in flight so the user-visible reason stays truthful. External
-            # cancellation (asyncio.CancelledError) is a BaseException and
-            # is never caught here.
-            response = self._budget_abstain(request)
+            # in flight (this request's own tracker) so the user-visible
+            # reason stays truthful. External cancellation
+            # (asyncio.CancelledError) is a BaseException and is never
+            # caught here.
+            response = self._budget_abstain(request, tracker.stage)
         self._log_outcome(response, started)
         return response
 
-    async def _answer(self, request: UserRequest) -> AssistantOutcome:
+    async def _answer(self, request: UserRequest, tracker: _StageTracker) -> AssistantOutcome:
         """One request inside (or without) the total time budget."""
         try:
-            decision = await self._evaluate_policy(request.query)
+            decision = await self._evaluate_policy(request.query, tracker)
         except SemanticSafetyUnavailable as error:
             # Safety unavailable never answers: the abstention is the
             # lowest authority (closed user-visible reason vocabulary).
@@ -113,7 +127,7 @@ class RagApplicationService:
             # The outer :meth:`answer` logs the final outcome exactly once.
             return self._translate_decision(request.correlation_id, decision)
 
-        self._stage = "retrieval"
+        tracker.stage = "retrieval"
         response: AssistantOutcome
         try:
             evidence = await self._retriever.retrieve(request.query, decision.products)
@@ -124,12 +138,11 @@ class RagApplicationService:
             if not evidence:
                 response = self._abstain(request, ReasonCode.INSUFFICIENT_EVIDENCE)
             else:
-                response = await self._generate_and_validate(request, evidence)
+                response = await self._generate_and_validate(request, evidence, tracker)
         return response
 
-    def _budget_abstain(self, request: UserRequest) -> Abstained:
+    def _budget_abstain(self, request: UserRequest, stage: str) -> Abstained:
         """Map the expired total budget to the typed error of the stage in flight."""
-        stage = self._stage
         if stage == "policy":
             error: SemanticSafetyUnavailable | GenerationTimedOut | RetrievalUnavailable = (
                 SemanticSafetyUnavailable("request budget exceeded in the safety stage")
@@ -138,10 +151,10 @@ class RagApplicationService:
             error = GenerationTimedOut("request budget exceeded in generation")
         else:
             error = RetrievalUnavailable("request budget exceeded in retrieval")
-        self._log_degradation(request, stage or "retrieval", error)
+        self._log_degradation(request, stage, error)
         return self._abstain(request, error.reason_code)
 
-    async def _evaluate_policy(self, query: str) -> PolicyDecision:
+    async def _evaluate_policy(self, query: str, tracker: _StageTracker) -> PolicyDecision:
         """Evaluate the policy port, awaiting it when it is asynchronous.
 
         The deterministic policy returns the decision directly (pure
@@ -151,17 +164,20 @@ class RagApplicationService:
         here. ``asyncio.CancelledError`` is never caught: a cancelled
         request propagates to the process/request boundary.
         """
-        self._stage = "policy"
+        tracker.stage = "policy"
         decision = self._policy.evaluate(query)
         if inspect.isawaitable(decision):
             return await decision
         return decision
 
     async def _generate_and_validate(
-        self, request: UserRequest, evidence: tuple[Evidence, ...]
+        self,
+        request: UserRequest,
+        evidence: tuple[Evidence, ...],
+        tracker: _StageTracker,
     ) -> AssistantOutcome:
         """Convert untrusted generator output into supported content or abstain."""
-        self._stage = "generation"
+        tracker.stage = "generation"
         try:
             generated = await self._generator.generate(request.query, evidence)
         except (GenerationUnavailable, ModelOutputInvalid) as error:

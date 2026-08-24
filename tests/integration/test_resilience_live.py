@@ -421,9 +421,7 @@ async def test_mcp_ask_monograph_cancellation_propagates() -> None:
     from healthcare_rag.settings import Settings
 
     started = asyncio.Event()
-    async with ApplicationRuntime(
-        Settings(retrieval_profile="lexical-baseline-v1", semantic_safety_enabled=False)
-    ) as runtime:
+    async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
         server = create_mcp_server(runtime)
         original = runtime.service._retriever.retrieve  # type: ignore[attr-defined]
 
@@ -459,9 +457,7 @@ def test_health_tool_reports_degraded_stages_during_outage() -> None:
     from healthcare_rag.settings import Settings
 
     async def _health() -> dict[str, object]:
-        async with ApplicationRuntime(
-            Settings(retrieval_profile="lexical-baseline-v1", semantic_safety_enabled=False)
-        ) as runtime:
+        async with ApplicationRuntime(Settings(generator="extractive")) as runtime:
             server = create_mcp_server(runtime)
             result = await server.call_tool("health", {})
             assert isinstance(result, CallToolResult)

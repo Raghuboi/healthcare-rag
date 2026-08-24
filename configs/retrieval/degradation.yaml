@@ -1,16 +1,13 @@
-# Stage-specific resilience and explicit degradation configuration (F015).
+# Request budgets and retry policy for the semantic stack.
 #
 # This file is the reviewed home of the bounded numbers behind the semantic
-# stack's failure contracts: the total per-request budget, the transient
-# retry budget, and the *declared* degraded profile. It is content-free and
-# every field is validated by
-# src/healthcare_rag/adapters/retrieval/degradation.py (strict, bounded,
-# fail closed on an invalid file).
-#
-# `degraded_profile` is a DECLARATION, not a switch: the runtime never
-# switches profiles by itself. An operator choosing explicit degradation
-# sets RETRIEVAL_PROFILE=lexical-baseline-v1; this field documents that
-# choice and fails closed on a typo.
+# stack's failure contracts: the total per-request budget and the transient
+# retry budget. There is deliberately NO degraded retrieval profile: the
+# product has one runtime (the semantic Weaviate path), and a failed
+# semantic dependency produces a typed non-answer — never a switch to a
+# different retrieval product. It is content-free and every field is
+# validated by src/healthcare_rag/adapters/retrieval/degradation.py
+# (strict, bounded, fail closed on an invalid file).
 #
 # Packaged runtimes can point DEGRADATION_CONFIG at their own copy; the
 # built-in defaults in degradation.py match this file exactly.
@@ -29,13 +26,7 @@ retry:
   # Bounded, jittered backoff for IDEMPOTENT TRANSIENT failures only
   # (connection refused / 5xx / network timeouts). Schema mismatch, auth,
   # malformed outputs, and stale-index failures are never retried.
-  max_attempts: 3
+  # At most two total attempts per dependency — never a nested retry stack.
+  max_attempts: 2
   base_delay_seconds: 0.2
   max_delay_seconds: 1.0
-
-degraded_profile: lexical-baseline-v1
-note: >-
-  Operator-selected degradation only: the runtime never switches profiles
-  by itself; set RETRIEVAL_PROFILE=lexical-baseline-v1 explicitly and
-  re-run `healthcare-rag doctor --format json` to confirm the active
-  profile.

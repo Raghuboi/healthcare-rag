@@ -666,7 +666,11 @@ class WeaviateHybridRetriever:
             if embedder is not None
             else TEIEmbedder(
                 config.embedding_base_url,
-                max_retries=config.max_retries,
+                # One retry owner per dependency: the adapter's bounded
+                # RetryBudget loop is the only retry layer for transient
+                # embedding failures, so the client itself never retries
+                # (max_retries=1 = no internal retry).
+                max_retries=1,
                 timeout=config.timeout_seconds,
             )
         )

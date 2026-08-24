@@ -12,12 +12,13 @@ in the checkout, or ``DEGRADATION_CONFIG`` when set):
 - ``retry`` — the bounded transient-retry budget (attempts, jittered
   exponential backoff caps) used by the retrieval adapter for *idempotent,
   transient* failures only (never schema, auth, or malformed-output
-  failures);
-- ``degraded_profile`` — the **operator-selected** degraded retrieval
-  profile (``lexical-baseline-v1``). The runtime never switches profiles by
-  itself: an operator choosing degradation sets ``RETRIEVAL_PROFILE``
-  explicitly, and this field is the validated declaration that documents
-  the choice. A typo in the declared id fails closed at load time.
+  failures). At most two attempts per dependency: the budget is a cap on
+  total attempts, never a nested retry stack.
+
+There is deliberately no degraded retrieval profile: the product has one
+runtime (the semantic Weaviate path), and a failed semantic dependency
+produces a typed non-answer — never a switch to a different retrieval
+product.
 
 The config is content-free (no queries, evidence, or secrets) and every
 field is bounded and validated. When no config file exists the documented
@@ -35,7 +36,6 @@ import yaml
 from pydantic import Field, TypeAdapter, ValidationError, field_validator, model_validator
 
 from healthcare_rag.domain.strict import StrictModel
-from healthcare_rag.retrieval.profiles import PROFILE_IDS
 
 #: Default checkout location of the degradation configuration; packaged
 #: runtimes set ``DEGRADATION_CONFIG`` explicitly (mirrors the reviewed
@@ -50,10 +50,9 @@ _DEFAULT_CONFIG_PATH = (
 #: single Weaviate call timeout so the budget, not the SDK, is the outer
 #: bound of a request.
 DEFAULT_REQUEST_BUDGET_SECONDS = 90.0
-DEFAULT_RETRY_MAX_ATTEMPTS = 3
+DEFAULT_RETRY_MAX_ATTEMPTS = 2
 DEFAULT_RETRY_BASE_DELAY_SECONDS = 0.2
 DEFAULT_RETRY_MAX_DELAY_SECONDS = 1.0
-DEFAULT_DEGRADED_PROFILE = "lexical-baseline-v1"
 
 
 class RetryBudget(StrictModel):
@@ -82,20 +81,12 @@ class RetryBudget(StrictModel):
 
 
 class DegradationConfig(StrictModel):
-    """Validated budgets and the declared degraded profile."""
+    """Validated request budgets and retry bounds (no degraded profile)."""
 
     schema_version: int = Field(default=1, ge=1, le=1)
     kind: str = "degradation-config-v1"
     request_budget_seconds: float = Field(default=DEFAULT_REQUEST_BUDGET_SECONDS, gt=0, le=600.0)
     retry: RetryBudget = Field(default_factory=RetryBudget)
-    degraded_profile: str = Field(default=DEFAULT_DEGRADED_PROFILE)
-    note: str = Field(
-        default=(
-            "operator-selected degradation only: the runtime never switches "
-            "profiles by itself; set RETRIEVAL_PROFILE=lexical-baseline-v1 explicitly"
-        ),
-        min_length=1,
-    )
 
     @field_validator("request_budget_seconds")
     @classmethod
@@ -105,17 +96,6 @@ class DegradationConfig(StrictModel):
 
         if not math.isfinite(value):
             raise ValueError("request_budget_seconds must be finite")
-        return value
-
-    @field_validator("degraded_profile")
-    @classmethod
-    def _known_degraded_profile(cls, value: str) -> str:
-        """Fail closed on a degraded-profile id the runtime cannot serve."""
-        if value not in PROFILE_IDS:
-            raise ValueError(
-                f"degraded_profile {value!r} is not a known retrieval profile; "
-                f"known profiles: {', '.join(PROFILE_IDS)}"
-            )
         return value
 
 
@@ -171,7 +151,6 @@ def load_degradation_config(path: Path | None = None) -> DegradationConfig:
 
 
 __all__ = [
-    "DEFAULT_DEGRADED_PROFILE",
     "DEFAULT_REQUEST_BUDGET_SECONDS",
     "DegradationConfig",
     "RetryBudget",
