@@ -55,7 +55,7 @@ services:
       # 04-weaviate-and-model-services); Weaviate never vectorizes.
       ENABLE_MODULES: ""
       DEFAULT_VECTORIZER_MODULE: "none"
-      # Fail closed: no implicit class creation; F006 provisions the schema.
+      # Fail closed: no implicit class creation; the index CLI provisions the schema explicitly.
       AUTOSCHEMA_ENABLED: "false"
       CLUSTER_HOSTNAME: "node1"
       QUERY_DEFAULTS_LIMIT: "25"
@@ -98,7 +98,7 @@ services:
     environment:
       HF_HUB_OFFLINE: "1"
     volumes:
-      - ${MODELS_DIR:-/home/raghuboi/ai-runtimes/onnx-models}/qwen3-embedding-0.6b-onnx:/models/qwen3-embedding:ro
+      - ${MODELS_DIR:-.artifacts/models}/qwen3-embedding-0.6b-onnx:/models/qwen3-embedding:ro
     ports:
       - "127.0.0.1:${EMBEDDING_PORT:-8001}:80"
     healthcheck: *tei-healthcheck

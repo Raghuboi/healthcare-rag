@@ -194,7 +194,7 @@ def test_degradation_block_is_content_free_metadata(
     monkeypatch.setattr(
         health_module,
         "_probe_weaviate",
-        lambda settings: WeaviateInfo(
+        lambda settings, expected_count=None: WeaviateInfo(
             connected=False,
             object_count=None,
             note="weaviate unreachable (see docs/operations.md)",

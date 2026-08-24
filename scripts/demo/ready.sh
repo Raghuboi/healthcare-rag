@@ -29,7 +29,7 @@ COMPOSE="${COMPOSE:-docker compose}"
 WEAVIATE_HTTP_PORT="${WEAVIATE_HTTP_PORT:-8080}"
 EMBEDDING_PORT="${EMBEDDING_PORT:-8001}"
 RERANKER_PORT="${RERANKER_PORT:-8002}"
-MODELS_DIR="${MODELS_DIR:-/home/raghuboi/ai-runtimes/onnx-models}"
+MODELS_DIR="${MODELS_DIR:-.artifacts/models}"
 
 # Model identity: the embedding service serves a local ONNX export (derived
 # artifact from `make demo-models`) and reports the local path as model_id

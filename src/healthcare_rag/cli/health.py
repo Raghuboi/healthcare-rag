@@ -630,7 +630,6 @@ def build_health_payload(settings: Settings) -> HealthPayload:
     index_status: Literal["ready", "unprepared"] = "ready" if index_ready else "unprepared"
     model_ready = model.status in ("ready", "configured")
     checks = ReadinessChecks(corpus=prepared, index=index_ready, model=model_ready)
-    weaviate = _probe_weaviate(settings)
     return HealthPayload(
         profile=settings.retrieval_profile,
         semantic_safety_enabled=settings.semantic_safety_enabled,
