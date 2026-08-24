@@ -1,214 +1,103 @@
 # Architecture
 
-The final product is a host Python application: deterministic safety policy
-first, then bounded query rewriting, then Weaviate retrieval (hybrid by
-default, explicit BM25 compatibility), then learned reranking, then bounded
-generation, then exact source validation — ending in one typed final
-outcome. Weaviate runs in Docker (`docker-compose.yml`, matching the
-original template); the application, its local models, and its
-OpenAI-compatible endpoint run on the host.
+Healthcare RAG is one policy-first request pipeline with three read-only
+interfaces. Weaviate runs in Docker; the Python process, local FlashRank
+reranker, policy, generators, and transports run on the host.
 
-This document describes the frozen target architecture. The executable
-contracts (settings, commands, exit codes) live in `docs/operations.md` and
-the accepted decision records in `docs/adr/`.
-
-## One application, explicit startup resolution
-
-All backends are resolved at process startup. The application never changes
-retrieval products silently inside an individual request.
+## Authority boundary
 
 ```text
-SafetyPolicy -> ProductRouter -> QueryRewriter -> Retriever
-    -> Reranker -> Generator -> ExactValidator -> OutcomePresenter
+request
+  -> deterministic policy and product routing
+     -> clarify / abstain / refuse / urgent_redirect (zero retrieval calls)
+     -> bounded query variants
+        -> Weaviate BM25 or pinned hybrid retrieval
+        -> weighted reciprocal-rank fusion
+        -> one startup-selected learned reranker
+        -> bounded provider or extractive generation
+        -> exact-span source validation
+        -> answer or abstain
 ```
 
-- **SafetyPolicy** — deterministic policy runs before any search with
-  explicit precedence, highest authority first: urgent language, identifying
-  data, prompt/system extraction, personalized requests, product routing,
-  then a grounded answer. A higher-authority outcome short-circuits
-  everything below it. Refused and urgent paths make zero dependency calls.
-- **ProductRouter** — routes on the untouched original query against the
-  reviewed product catalog (Lipitor, Luxturna, metformin), with explicit
-  non-aliases that never route (e.g. `retinitis pigmentosa`, `RPE65`, `gene
-  therapy` for Luxturna).
-- **QueryRewriter** — the original query is mandatory and highest-weighted,
-  plus at most three bounded variants from reviewed morphological families;
-  variants never delete an original token.
-- **Retriever** — `hybrid` (recommended, evaluated) runs Weaviate BM25 +
-  dense search per ranked query and fuses with weighted reciprocal-rank
-  fusion by canonical evidence ID; `lexical` runs Weaviate BM25 only and is
-  an explicit compatibility mode.
-- **Reranker** — a learned cross-encoder over the fused candidates. Local
-  in-process by default; external HTTP API optional; external failures fall
-  back to the evaluated local model with visible degraded state; `none` is
-  an explicit compatibility control only.
-- **Generator** — one bounded OpenAI-compatible call (Gemini, OpenAI, a
-  local vLLM, or any compatible endpoint) or the zero-key extractive
-  generator that quotes validated evidence.
-- **ExactValidator** — generated claims are accepted only when they resolve
-  to exact normalized spans in retrieved canonical evidence; supported
-  content is the only text ever shown.
-- **OutcomePresenter** — one typed final outcome envelope, shared verbatim
-  by the CLI, the HTTP transport, and the MCP server.
+Only `SafetyPolicy` may grant permission to search. Retrieval scores,
+reranker scores, and generated claims are candidates, not authority. Validation
+resolves every accepted quote against canonical `Evidence`; unsupported claims
+become an abstention.
 
-## Run modes
+## Startup capability plan
 
-Two explicit modes (`APP_MODE` in `.env`) control backend resolution. Both
-resolve at startup and never switch mid-request.
+`ApplicationRuntime.start()` loads and validates the canonical corpus, performs
+bounded content-free probes, resolves one immutable `CapabilityPlan`, and then
+constructs the service graph. No request reads configuration files, hashes the
+corpus, rebuilds an index, or changes backends.
 
-### `APP_MODE=reference` (default)
+| Capability | `auto` | `reference` |
+| --- | --- | --- |
+| Retrieval | matching hybrid manifest + healthy pinned embedder, else Weaviate BM25 | matching hybrid manifest and pinned embedder required |
+| Reranking | healthy external endpoint, else local FlashRank, else none | healthy external endpoint or prepared local FlashRank required |
+| Generation | configured OpenAI-compatible provider, else exact-span extractive | configured provider required |
+| Missing Weaviate | runtime starts; factual request yields typed retrieval abstention | startup rejected |
 
-The evaluated product path. Requires, at startup:
+`CapabilityPlan.degraded` and `reasons` are parallel immutable tuples. The plan
+is exposed through `doctor`, `/healthz`, and MCP `health`; it contains model
+identities and status metadata only.
 
-- hybrid BM25 + dense retrieval with a matching pinned index;
-- an active learned reranker;
-- an OpenAI-compatible generator;
-- the pinned index manifest matching the active profile.
+## Index identity
 
-If any required component is missing, mismatched, or unreachable, startup
-fails closed with an actionable error. Reference mode **never downgrades**.
+`data/manifest.json` and the three canonical chunk files are source truth.
+The Weaviate index is derived.
 
-### `APP_MODE=auto`
+- Lexical mode inserts canonical properties and deterministic UUIDs without
+  requiring vectors; verification covers schema, IDs, product counts, and
+  total count.
+- Hybrid mode additionally pins embedding model/revision/dimension and verifies
+  the ordered live vector checksum.
+- Auto chooses lexical or hybrid before writes begin.
+- The index manifest is written only after live verification succeeds.
+- Reference startup accepts only a hybrid manifest with the current corpus
+  fingerprint and live schema/count parity.
 
-Resolves the best available backends at startup and reports them visibly:
+## Failure contract
 
-- retrieval: hybrid when an embedder is available, else explicit BM25
-  lexical;
-- reranking: external API when healthy, else the local learned reranker,
-  else none;
-- generation: provider when a key is configured, else extractive.
+Operational failures cross adapter boundaries as typed application errors.
+`RerankStage` never catches a reranker outage and silently returns base ranks;
+it raises `RetrievalUnavailable`, producing an abstention. Provider failures
+produce generation abstentions. Cancellation is never translated.
 
-Every degraded choice is exposed in `doctor`, `/healthz`, and startup
-output. Policy and exact source validation are identical in both modes.
+Budgets satisfy:
 
-## Profiles
+```text
+provider/reranker SDK timeout < retrieval or generation stage < request total
+```
 
-The active profile is derived from settings and reported by `doctor` and
-`/healthz`:
+## Modules
 
-| Profile | Retrieval | Embedding | Reranking | Generation |
-| --- | --- | --- | --- | --- |
-| `hybrid-local-reranked-v1` | hybrid | local FastEmbed | local FastEmbed | provider or extractive |
-| `hybrid-api-reranked-v1` | hybrid | OpenAI-compatible API | local FastEmbed | provider or extractive |
-| `lexical-compat-v1` | BM25 lexical | none | local or none | provider or extractive |
-
-The material fingerprint (retrieval mode, fusion weights, embedding
-identity, reranker identity, corpus/index identity) is part of the pinned
-index manifest; a mismatch fails closed.
+| Path | Owner |
+| --- | --- |
+| `safety/` | deterministic policy, precedence, reviewed fixed copy |
+| `domain/` | products, evidence, requests, five outcomes and wire envelope |
+| `retrieval/` | capability plan, bounded planning, rerank stage |
+| `adapters/retrieval/` | Weaviate, generic HTTP reranker, local FlashRank, offline eval BM25 |
+| `adapters/generation/` | extractive and OpenAI-compatible generation |
+| `validation/` | exact evidence/source support |
+| `application/` | budgets and typed failure-to-outcome mapping |
+| `bootstrap.py` | the only runtime composition root |
+| `ingestion/` | canonical/index manifest and idempotent Weaviate reconciliation |
+| `cli/` and `adapters/agent/` | CLI, HTTP, and read-only MCP adapters |
 
 ## Interfaces
 
-All three interfaces share one `RagApplicationService` instance, one
-outcome presenter, one model id, and one diagnostics payload.
+- CLI: `healthcare-rag ask|doctor|index|serve|eval|models`.
+- HTTP: loopback `/livez`, `/healthz`, `/v1/models`, and
+  `/v1/chat/completions`; one response per request, no conversation state.
+- MCP: exactly `ask_monograph` and `health`; no write resources or prompts.
 
-### CLI
+Every interface serializes the same typed outcome. Hermes and other clients are
+faces over the product authority, never a second policy engine.
 
-```bash
-uv run healthcare-rag "<query>"                # interactive/one-shot
-uv run healthcare-rag --format json "<query>"  # the canonical outcome envelope
-```
+## Privacy
 
-The CLI renders only the final outcome, never preliminary output.
-
-### HTTP (OpenAI-compatible)
-
-`uv run healthcare-rag-http --host 127.0.0.1 --port 8102` serves a thin
-OpenAI-compatible transport on loopback:
-
-| Route | Behavior |
-| --- | --- |
-| `GET /livez` | process liveness |
-| `GET /healthz` | the `doctor` readiness payload; `200` when ready, `503` otherwise |
-| `GET /v1/models` | one stable model id: `healthcare-rag-v1` |
-| `POST /v1/chat/completions` | one stateless user turn through the same application runtime as the CLI/MCP |
-
-Contract highlights: `model` must be `healthcare-rag-v1`; system messages
-are ignored as authority (healthcare policy wins); tuning fields such as
-`temperature` are ignored — the transport is policy-driven; the response's
-`choices[0].message.content` is the trusted final message, `disposition`
-and `reason` are always top-level fields, and answers carry `sources`
-(evidence id, product, source revision, pages) with no raw evidence text.
-`stream: true` is a token-less SSE wrapper: one chunk plus `[DONE]`, no
-incremental generation, no server-side memory.
-
-```bash
-curl -s http://127.0.0.1:8102/v1/chat/completions -H 'Content-Type: application/json' -d '{
-  "model": "healthcare-rag-v1",
-  "messages": [{"role": "user", "content": "How should Lipitor be stored?"}]
-}'
-```
-
-### MCP (read-only)
-
-`uv run healthcare-rag-mcp --transport stdio` (or
-`--transport streamable-http --host 127.0.0.1 --port 8000 --path /mcp`)
-exposes the same final outcomes with zero write surface — no files, prompts,
-resources, sampling, memory, index changes, or shell:
-
-| Tool | Purpose |
-| --- | --- |
-| `ask_monograph(query)` | one final outcome envelope for a monograph question |
-| `health()` | service status, supported products, active profile, backend state, fingerprints |
-| `compare_retrieval_profiles(query, profile_ids?)` | development/demo diagnostic: evidence ranks and timings, no medical answer |
-
-## Hermes integration
-
-Hermes talks to the product through the OpenAI-compatible transport
-(`http://127.0.0.1:8102/v1`) or the read-only MCP server. Either way,
-Hermes is a *face*, never the authority: every response carries the same
-stable outcome envelope, and the product retains no conversation state.
-
-Hermes provider configuration (custom OpenAI-compatible provider):
-
-```yaml
-# ~/.hermes/config.yaml (example)
-providers:
-  healthcare-rag:
-    type: openai
-    base_url: http://127.0.0.1:8102/v1
-    api_key: unused            # the transport needs no key
-    model: healthcare-rag-v1
-```
-
-MCP configuration:
-
-```yaml
-mcp_servers:
-  healthcare_rag:
-    command: "uv"
-    args: ["run", "--project", "<checkout>", "healthcare-rag-mcp"]
-    tools:
-      include: [ask_monograph, health]
-```
-
-For the demo, use a clean Hermes profile with memory disabled, and instruct
-the session to call `ask_monograph` and display the returned disposition,
-reason, message, and sources exactly as returned — never to add diagnosis,
-dosage, or treatment advice. The demo protocol is in `demo/README.md`.
-
-## Trust and state
-
-- Trust is staged: policy outcomes, rewrites, retrieval scores, reranker
-  scores, and generated text are untrusted candidates until exact-span
-  validation produces canonical evidence records and supported claims.
-- `answer` requires non-empty validated evidence; non-answer outcomes expose
-  no evidence.
-- The product is stateless: no conversation history, no durable memory,
-  nothing persisted.
-- Raw health queries, answers, prompts, evidence, identifiers, and secrets
-  are never logged — sanitized metadata only.
-- The semantic intent stage (where enabled) is non-blocking and
-  downward-only: it runs only on a deterministic answer and can only lower
-  authority, never upgrade it.
-
-## Module boundaries
-
-- `domain` imports nothing internal; `application` imports ports, not
-  concrete adapters; only the composition root (`bootstrap.py`) wires
-  concrete adapters and owns their lifecycle; runtime code never imports
-  `tests` or `evals`.
-- Provider SDKs live only in their named adapters (Weaviate, embedding,
-  reranking, generation); faults map to the repository-owned typed error
-  taxonomy.
-- The wheel includes the reviewed corpus and eval datasets, so the CLI and
-  offline eval also run from a non-editable install outside the checkout.
+The application is stateless. Logs and diagnostics include correlation IDs,
+stage/reason codes, durations, fingerprints, model identities, and counts —
+never raw queries, prompts, evidence text, provider output, or credentials.
+All published ports are loopback only.

@@ -1,167 +1,131 @@
 # Operations
 
-The operator runbook for the final product: Weaviate in Docker, the Python
-application on the host, one `.env` file. Everything binds to `127.0.0.1`
-only.
-
-## Prerequisites
-
-- Docker with the Compose plugin.
-- `uv` 0.12+ and Python 3.12 (uv can install it).
-- A network connection for the one-time model download and dependency sync
-  (runtime queries need no network beyond the local stack).
+The Python application runs on the host. `compose.yaml` runs one digest-pinned
+Weaviate service with loopback-only HTTP (`8080`) and gRPC (`50051`) ports.
 
 ## Setup
 
 ```bash
-cp .env.example .env                    # edit as needed; .env is git-ignored
+cp .env.example .env
 uv sync --locked
-uv run healthcare-rag models prepare    # ONE-TIME: download the pinned local
-                                        # embedding + reranker models
-docker compose up -d                    # Weaviate only (persistent volume)
-uv run healthcare-rag index sync        # build/reconcile the index (fail-closed)
+uv run healthcare-rag models prepare
+docker compose up -d --wait
+uv run healthcare-rag index --mode auto --reset
 uv run healthcare-rag doctor --format json
 ```
 
-`doctor` reports the active profile, corpus and index state, backend
-identities, and a derived `readiness.ready`. In `reference` mode, readiness
-requires the complete evaluated stack; in `auto` mode, degraded backends are
-reported explicitly.
+`models prepare` downloads only the small pinned FlashRank reranker. Embeddings
+come from an optional OpenAI-compatible HTTP endpoint. If that endpoint is not
+healthy, `index --mode auto` builds the same canonical objects without vectors
+and verifies a Weaviate BM25 index.
 
-Start the application transport:
+Start the host transport:
 
 ```bash
-uv run healthcare-rag-http --host 127.0.0.1 --port 8102
+uv run healthcare-rag serve --host 127.0.0.1 --port 8102
 ```
 
 ## Configuration
 
-`.env.example` documents every variable. The important ones:
-
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `APP_MODE` | `reference` | `reference` (evaluated stack, never downgrades) or `auto` (best available, visible degradation) |
-| `APP_MODEL_ID` | `healthcare-rag-v1` | the public model id served by `/v1/models` |
-| `HTTP_HOST` / `HTTP_PORT` | `127.0.0.1` / `8102` | the host application transport |
-| `RETRIEVAL_MODE` | `hybrid` | `hybrid` or explicit `lexical` compatibility |
-| `EMBEDDING_BACKEND` | `local` | `local` (FastEmbed), `openai-compatible`, or `http` |
-| `EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | pinned embedding model id |
-| `RERANK_BACKEND` | `local` | `local`, `external`, `external-with-local-fallback`, or `none` |
-| `RERANK_MODEL` | `Xenova/ms-marco-MiniLM-L-6-v2` | pinned reranker model id |
-| `GENERATOR` | `openai-compatible` | `openai-compatible` or `extractive` |
-| `GENERATION_BASE_URL` / `GENERATION_API_KEY` | — | any OpenAI-compatible generation endpoint (Gemini, OpenAI, local vLLM) |
-| `APP_API_KEY` | — | optional access token for the HTTP transport |
+| `APP_MODE` | `auto` | `auto` visibly resolves fallbacks; `reference` requires the full pinned path |
+| `DATA_DIR` / `DOCS_DIR` | packaged data or `data` / `data/monographs` | canonical source-of-truth paths |
+| `WEAVIATE_INDEX_MANIFEST` | unset in code; `.env.example` uses `artifacts/weaviate-index/manifest.json` | verified rebuildable index identity |
+| `WEAVIATE_HTTP_URL` / `WEAVIATE_GRPC_URL` | loopback `8080` / `50051` | Weaviate endpoints |
+| `EMBEDDING_BASE_URL` | loopback `8001` | optional pinned embedding endpoint |
+| `RERANKER_BASE_URL` | unset | optional generic HTTP reranker; local FlashRank is the auto fallback |
+| `GENERATION_API_KEY` / `GENERATION_BASE_URL` | unset | optional OpenAI-compatible generation |
+| `FLASHRANK_CACHE_DIR` | provider default; `.env.example` uses `.cache/models/flashrank` | local reranker cache |
+| `HTTP_HOST` / `HTTP_PORT` | `127.0.0.1` / `8102` | application transport |
 
-Local models cache under `EMBEDDING_CACHE_DIR` / `RERANK_CACHE_DIR`
-(default `.cache/models`); after a one-time download the stack is fully
-offline for search.
+There are exactly two application modes. Backend decisions are resolved once
+at startup, never in the middle of a request.
 
-## Docker Compose
+## Index lifecycle
 
-Exactly two Compose files:
-
-- **`docker-compose.yml`** — Weaviate only (the template's operating
-  strategy): persistent storage, BM25 and supplied-vector search, loopback
-  ports `127.0.0.1:8080` (HTTP) and `127.0.0.1:50051` (gRPC), a readiness
-  probe, no embedding/reranking/generation/application service and no
-  provider credentials.
-- **`docker-compose.models.yml`** — optional CPU model HTTP services
-  (`embedding-service` on `127.0.0.1:8001`, `reranker-service` on
-  `127.0.0.1:8002`) for users who prefer process isolation. Not required for
-  the default reviewer path, which uses in-process FastEmbed:
+The canonical corpus is `data/manifest.json`, three files under `data/chunks/`,
+and three Canadian product monographs under `data/monographs/` (518 chunks:
+Lipitor 119, metformin 54, Luxturna 345).
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.models.yml \
-  --profile embedding --profile reranking up -d
+uv run healthcare-rag index --mode auto
+uv run healthcare-rag index --mode lexical --reset
+uv run healthcare-rag index --mode hybrid --reset
 ```
 
-Both files pin images by tag **and** digest (no `latest`); defaults live in
-`.env.example`. There is no fixed Compose project name, so the baseline and
-final stacks can run side by side (`docker compose -p healthcare-rag-final
-up -d`).
+- `auto` performs one bounded embedding probe and fixes the run to hybrid or
+  lexical before writes begin.
+- `lexical` never contacts the embedding endpoint and verifies canonical
+  properties, IDs, product counts, schema, and object count.
+- `hybrid` requires the pinned embedding identity and also verifies the live
+  vector checksum.
+- `--reset` rebuilds the manifest; all modes upsert deterministic UUIDs and
+  prune orphaned objects.
+- The manifest is written atomically only after live verification succeeds.
 
-## Index
-
-The Weaviate index is a rebuildable index over the canonical corpus — never
-a source of truth. The corpus is precomputed and reviewed
-(`data/manifest.json`, `data/chunks/*.json`, `data/monographs/*.pdf`; 518
-canonical chunks: Lipitor 119, Luxturna 345, metformin 54), packed into the
-wheel.
-
-```bash
-uv run healthcare-rag index sync          # validate manifest, embed, create/
-                                          # reconcile schema, upsert, prune,
-                                          # verify count + vector checksum,
-                                          # write the index manifest
-uv run healthcare-rag index rebuild --yes # explicit destructive re-index
-                                          # (required when embedding identity
-                                          # changes)
-uv run healthcare-rag doctor --format json
-```
-
-Behavior by mode:
-
-- **hybrid** — validates the data manifest, embeds documents with the
-  configured embedder, creates/recreates the named vector schema when the
-  identity changes, upserts by deterministic UUID, prunes stale objects, and
-  verifies object count, ordered evidence IDs, and the vector checksum
-  against the manifest.
-- **lexical** — the same flow without requiring vectors (BM25-capable
-  collection), writing a lexical index manifest.
-
-The runtime verifies the pinned index manifest and fails closed on a
-missing, stale, or drifted index. No hardcoded counts: every count comes
-from `data/manifest.json`.
+Index exit codes: `0` verified, `1` typed operational failure, `2` usage error,
+`130` cancellation.
 
 ## Diagnostics
 
-All diagnostics are read-only, emit metadata only, and never log raw
-queries, prompts, evidence text, or secrets.
+```bash
+uv run healthcare-rag doctor
+uv run healthcare-rag doctor --format json
+uv run healthcare-rag models
+curl -fsS http://127.0.0.1:8102/healthz
+curl -fsS http://127.0.0.1:8102/v1/models
+```
 
-| Command | Purpose | Exit codes |
-| --- | --- | --- |
-| `uv run healthcare-rag doctor [--format json\|text]` | full health payload: profile, corpus, index, backends, readiness | 0 (health checks gate on the payload, not the code) |
-| `uv run healthcare-rag index sync` | build/reconcile/verify the index | 0 prepared / 1 not prepared |
-| `uv run healthcare-rag index rebuild --yes` | destructive re-index | 0 / 1 |
-| `uv run healthcare-rag service smoke [--format json\|text]` | content-free end-to-end probe through the real runtime | 0 answered / 2 operational failure |
+The health schema reports `app_mode`, `ready`, `answer_ready`, the immutable
+capability plan, degraded stages/reasons, corpus fingerprint/count, and
+content-free checks for index, embedding, reranking, and generation. It never
+contains a query, prompt, evidence text, provider output, key, or traceback.
 
-`/healthz` reports the active retrieval mode, embedder backend/identity or
-`disabled`, reranker backend/identity and degraded state, generation
-backend/model, and Weaviate/index state — no secrets, no content.
+`ready=true` means the configured runtime can start. `answer_ready=true` means
+factual retrieval is currently available; safety short-circuits remain usable
+when it is false. Reference mode reports not-ready when any required capability
+is absent.
 
 ## Failure recovery
 
-| Failure | Required behavior | Recovery |
+| Failure | Runtime behavior | Recovery |
 | --- | --- | --- |
-| Weaviate unavailable | typed retrieval abstention; no mid-request lexical switch | `docker compose up -d`, `index sync`, re-run `doctor` |
-| Embedding API unavailable in `hybrid` | typed retrieval abstention | restore the endpoint, or restart in `auto` mode to resolve lexical at startup |
-| Local embedding model missing in `hybrid` | startup error naming `models prepare` and the lexical alternative | `uv run healthcare-rag models prepare` |
-| External reranker unavailable | observable local learned fallback (degraded state reported) | restore the endpoint, or confirm `reranker_backend=local-fallback` in diagnostics |
-| Local reranker unavailable | startup error or explicit `RERANK_BACKEND=none` | download the model or set `RERANK_BACKEND=none` |
-| Generation unavailable | typed generation abstention | fix the key/endpoint, or restart with `GENERATOR=extractive` |
-| Exact validation fails | `abstain` | n/a (by design) |
-| Index stale/drifted | fail-closed non-ready; queries abstain | `uv run healthcare-rag index sync` (idempotent) |
-| Cancellation | propagates to the process boundary | n/a |
+| Weaviate unavailable | factual requests abstain with `retrieval_unavailable`; urgent/refused requests still short-circuit | `docker compose up -d --wait`, then re-index |
+| Embedding endpoint unavailable | auto starts/indexes BM25; reference rejects startup | restore endpoint or use auto/lexical |
+| External reranker unavailable at startup | auto selects local FlashRank and reports degradation | restore endpoint or accept visible local fallback |
+| Selected reranker fails during a request | typed retrieval abstention; no silent un-reranked result | repair the selected reranker and restart |
+| Provider unconfigured | auto uses extractive generation; reference rejects startup | configure provider or use auto |
+| Provider fails during request | typed generation abstention | repair endpoint/key and restart |
+| Index identity/count/schema drifts | hybrid/reference unavailable | `healthcare-rag index --mode hybrid --reset` |
+| Exact citation validation fails | abstain | by design |
+| Cancellation | propagates | by design |
 
-Never edit `.env` mid-request: the application resolves backends at startup
-and restarting is the only way to change the resolved profile.
+Timeout order is enforced at startup: provider/reranker SDK timeout `<` stage
+budget `<` total request budget.
 
-## Security stance
+## Verification
 
-- Every published port binds to `127.0.0.1` (loopback only); Weaviate
-  anonymous access is enabled only because nothing is reachable beyond the
-  local machine. Never publish these ports on `0.0.0.0`.
-- No keys are baked into images or the repository; provider keys are read
-  from `.env` at runtime.
-- The secret scan runs in the release gate.
-- No raw query, prompt, evidence, or identifier text is logged; the
-  application logs content-free metadata only.
-- The product retains no conversation state and persists nothing.
+```bash
+make check-fast
+make check
+make package-smoke
+make check-live
+make release-check
+make audit
+```
 
-## Wheel and packaging
+`make check-live` starts Weaviate, rebuilds and verifies the index, runs the
+opt-in live integration roster, starts the loopback HTTP transport, waits on
+`/healthz`, and runs the frozen demo rehearsal. Generated reports and logs are
+ignored under `artifacts/` and `demo/output/`.
 
-The wheel includes the canonical corpus, the manifest, and the runtime
-safety configuration, so the CLI and offline eval run from a non-editable
-install outside the checkout (`make release-check` proves this with a wheel
-smoke). Source PDFs remain repository assets; the runtime reads only the
-canonical chunks and manifest.
+## Security and privacy
+
+- Never publish the Compose or application ports on `0.0.0.0`.
+- `.env` is ignored; no credentials belong in images, Git, diagnostics, or
+  reports.
+- Weaviate anonymous access is acceptable only because all ports are loopback.
+- No conversation state is retained and the application persists no query.
+- `make secret-scan` and package/privacy tests are release gates.
+- Routine `make down` preserves the Weaviate volume.

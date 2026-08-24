@@ -5,55 +5,34 @@
 
 ## Context
 
-The original template already performed semantic retrieval: Weaviate's
-`text2vec-openai` vectorizer called the OpenAI embedding API during import
-and hybrid queries, so the baseline ran BM25 + dense hybrid with OpenAI
-embeddings and no reranking. The product decision requires measured hybrid
-retrieval, bounded query rewriting, learned reranking, and a fallback story
-that never weakens policy or exact source validation. Earlier designs
-either shipped a multi-container model platform (harder to run than the
-template) or left the learned reranker inert.
+The inherited product already used Weaviate BM25+dense hybrid retrieval but
+depended on provider coupling and had no reranker. The final submission needs a
+reviewer path that runs without hidden model containers and a strict measured
+path that never degrades silently.
 
 ## Decision
 
-1. **Hybrid is the recommended, evaluated mode.** Weaviate BM25 + dense
-   search (`alpha=0.5`) per ranked query over bounded deterministic
-   rewrites (original query mandatory and highest-weighted, at most three
-   variants), fused with weighted reciprocal-rank fusion (`k=60`, variant
-   weight 0.25) by canonical evidence ID.
-2. **Learned reranking is active in the reference profile.** A bounded
-   cross-encoder reranks the fused candidates: local in-process (default),
-   external HTTP API (optional), or external with an observable local
-   fallback when the external backend fails. `none` is an explicit
-   compatibility control, never a silent default.
-3. **BM25 lexical is an explicit compatibility mode.** `RETRIEVAL_MODE=
-   lexical` requires only Weaviate and no embedding model. It is selected
-   at startup, reported in `doctor`/`/healthz`/CLI startup, never attached
-   to hybrid metrics, and never chosen silently mid-request.
-4. **Embedding is provider-neutral.** `local` (FastEmbed), `openai-
-   compatible` API, or an optional HTTP service; the application supplies
-   vectors to Weaviate so no provider key passes through Weaviate and model
-   identity stays in the pinned index manifest.
-5. **Two explicit run modes.** `APP_MODE=reference` requires hybrid +
-   learned reranking + provider generation + a matching pinned index and
-   never downgrades (startup fails closed otherwise). `APP_MODE=auto`
-   resolves the best available backends at startup — hybrid → explicit
-   lexical, external reranker → local → none, provider → extractive — with
-   every degraded choice visible in diagnostics.
-6. **Failures map to typed abstention, never silent fallback.** A Weaviate,
-   embedding, or generation outage yields a typed non-answer; an external
-   reranker failure falls back to the evaluated local model only when
-   configured, with degraded state reported.
+1. Weaviate remains the only product retrieval store. The application supplies
+   vectors; Weaviate never owns a provider key.
+2. Bounded deterministic query variants and weighted reciprocal-rank fusion
+   preserve the untouched original query as the highest-weighted variant.
+3. Learned reranking is active. Auto selects a healthy external reranker,
+   otherwise local FlashRank, otherwise none. The selected reranker is fixed
+   for the process; a request-time outage becomes typed retrieval abstention.
+4. Embeddings come from an optional pinned HTTP endpoint. Auto resolves to
+   Weaviate BM25 when it is unavailable. Reference requires it and a matching
+   hybrid index manifest.
+5. `APP_MODE=auto` is the default and always starts with visible degraded
+   stages/reasons. `APP_MODE=reference` requires hybrid retrieval, learned
+   reranking, and provider generation and rejects startup otherwise.
+6. Lexical and hybrid index modes share canonical properties and deterministic
+   UUIDs. Hybrid additionally pins and verifies embedding identity and vectors.
 
 ## Consequences
 
-- The operating model mirrors the template: Weaviate in Docker
-  (`docker-compose.yml`), host Python application, one `.env` file;
-  optional model HTTP services only via `docker-compose.models.yml`.
-- Reference mode is the source of the semantic-retrieval metrics; the
-  lexical compatibility profile is usable but never contributes those
-  metrics.
-- Policy and exact source validation are identical in every mode and are
-  independent of optional dense inference.
-- The active reranker must actually be called in the reference profile; a
-  missing local model is an actionable startup error, never a silent skip.
+- The normal stack is host Python plus one digest-pinned Weaviate container.
+- BM25 is a product fallback, not a separately named profile and never a
+  mid-request switch.
+- Policy and exact source validation are identical in both modes.
+- Reference metrics may be claimed only from a fresh reference run; offline
+  BM25 metrics are reported separately.

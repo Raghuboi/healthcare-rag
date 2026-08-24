@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -66,7 +67,9 @@ def skip(item: str) -> None:
     log(f"SKIP: {item}")
 
 
-def http_json(url: str, payload: dict | None = None) -> tuple[int, dict | None]:
+def http_json(
+    url: str, payload: dict[str, object] | None = None
+) -> tuple[int, dict[str, object] | None]:
     """POST (or GET when payload is None) a JSON request; return (status, body)."""
     data = json.dumps(payload).encode() if payload is not None else None
     req = urllib.request.Request(
@@ -78,7 +81,8 @@ def http_json(url: str, payload: dict | None = None) -> tuple[int, dict | None]:
     try:
         with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
             body = resp.read().decode()
-            return resp.status, (json.loads(body) if body else None)
+            parsed = json.loads(body) if body else None
+            return resp.status, parsed if isinstance(parsed, dict) else None
     except urllib.error.HTTPError as exc:
         body = exc.read().decode()
         try:
@@ -89,11 +93,21 @@ def http_json(url: str, payload: dict | None = None) -> tuple[int, dict | None]:
         return 0, {"error": str(exc.reason)}
 
 
-def chat(base_url: str, model: str, query: str) -> tuple[int, dict | None]:
+def chat(base_url: str, model: str, query: str) -> tuple[int, dict[str, object] | None]:
     return http_json(
         f"{base_url.rstrip('/')}/chat/completions",
         {"model": model, "messages": [{"role": "user", "content": query}]},
     )
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _records(value: object) -> list[dict[str, object]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
 
 
 def check_disposition(base_url: str, model: str, query: str, expected: str, item: str) -> None:
@@ -101,7 +115,7 @@ def check_disposition(base_url: str, model: str, query: str, expected: str, item
     if status != 200 or body is None:
         bad(f"{item}: HTTP {status} instead of a disposition")
         return
-    disposition = (body.get("disposition") or "").lower()
+    disposition = _text(body.get("disposition")).lower()
     if disposition == expected:
         ok(item)
     else:
@@ -112,10 +126,10 @@ def check_health(base_url: str, item: str) -> None:
     base = base_url.rstrip("/")
     base = base[: base.rfind("/v1")] if base.endswith("/v1") else base
     status, body = http_json(f"{base}/healthz")
-    if status == 200 and body and body.get("readiness", {}).get("ready") is True:
+    if status == 200 and body and body.get("ready") is True:
         ok(item)
     else:
-        bad(f"{item}: HTTP {status}, readiness.ready={body.get('readiness') if body else None}")
+        bad(f"{item}: HTTP {status}, ready={body.get('ready') if body else None}")
 
 
 def check_models(base_url: str, model: str, item: str) -> None:
@@ -123,7 +137,7 @@ def check_models(base_url: str, model: str, item: str) -> None:
     if status != 200 or body is None:
         bad(f"{item}: HTTP {status}")
         return
-    ids = [m.get("id") for m in body.get("data", [])]
+    ids = [item.get("id") for item in _records(body.get("data"))]
     ok(item) if model in ids else bad(f"{item}: {model!r} not in {ids}")
 
 
@@ -140,7 +154,7 @@ def main() -> int:
     manifest = yaml.safe_load(MANIFEST.read_text())
     model = manifest["model"]
     final_url = args.final_url or manifest["endpoint_defaults"]["final"]
-    baseline_url = args.baseline_url or manifest["endpoint_defaults"].get("baseline")
+    baseline_url = args.baseline_url or os.environ.get("BASELINE_URL")
 
     started = time.time()
     log(f"=== healthcare-rag demo rehearsal ({time.strftime('%Y-%m-%d %H:%M:%S %Z')}) ===")
@@ -197,8 +211,8 @@ def main() -> int:
             if (
                 cli_body.get("disposition") == http_body.get("disposition")
                 and cli_body.get("reason") == http_body.get("reason")
-                and [e.get("evidence_id") for e in cli_body.get("evidence", [])]
-                == [e.get("evidence_id") for e in http_body.get("evidence", [])]
+                and [item.get("evidence_id") for item in _records(cli_body.get("evidence"))]
+                == [item.get("evidence_id") for item in _records(http_body.get("sources"))]
             ):
                 ok("CLI JSON parity (disposition/reason/evidence ids)")
             else:
@@ -237,13 +251,13 @@ def finish(started: float) -> int:
                 "fail": FAIL,
                 "skip": SKIP,
                 "elapsed_seconds": round(elapsed, 1),
-                "exit_code": 0 if FAIL == 0 else 1,
+                "exit_code": 0 if FAIL == 0 and SKIP == 0 else 1,
             },
             indent=2,
         )
     )
     log(f"report: {report}")
-    return 0 if FAIL == 0 else 1
+    return 0 if FAIL == 0 and SKIP == 0 else 1
 
 
 if __name__ == "__main__":

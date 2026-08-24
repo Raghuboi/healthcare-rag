@@ -28,9 +28,9 @@ evidence unit:
   never by chunk ID, so it survives chunking and index changes.
 - **The baseline is tracked and review-gated.** `make eval` regenerates the
   report; `make verify-baseline` fails on any fingerprint, hard-gate,
-  metric, count, or known-miss drift; `make eval-accept` is the explicit
-  command that writes new accepted bytes after human review. Ordinary runs
-  never update the baseline.
+  metric, count, or known-miss drift; `healthcare-rag eval eval-accept` is
+  the explicit command that writes new accepted bytes after human review.
+  Ordinary runs never update the baseline.
 - **Blind holdouts are frozen.** Retrieval holdouts v1/v2/v3 and the
   behavior holdout are measured once and never tuned; the fingerprint gate
   fails on any query leak into a development dataset or the route bank.
