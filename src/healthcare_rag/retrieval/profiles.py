@@ -16,7 +16,7 @@ Two profiles form the retrieval vocabulary of the product:
   the outer weighted-RRF constants over the original and rewritten query
   searches, and the bounded ``final_depth <= rerank_depth <= candidate_depth``
   ladder. Values were tuned on the development suite only and locked by
-  promotion evidence. The rerank stage (F010) blends the normalized learned
+  promotion evidence. The rerank stage blends the normalized learned
   score with a linear position prior over the fused order
   (``rerank_blend_weight``/``rerank_blend_mode``), protects an exact
   high-confidence top hit from demotion below the citation floor
@@ -145,7 +145,7 @@ class WeaviateHybridRerankedProfileV1(StrictModel):
     candidate_depth: int = Field(gt=0)
     rerank_depth: int = Field(default=8, gt=0)
     final_depth: int = Field(default=4, gt=0)
-    # Learned-reranking blend and diversity contract (F010): the rerank stage
+    # Learned-reranking blend and diversity contract: the rerank stage
     # blends the normalized learned score with a linear position prior over
     # the fused order, protects an exact high-confidence top hit from being
     # demoted below the citation floor (final_depth), and bounds evidence
