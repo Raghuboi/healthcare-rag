@@ -1,2 +1,0 @@
-# Compatibility installer only. pyproject.toml and uv.lock are authoritative.
--e .
