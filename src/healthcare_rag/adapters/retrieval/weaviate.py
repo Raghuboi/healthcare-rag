@@ -822,10 +822,10 @@ class WeaviateHybridRetriever:
         self._planner = planner
         self._expected_object_count = expected_object_count
         self._schema = schema if schema is not None else MonographEvidenceSchema()
-        self._embedder = (
-            embedder
-            if embedder is not None
-            else TEIEmbedder(
+        if embedder is not None:
+            self._embedder = embedder
+        elif config.embedding_base_url is not None:
+            self._embedder = TEIEmbedder(
                 config.embedding_base_url,
                 # One retry owner per dependency: the adapter's bounded
                 # RetryBudget loop is the ONLY retry layer for transient
@@ -834,7 +834,8 @@ class WeaviateHybridRetriever:
                 max_retries=0,
                 timeout=config.timeout_seconds,
             )
-        )
+        else:
+            raise ValueError("hybrid retrieval requires a configured embedding endpoint")
         self._gateway = gateway
         self._closed = False
         #: Bounded transient-retry budget (from the degradation config);

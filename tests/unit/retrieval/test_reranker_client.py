@@ -17,6 +17,30 @@ def test_parse_rerank_response_reorders_into_input_order() -> None:
     assert _parse_rerank_response(payload, 3) == (0.1, 0.5, 0.9)
 
 
+class _EmptyBodyResponse:
+    """Minimal ``urlopen`` response with an empty 200 body (TEI /health)."""
+
+    def __enter__(self) -> _EmptyBodyResponse:
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+    def read(self) -> bytes:
+        return b""
+
+
+def test_health_accepts_tei_empty_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    """TEI 1.9.3 /health answers 200 with an empty body; that is a healthy signal."""
+
+    def _fake_urlopen(_request: object, timeout: float = 0.0) -> _EmptyBodyResponse:
+        del _request, timeout
+        return _EmptyBodyResponse()
+
+    monkeypatch.setattr("urllib.request.urlopen", _fake_urlopen)
+    assert TEIRerankClient("http://127.0.0.1:8002").health() == {}
+
+
 def test_verify_reranker_identity_accepts_the_pin_and_rejects_drift() -> None:
 
     class _FakeInfoClient(TEIRerankClient):

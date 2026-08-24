@@ -89,7 +89,12 @@ class HttpRerankClient:
         for attempt in range(self._max_retries + 1):
             try:
                 with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                    return json.loads(response.read().decode("utf-8"))
+                    text = response.read().decode("utf-8")
+                    # TEI's /health answers 200 with an empty body; that is a
+                    # healthy signal, not a malformed payload.
+                    if not text.strip():
+                        return {}
+                    return json.loads(text)
             except urllib.error.HTTPError as error:
                 if error.code in (429, 500, 502, 503, 504) and attempt < self._max_retries:
                     last_error = error

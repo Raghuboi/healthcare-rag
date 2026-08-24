@@ -66,6 +66,8 @@ def parse_health_payload(payload: object) -> HealthPayload:
 
 
 def _embedding_check(settings: Settings) -> tuple[bool, HealthCheck]:
+    if settings.embedding_base_url is None:
+        return False, HealthCheck(status="unavailable", detail="not-configured")
     client = TEIEmbedder(
         settings.embedding_base_url,
         max_retries=0,

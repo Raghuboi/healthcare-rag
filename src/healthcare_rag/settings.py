@@ -82,7 +82,10 @@ class Settings(BaseSettings):
     # Weaviate retrieval endpoints (compose stack overrides these).
     weaviate_http_url: str = "http://127.0.0.1:8080"
     weaviate_grpc_url: str = "127.0.0.1:50051"
-    embedding_base_url: str = "http://127.0.0.1:8001"
+    # Optional TEI embedding endpoint. Blank/absent env means NOT configured:
+    # the runtime then skips probing and degrades to Weaviate BM25 in auto
+    # mode (reference rejects startup), per the compose .env.example contract.
+    embedding_base_url: str | None = "http://127.0.0.1:8001"
     embedding_reported_model_id: str = EMBEDDING_MODEL_ID
     weaviate_collection: str = COLLECTION_NAME
     weaviate_timeout_seconds: float = Field(default=8.0, gt=0)
@@ -101,6 +104,7 @@ class Settings(BaseSettings):
     hybrid_variant_weight: float = Field(default=0.25, gt=0, le=1.0)
 
     # Learned reranking: external generic HTTP client or local FlashRank.
+    # Blank/absent env means NOT configured (auto falls back to FlashRank).
     reranker_base_url: str | None = None
     # Bounded client timeout; must sit below the retrieval stage budget.
     reranker_timeout_seconds: float = Field(default=5.0, gt=0)
@@ -123,6 +127,19 @@ class Settings(BaseSettings):
         """Reject non-finite weights and timeouts before any arithmetic."""
         if not math.isfinite(value):
             raise ValueError("weights and timeouts must be finite")
+        return value
+
+    @field_validator("embedding_base_url", "reranker_base_url", mode="before")
+    @classmethod
+    def _blank_endpoint_is_unset(cls, value: object) -> object:
+        """Treat blank endpoint env values as unset.
+
+        The compose .env.example ships blank EMBEDDING_BASE_URL and
+        RERANKER_BASE_URL so auto mode never probes services the reviewer
+        did not select; an empty string must not become a malformed URL.
+        """
+        if isinstance(value, str) and not value.strip():
+            return None
         return value
 
     def build_weaviate_index_config(self) -> WeaviateIndexConfig:

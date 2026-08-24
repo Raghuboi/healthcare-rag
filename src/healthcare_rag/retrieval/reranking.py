@@ -43,7 +43,7 @@ from healthcare_rag.domain.strict import StrictModel
 from healthcare_rag.retrieval.candidates import EVIDENCE_ID_MAX, EVIDENCE_ID_MIN
 from healthcare_rag.retrieval.diversity import select_diverse
 
-#: Pinned reranker identity served by the compose stack (compose.yaml
+#: Pinned reranker identity served by the compose stack (docker-compose.yml
 #: ``reranker-service``; TEI cross-encoder). The revision is the immutable
 #: HF revision the service pins; the profile references this identity so the
 #: rerank stage is reproducible.

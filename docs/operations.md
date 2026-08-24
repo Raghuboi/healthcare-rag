@@ -1,6 +1,6 @@
 # Operations
 
-The Python application runs on the host. `compose.yaml` runs one digest-pinned
+The Python application runs on the host. `docker-compose.yml` runs one digest-pinned
 Weaviate service with loopback-only HTTP (`8080`) and gRPC (`50051`) ports.
 
 ## Setup

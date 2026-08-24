@@ -41,7 +41,7 @@ mutation-probes:
 secret-scan:
 	@matches=$$(git grep -nIE \
 		'(api[_-]?key|token|password|secret)[[:space:]]*[:=][[:space:]]*[^[:space:]#]{16,}' \
-		-- 'src/**' 'evals/**' 'compose.yaml' '.env.example' || true); \
+		-- 'src/**' 'evals/**' 'docker-compose.yml' '.env.example' || true); \
 	if [[ -n "$$matches" ]]; then \
 		printf '%s\n' "$$matches"; echo 'FAIL: credential-like value found'; exit 1; \
 	else echo 'secret scan: clean'; fi

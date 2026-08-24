@@ -128,16 +128,20 @@ async def probe_capabilities(
     """
     from healthcare_rag.adapters.retrieval.weaviate import build_gateway
 
-    embedder = TEIEmbedder(
-        settings.embedding_base_url,
-        max_retries=0,
-        timeout=min(settings.weaviate_timeout_seconds, 2.0),
-    )
-    try:
-        embedding_info = await asyncio.to_thread(embedder.info)
-        embedding_healthy = embedding_info.get("model_id") == settings.embedding_reported_model_id
-    except WeaviateIndexError:
-        embedding_healthy = False
+    embedding_healthy = False
+    if settings.embedding_base_url is not None:
+        embedder = TEIEmbedder(
+            settings.embedding_base_url,
+            max_retries=0,
+            timeout=min(settings.weaviate_timeout_seconds, 2.0),
+        )
+        try:
+            embedding_info = await asyncio.to_thread(embedder.info)
+            embedding_healthy = (
+                embedding_info.get("model_id") == settings.embedding_reported_model_id
+            )
+        except WeaviateIndexError:
+            embedding_healthy = False
     try:
         manifest = settings.weaviate_manifest()
     except ManifestMismatchError:

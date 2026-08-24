@@ -388,6 +388,34 @@ class TestLexicalIndexMode:
         assert "retrieval: bm25" in text
         assert f"degradation: {REASON_EMBEDDING_UNHEALTHY}" in text
 
+    def test_auto_with_blank_embedding_url_selects_lexical_without_probing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A blank EMBEDDING_BASE_URL selects lexical and never probes the network.
+
+        The compose .env.example ships EMBEDDING_BASE_URL= blank so auto mode
+        does not probe services the reviewer did not select.
+        """
+        gateway = FakeGateway()
+        _set_synthetic_env(tmp_path, monkeypatch)
+        monkeypatch.setattr(index_command, "build_gateway", lambda config: gateway)
+        monkeypatch.setenv("EMBEDDING_BASE_URL", "")
+
+        def _must_not_probe(*args: object, **kwargs: object) -> object:
+            raise AssertionError("blank embedding endpoint must not be probed")
+
+        monkeypatch.setattr("urllib.request.urlopen", _must_not_probe)
+        manifest = _manifest_path(tmp_path)
+        code, out, err = _run_index(
+            ["--mode", "auto", "--format", "json", "--manifest", manifest], capsys
+        )
+        assert code == 0, err
+        payload = json.loads(out)
+        assert payload["mode"] == "lexical"
+        assert payload["embedding_available"] is False
+        assert payload["degradation"] == REASON_EMBEDDING_UNHEALTHY
+        assert all(vector is None for _props, vector in gateway.objects.values())
+
     def test_hybrid_down_or_wrong_fails_closed_exit_1(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:

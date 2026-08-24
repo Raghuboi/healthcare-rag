@@ -201,15 +201,22 @@ def run_index(
             "hybrid index mode requires a verified embedding service; start the "
             "embedding service or run with --mode lexical"
         )
+    base_url = config.embedding_base_url
+    if mode == "hybrid" and base_url is None:
+        raise EmbeddingServiceError(
+            "hybrid index mode requires a configured embedding service; "
+            "set EMBEDDING_BASE_URL or run with --mode lexical"
+        )
     corpus_manifest, records = load_corpus(data_dir, docs_dir)
     embedder = TEIEmbedder(
-        config.embedding_base_url,
+        # Inert in lexical mode: the embedding service is never contacted.
+        base_url or "http://127.0.0.1:8001",
         max_retries=config.max_retries,
         timeout=config.timeout_seconds,
     )
     if mode == "hybrid":
         embedding_model_id = _probe_embedding(
-            embedder, config.embedding_base_url, config.embedding_reported_model_id
+            embedder, base_url or "http://127.0.0.1:8001", config.embedding_reported_model_id
         )
         vectors = embed_corpus(
             records, embedder, batch_size=config.batch_size, should_cancel=should_cancel
@@ -394,19 +401,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Auto: one bounded startup probe decides the mode once — hybrid
         # when the embedding service is available, otherwise lexical with
         # the machine-readable degradation reason. No mid-operation switch.
-        probe = TEIEmbedder(
-            config.embedding_base_url,
-            max_retries=_AUTO_PROBE_MAX_RETRIES,
-            timeout=_AUTO_PROBE_TIMEOUT_SECONDS,
-        )
-        if _probe_embedding_bounded(probe, settings.embedding_reported_model_id) is None:
+        # A blank/unset EMBEDDING_BASE_URL selects lexical without probing.
+        if config.embedding_base_url is None:
             mode = "lexical"
             embedding_available = False
             degradation = REASON_EMBEDDING_UNHEALTHY
         else:
-            mode = "hybrid"
-            embedding_available = True
-            degradation = None
+            probe = TEIEmbedder(
+                config.embedding_base_url,
+                max_retries=_AUTO_PROBE_MAX_RETRIES,
+                timeout=_AUTO_PROBE_TIMEOUT_SECONDS,
+            )
+            if _probe_embedding_bounded(probe, settings.embedding_reported_model_id) is None:
+                mode = "lexical"
+                embedding_available = False
+                degradation = REASON_EMBEDDING_UNHEALTHY
+            else:
+                mode = "hybrid"
+                embedding_available = True
+                degradation = None
     try:
         payload = run_index(
             mode=mode,

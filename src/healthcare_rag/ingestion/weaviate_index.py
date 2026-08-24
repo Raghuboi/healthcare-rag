@@ -248,7 +248,8 @@ class WeaviateIndexConfig(StrictModel):
 
     weaviate_http_url: str = "http://127.0.0.1:8080"
     weaviate_grpc_url: str = "127.0.0.1:50051"
-    embedding_base_url: str = "http://127.0.0.1:8001"
+    # None means the embedding service is not configured (see Settings).
+    embedding_base_url: str | None = "http://127.0.0.1:8001"
     embedding_reported_model_id: str = EMBEDDING_MODEL_ID
     batch_size: int = Field(default=8, ge=1, le=64)
     max_retries: int = Field(default=3, ge=0, le=10)
@@ -257,8 +258,10 @@ class WeaviateIndexConfig(StrictModel):
 
     @field_validator("weaviate_http_url", "embedding_base_url")
     @classmethod
-    def _http_urls(cls, value: str) -> str:
-        """Require http(s) URLs with no trailing slash."""
+    def _http_urls(cls, value: str | None) -> str | None:
+        """Require http(s) URLs with no trailing slash; None stays unset."""
+        if value is None:
+            return None
         if not value.startswith(("http://", "https://")):
             raise ValueError("urls must start with http:// or https://")
         return value.rstrip("/")
@@ -466,7 +469,12 @@ class TEIEmbedder:
         for attempt in range(self._max_retries + 1):
             try:
                 with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                    return json.loads(response.read().decode("utf-8"))
+                    text = response.read().decode("utf-8")
+                    # TEI's /health answers 200 with an empty body; that is a
+                    # healthy signal, not a malformed payload.
+                    if not text.strip():
+                        return {}
+                    return json.loads(text)
             except urllib.error.HTTPError as error:
                 if error.code in (429, 500, 502, 503, 504) and attempt < self._max_retries:
                     last_error = error
