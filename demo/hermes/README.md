@@ -1,4 +1,4 @@
-# Hermes before/after demo harness (A18 / F018)
+# Hermes before/after demo harness
 
 The demo shows one frozen query through two Hermes sessions:
 
@@ -28,7 +28,7 @@ See `queries.md` for the full candidate table and supporting queries.
 
 ```bash
 # from the final tree's repo root (compose.yaml is read-only; env overrides only)
-export MODELS_DIR=/home/raghuboi/ai-runtimes/onnx-models   # REQUIRED (see compose)
+export MODELS_DIR="$HOME/.cache/healthcare-rag/models"   # REQUIRED (see compose)
 export HTTP_PORT=8102                                       # recording port; default 8081
 docker compose up -d                                        # weaviate, embedding, reranker, app transport
 curl -s http://127.0.0.1:8102/healthz                       # ready: true, profile weaviate-hybrid-reranked-v1
@@ -76,7 +76,7 @@ recording session.
    `curl /v1/models` for both endpoints and `curl /healthz` (model ids
    `healthcare-rag-monograph-v1` vs `healthcare-rag-template-v0`).
 4. **Prewarmed stack**: models cached (`~/.cache/huggingface`,
-   `/home/raghuboi/ai-runtimes/onnx-models`), embedding + reranker healthy,
+   `$MODELS_DIR`), embedding + reranker healthy,
    Weaviate object count 518 == corpus manifest, index fingerprint
    `a1efae6e…` (from `/healthz`) before recording starts.
 5. **No downloads during recording**: no `docker compose build`, no

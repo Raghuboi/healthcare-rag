@@ -625,7 +625,7 @@ class WeaviateIndexManager:
 
     @property
     def gateway(self) -> WeaviateGateway:
-        """The live gateway this manager operates on (tests/F009 wiring)."""
+        """The live gateway this manager operates on (test wiring)."""
         return self._gateway
 
     def close(self) -> None:

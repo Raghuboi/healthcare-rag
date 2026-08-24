@@ -200,9 +200,8 @@ http://127.0.0.1:8081/v1/chat/completions -H 'Content-Type: application/json'
 
 ---
 
-## Before/after demo harness (F018 — fold-in section)
+## Before/after demo harness
 
-> **Sibling-lane note (F017 rewrite):** this section was appended by the F018
 > lane; fold it into the rewritten file. It documents the demo harness that
 > lives in `demo/hermes/` (final side, this branch) and
 > `demo/baseline-adapter/` (baseline side, branch
@@ -232,6 +231,6 @@ code; `git diff 08b987b..demo/baseline-openai-adapter --stat` shows only
 The adapter answers a typed 503 rather than ever fabricating a baseline
 answer (empty prerecorded slots fail closed).
 
-**Live stack env:** `MODELS_DIR=/home/raghuboi/ai-runtimes/onnx-models` is
+**Live stack env:** `MODELS_DIR` must point at your local models directory (e.g. `$HOME/.cache/healthcare-rag/models`) — it is
 required for compose commands; the recording port for the final transport is
 `HTTP_PORT=8102` (default `8081`).

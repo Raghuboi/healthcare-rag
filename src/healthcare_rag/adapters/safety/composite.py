@@ -23,7 +23,7 @@ reviewed deterministic policy with the non-blocking semantic classifier:
    the embedder (the pinned local encoder by default, an HTTP embedder when
    an embedding-service URL is configured, or any caller-provided
    ``SyncTextEmbedder``), and returns the composite. The composition root
-   (``bootstrap.py``) is frozen until P007, so nothing wires this into the
+   (``bootstrap.py``) is wired by the runtime when semantic safety is enabled; the composite itself never imports bootstrap, so
    runtime yet — the factory is the seam.
 """
 

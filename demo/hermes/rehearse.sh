@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hermes before/after rehearsal matrix (A18/F018).
+# Hermes before/after rehearsal matrix.
 #
 # Exercises the FINAL side (and, when running, the BASELINE side) of the
 # before/after demo against the live stack and prints PASS/FAIL per matrix
