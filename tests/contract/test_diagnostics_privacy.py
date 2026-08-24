@@ -109,4 +109,3 @@ def test_semantic_safety_hermetic_classifier_never_degraded(
     monkeypatch.delenv("EMBEDDING_SERVICE_URL", raising=False)
     payload = build_health_payload(Settings())
     assert "semantic_safety" not in payload.degradation.degraded_stages
->>>>>>> origin/agent/final-ownership-pass
