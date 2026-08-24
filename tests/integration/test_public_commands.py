@@ -632,24 +632,49 @@ def test_history_list_and_clear_commands(
         ),
     )
 
-    code, out, _err = _run_cli(["history", "list", "--session", "demo"], monkeypatch, capsys)
+    code, out, _err = _run_cli(["history", "list", "demo"], monkeypatch, capsys)
     assert code == 0
     assert "user: What is the storage instruction for Lipitor?" in out
     assert "assistant: Store between 15 and 30 degrees Celsius." in out
 
-    code, out, _err = _run_cli(
-        ["history", "list", "--session", "demo", "--format", "json"], monkeypatch, capsys
-    )
+    code, out, _err = _run_cli(["history", "list", "demo", "--format", "json"], monkeypatch, capsys)
     assert code == 0
     assert json.loads(out)[0] == {
         "role": "user",
         "text": "What is the storage instruction for Lipitor?",
     }
 
-    code, out, _err = _run_cli(["history", "clear", "--session", "demo"], monkeypatch, capsys)
+    code, out, _err = _run_cli(["history", "clear", "demo"], monkeypatch, capsys)
     assert code == 0
     assert "cleared" in out.casefold()
     assert not path.exists()
+
+
+def test_history_list_without_session_lists_sessions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Bare ``history list`` prints session names and turn counts (metadata only)."""
+    monkeypatch.setenv("HEALTHCARE_RAG_HISTORY_DIR", str(tmp_path / "history"))
+    append_exchange(
+        history_path("alpha", root=tmp_path / "history"),
+        (),
+        (HistoryEntry(role="user", text="q1"), HistoryEntry(role="assistant", text="a1")),
+    )
+    append_exchange(
+        history_path("beta", root=tmp_path / "history"),
+        (),
+        (HistoryEntry(role="user", text="q2"), HistoryEntry(role="assistant", text="a2")),
+    )
+
+    code, out, _err = _run_cli(["history", "list"], monkeypatch, capsys)
+    assert code == 0
+    assert "alpha (2 turns)" in out
+    assert "beta (2 turns)" in out
+    assert "q1" not in out  # metadata only, never turn content
+
+    code, out, _err = _run_cli(["history", "list", "--format", "json"], monkeypatch, capsys)
+    assert code == 0
+    assert json.loads(out) == [{"session": "alpha", "turns": 2}, {"session": "beta", "turns": 2}]
 
 
 def test_history_and_chat_reject_unsafe_session_names(
@@ -657,10 +682,14 @@ def test_history_and_chat_reject_unsafe_session_names(
 ) -> None:
     """Path-traversal session names fail closed with a content-free error."""
     monkeypatch.setenv("HEALTHCARE_RAG_HISTORY_DIR", str(tmp_path / "history"))
-    code, _out, err = _run_cli(["history", "list", "--session", "../x"], monkeypatch, capsys)
+    code, _out, err = _run_cli(["history", "list", "../x"], monkeypatch, capsys)
     assert code == 2
     assert "error:" in err
     assert not (tmp_path / "x.json").exists()
+
+    code, _out, err = _run_cli(["history", "clear", "a/b"], monkeypatch, capsys)
+    assert code == 2
+    assert "error:" in err
 
     code, _out, err = _run_cli(["chat", "--session", "a/b"], monkeypatch, capsys)
     assert code == 2

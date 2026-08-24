@@ -8,8 +8,8 @@ The reviewer surface is eight host-Python commands:
 - ``healthcare-rag chat [--session NAME] [--no-history]`` — the interactive
   loop with bounded conversational continuity and (with ``--session``) safe
   local history;
-- ``healthcare-rag history list|clear --session NAME`` — inspect or remove a
-  session's stored local history;
+- ``healthcare-rag history list [SESSION] | clear SESSION`` — list sessions
+  (or one session's turns) and remove a session's stored local history;
 - ``healthcare-rag doctor [--format json]`` — diagnostics (profile, corpus,
   index, model, service; the versioned payload from
   :mod:`healthcare_rag.cli.health`);
@@ -59,10 +59,12 @@ from healthcare_rag.domain.reasons import ReasonCode
 from healthcare_rag.domain.requests import ConversationTurn, UserRequest
 from healthcare_rag.history import (
     MAX_TURNS,
+    SESSION_NAME_RE,
     HistoryEntry,
     append_exchange,
     clear_history,
     history_path,
+    history_root,
     load_history,
     validate_session_name,
 )
@@ -331,37 +333,72 @@ def _run_chat(rest: list[str]) -> None:
     _execute(None, settings, args.format, session=args.session, no_history=args.no_history)
 
 
+def _print_session_turns(session: str, output_format: str) -> None:
+    """Print one session's stored turns; content-safe failures exit 2."""
+    try:
+        validate_session_name(session)
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
+    try:
+        entries = load_history(history_path(session))
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
+    if output_format == "json":
+        print(json.dumps([entry.model_dump(mode="json") for entry in entries], sort_keys=True))
+    else:
+        for entry in entries:
+            print(f"{entry.role}: {entry.text}")
+
+
+def _print_sessions(output_format: str) -> None:
+    """List session names and turn counts (metadata only, never turn content)."""
+    root = history_root()
+    if not root.is_dir():
+        if output_format == "json":
+            print("[]")
+        return
+    sessions: list[dict[str, object]] = []
+    for path in sorted(root.glob("*.json")):
+        if SESSION_NAME_RE.fullmatch(path.stem) is None:
+            continue
+        try:
+            count: int | str = len(load_history(path))
+        except ValueError:
+            count = "?"
+        sessions.append({"session": path.stem, "turns": count})
+    if output_format == "json":
+        print(json.dumps(sessions, sort_keys=True))
+    else:
+        for item in sessions:
+            print(f"{item['session']} ({item['turns']} turns)")
+
+
 def _run_history(rest: list[str]) -> None:
-    """List or clear one session's stored local history (content-safe failures)."""
+    """List sessions or one session's turns; clear one session (content-safe)."""
     parser = argparse.ArgumentParser(prog="healthcare-rag history")
     sub = parser.add_subparsers(dest="action", required=True)
-    list_parser = sub.add_parser("list", help="List a session's stored turns")
-    list_parser.add_argument("--session", required=True, help="Session name")
+    list_parser = sub.add_parser("list", help="List sessions, or one session's turns")
+    list_parser.add_argument("session", nargs="?", help="Session name (omit to list sessions)")
     list_parser.add_argument("--format", choices=("text", "json"), default="text")
     clear_parser = sub.add_parser("clear", help="Remove a session's stored history")
-    clear_parser.add_argument("--session", required=True, help="Session name")
+    clear_parser.add_argument("session", help="Session name")
     args = parser.parse_args(rest)
     logging.basicConfig(level=logging.WARNING)
+    if args.action == "list":
+        if args.session:
+            _print_session_turns(args.session, args.format)
+        else:
+            _print_sessions(args.format)
+        raise SystemExit(0)
     try:
         session = validate_session_name(args.session)
     except ValueError as error:
         print(f"error: {error}", file=sys.stderr)
         raise SystemExit(2) from error
-    path = history_path(session)
-    if args.action == "clear":
-        clear_history(path)
-        print(f"cleared: {session}")
-        raise SystemExit(0)
-    try:
-        entries = load_history(path)
-    except ValueError as error:
-        print(f"error: {error}", file=sys.stderr)
-        raise SystemExit(2) from error
-    if args.format == "json":
-        print(json.dumps([entry.model_dump(mode="json") for entry in entries], sort_keys=True))
-    else:
-        for entry in entries:
-            print(f"{entry.role}: {entry.text}")
+    clear_history(history_path(session))
+    print(f"cleared: {session}")
     raise SystemExit(0)
 
 
