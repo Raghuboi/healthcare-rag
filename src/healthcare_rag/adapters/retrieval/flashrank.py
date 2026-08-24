@@ -134,11 +134,17 @@ class FlashRankReranker:
                 "flashrank is not installed; add the flashrank dependency or "
                 "configure an external reranker"
             ) from error
-        self._ranker = ranker_cls(
-            model_name=self._model_name,
-            max_length=self._max_length,
-            cache_dir=self._cache_dir,
-        )
+        if self._cache_dir is None:
+            self._ranker = ranker_cls(
+                model_name=self._model_name,
+                max_length=self._max_length,
+            )
+        else:
+            self._ranker = ranker_cls(
+                model_name=self._model_name,
+                max_length=self._max_length,
+                cache_dir=self._cache_dir,
+            )
         return self._ranker
 
     async def rerank(self, query: str, texts: tuple[str, ...]) -> tuple[float, ...]:

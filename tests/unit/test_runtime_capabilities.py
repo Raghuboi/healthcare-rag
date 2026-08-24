@@ -21,6 +21,7 @@ from collections.abc import Sequence
 
 import pytest
 
+from healthcare_rag.adapters.retrieval import flashrank as flashrank_module
 from healthcare_rag.adapters.retrieval.flashrank import (
     FlashRankReranker,
     flashrank_available,
@@ -163,8 +164,8 @@ class _FakeResponse:
     def __enter__(self) -> _FakeResponse:
         return self
 
-    def __exit__(self, *args: object) -> bool:
-        return False
+    def __exit__(self, *args: object) -> None:
+        return None
 
 
 class TestHttpRerankClient:
@@ -224,7 +225,7 @@ class TestHttpRerankClient:
 
 class TestFlashRankReranker:
     @pytest.mark.asyncio
-    async def test_maps_scores_to_input_order(self) -> None:
+    async def test_maps_scores_to_input_order(self, monkeypatch: pytest.MonkeyPatch) -> None:
         class _FakeRanker:
             def __init__(self) -> None:
                 self.calls = 0
@@ -247,9 +248,22 @@ class TestFlashRankReranker:
         assert await adapter.rerank("storage", ()) == ()
         assert ranker.calls == 1
 
-        if not flashrank_available():
-            with pytest.raises(RuntimeError, match="flashrank is not installed"):
-                await FlashRankReranker().rerank("storage", ("a" * 24,))
+        created: list[dict[str, object]] = []
+
+        class _RankerFactory:
+            def __init__(self, **kwargs: object) -> None:
+                created.append(kwargs)
+
+        class _Module:
+            Ranker = _RankerFactory
+
+        monkeypatch.setattr(flashrank_module, "_flashrank_module", lambda: _Module())
+        loaded = FlashRankReranker()._load_ranker()
+        assert isinstance(loaded, _RankerFactory)
+        assert created == [
+            {"model_name": "ms-marco-TinyBERT-L-2-v2", "max_length": 128}
+        ]
+        assert flashrank_available()
 
 
 class TestWeaviateBM25Retriever:
