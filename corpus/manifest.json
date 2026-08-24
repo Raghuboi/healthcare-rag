@@ -1,5 +1,5 @@
 {
-  "corpus_fingerprint": "5af14e8e648622bc0d406e4cd6f14a872f4778819e48cb4b1a99ad654e4ca09d",
+  "corpus_fingerprint": "e4abef3b4c067d89c3537ecd1c47665081c8d78fd2217870ae9fc1745d2eec3c",
   "index_fingerprint": {
     "chunk_overlap": 64,
     "chunk_target": 512,
@@ -19,7 +19,7 @@
       "source_sha256": "7442c42def04276299a0a533f8626d11c76f2dfa00841b27a65300ddf036a382"
     },
     "luxturna": {
-      "chunk_count": 444,
+      "chunk_count": 345,
       "chunker_fingerprint": "hybrid-1",
       "file": "chunks/chunks_luxturna.json",
       "parser_fingerprint": "docling-2",

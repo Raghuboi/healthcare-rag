@@ -10,7 +10,7 @@ healthy afterwards with ``make demo-ready``:
     WEAVIATE_LIVE_TESTS=1 uv run pytest tests/integration/test_resilience_live.py -q
 
 The base commit ec7da07 ships the two-product corpus (173 chunks) while the
-live collection may serve a newer three-product corpus (617 objects), so
+live collection serves the filtered three-product corpus (518 objects), so
 these tests exercise the adapter/service path with ``expected_object_count``
 unset (schema identity still gates open) and assert the app-level startup
 fail-closed behavior separately. Every scenario captures real outputs: the

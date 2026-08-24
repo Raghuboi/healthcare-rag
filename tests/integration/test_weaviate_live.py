@@ -3,10 +3,10 @@
 These tests run ONLY when ``WEAVIATE_LIVE_TESTS=1`` (the default suite never
 requires Docker). They exercise the full F006 contract against the running
 compose stack (Weaviate 1.39.0 + TEI Qwen3-Embedding-0.6B on the loopback
-ports): real embedding of the 173 canonical chunks, create -> reconcile twice
-(idempotent) -> prune -> verify, a hybrid query through the adapter with
-typed candidates, a Weaviate container restart followed by another query,
-and the stale-schema failure path on scratch collections.
+ports): real embedding of the canonical three-product chunks, create ->
+reconcile twice (idempotent) -> prune -> verify, a hybrid query through the
+adapter with typed candidates, a Weaviate container restart followed by
+another query, and the stale-schema failure path on scratch collections.
 
 Run from the repository root with the stack up:
     WEAVIATE_LIVE_TESTS=1 uv run pytest tests/integration/test_weaviate_live.py -q
@@ -55,8 +55,12 @@ pytestmark = pytest.mark.skipif(
 CONFIG = WeaviateIndexConfig()
 DATA_DIR = REPO_ROOT / "corpus"
 DOCS_DIR = DATA_DIR / "sources"
-EXPECTED_COUNTS = {"lipitor": 119, "metformin": 54}
-EXPECTED_TOTAL = 173
+_CORPUS_MANIFEST, _CORPUS_RECORDS = load_corpus(DATA_DIR, DOCS_DIR)
+EXPECTED_COUNTS = {
+    product.value: sum(1 for record in _CORPUS_RECORDS if record.product.value == product.value)
+    for product in Product
+}
+EXPECTED_TOTAL = len(_CORPUS_RECORDS)
 
 
 def _gateway():

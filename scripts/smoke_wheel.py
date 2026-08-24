@@ -167,10 +167,11 @@ def smoke_wheel(wheel: Path) -> list[str]:
         if (
             doctor.get("prepared") is not True
             or doctor.get("corpus_present") is not True
-            or doctor.get("evidence_count") != 173
-            or doctor.get("product_chunk_counts") != {"lipitor": 119, "metformin": 54}
+            or doctor.get("evidence_count") != 518
+            or doctor.get("product_chunk_counts")
+            != {"lipitor": 119, "luxturna": 345, "metformin": 54}
             or doctor.get("corpus_fingerprint")
-            != "5157308ee9da85f8587341ebb13d7ca4095f3f7db055d7d7c7913cea937d4716"
+            != "e4abef3b4c067d89c3537ecd1c47665081c8d78fd2217870ae9fc1745d2eec3c"
         ):
             raise RuntimeError(
                 f"wheel doctor did not report packaged BM25 corpus honestly: {doctor}"
