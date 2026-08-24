@@ -19,11 +19,19 @@ Read root AGENTS first.
 
 ```bash
 uv run pytest tests/unit/ingestion -q
-# Convert a reviewed legacy file (e.g. restored from git history) to the canonical corpus:
-uv run healthcare-rag-migrate-chunks /tmp/legacy-lipitor.json docs/lipitor.pdf /tmp/out.json \
-  --product lipitor --map-output /tmp/migration-map-lipitor.json --manifest-output /tmp/manifest.json
+# One-command Weaviate index (host Python): load / create-or-reconcile /
+# embed-if-capable / upsert-prune / count+identity verify:
+uv run healthcare-rag index [--reset]
+# Diagnostics (doctor owns readiness; index owns repair):
+uv run healthcare-rag doctor --format json
 make eval
 ```
+
+The legacy chunk-migration command (``healthcare-rag-migrate-chunks``) and
+the one-time PDF ingestion command (``healthcare-rag-ingest-monograph``)
+were removed with the duplicate ingestion CLIs; the deterministic
+``migration.py`` conversion stays as library code, exercised by
+``tests.support.corpus.build_synthetic_corpus``.
 
 STOP: uncertain provenance mapping, fabricating source spans or fingerprints,
 or overwriting bundled `data/` corpus files without review and `--force`.

@@ -1,10 +1,9 @@
 """Versioned, settings-driven health/diagnostic serialization for the CLI.
 
-This module owns the machine contract behind ``healthcare-rag doctor``,
-``healthcare-rag index status|reconcile``, ``healthcare-rag service
-smoke``, and the ``GET /healthz`` endpoint of the OpenAI-compatible
-transport (``healthcare-rag-http``). The payload is deliberately versioned
-like the final outcome envelope (:mod:`healthcare_rag.domain.outcome_envelope`):
+This module owns the machine contract behind ``healthcare-rag doctor`` and
+the ``GET /healthz`` endpoint of the OpenAI-compatible transport
+(``healthcare-rag-http``). The payload is deliberately versioned like the
+final outcome envelope (:mod:`healthcare_rag.domain.outcome_envelope`):
 a string ``schema_version``, strict validation (unknown fields, wrong
 types, and wrong versions are rejected), and an exhaustive field list that
 carries metadata only — never raw queries, prompts, evidence text, provider
@@ -60,12 +59,10 @@ proof (see ``tests/contract/test_diagnostics_privacy.py``).
 
 from __future__ import annotations
 
-import asyncio
 import json
 import time
 import urllib.error
 import urllib.request
-import uuid
 from importlib.metadata import PackageNotFoundError, version
 from typing import Literal
 
@@ -74,10 +71,8 @@ from pydantic import Field, TypeAdapter, field_validator
 from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
 from healthcare_rag.adapters.retrieval.weaviate import build_gateway, probe_http_health
 from healthcare_rag.application.errors import CorpusUnavailable
-from healthcare_rag.bootstrap import ApplicationRuntime
 from healthcare_rag.domain.outcome_envelope import SCHEMA_VERSION as ENVELOPE_SCHEMA_VERSION
 from healthcare_rag.domain.product_catalog import product_catalog
-from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.domain.strict import StrictModel
 from healthcare_rag.ingestion.manifest import ManifestError, load_manifest
 from healthcare_rag.ingestion.weaviate_index import (
@@ -97,10 +92,6 @@ _BACKEND_BY_PROFILE: dict[str, str] = {
     "lexical-baseline-v1": "local-bm25",
     "weaviate-hybrid-v1": "weaviate-hybrid",
 }
-
-#: The canned, content-free end-to-end smoke probe. Never printed; the smoke
-#: payload emits disposition and timing only.
-_SMOKE_QUERY = "How should Lipitor be stored?"
 
 #: Accepted embedding-service identities. The canonical pinned identity is
 #: ``EMBEDDING_MODEL_ID``; the compose stack serves the derived ONNX export
@@ -280,19 +271,7 @@ class HealthPayload(StrictModel):
     )
 
 
-class SmokePayload(StrictModel):
-    """Content-free end-to-end probe result: disposition, reason, timing."""
-
-    schema_version: Literal["1.1"] = HEALTH_SCHEMA_VERSION
-    status: Literal["ok"] = "ok"
-    disposition: str = Field(min_length=1)
-    reason: str = Field(min_length=1)
-    elapsed_ms: float = Field(ge=0)
-    note: str = Field(min_length=1)
-
-
 HEALTH_ADAPTER: TypeAdapter[HealthPayload] = TypeAdapter(HealthPayload)
-SMOKE_ADAPTER: TypeAdapter[SmokePayload] = TypeAdapter(SmokePayload)
 
 
 def parse_health_payload(payload: object) -> HealthPayload:
@@ -303,11 +282,6 @@ def parse_health_payload(payload: object) -> HealthPayload:
     that fail their fixed patterns.
     """
     return HEALTH_ADAPTER.validate_python(payload)
-
-
-def parse_smoke_payload(payload: object) -> SmokePayload:
-    """Strictly validate an untrusted smoke payload (same guarantees)."""
-    return SMOKE_ADAPTER.validate_python(payload)
 
 
 def _model_info(settings: Settings) -> ModelInfo:
@@ -592,28 +566,3 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         ),
         degradation=_degradation_info(settings, weaviate),
     )
-
-
-async def _probe(settings: Settings) -> SmokePayload:
-    """Run one canned query through the real runtime and time it."""
-    started = time.monotonic()
-    async with ApplicationRuntime(settings) as runtime:
-        outcome = await runtime.service.answer(
-            UserRequest(query=_SMOKE_QUERY, correlation_id=f"smoke-{uuid.uuid4().hex[:12]}")
-        )
-    elapsed_ms = round((time.monotonic() - started) * 1_000, 3)
-    return SmokePayload(
-        disposition=outcome.disposition.value,
-        reason=outcome.reason.value,
-        elapsed_ms=elapsed_ms,
-        note="content-free end-to-end probe: no query, message, or evidence text is emitted",
-    )
-
-
-def build_smoke_payload(settings: Settings) -> SmokePayload:
-    """Run the content-free end-to-end smoke probe through the real runtime.
-
-    Operational failures (missing corpus, invalid configuration) propagate
-    as typed errors; unexpected defects never reach the caller's output.
-    """
-    return asyncio.run(_probe(settings))
