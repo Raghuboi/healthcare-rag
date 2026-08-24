@@ -201,6 +201,7 @@ def test_command_roster_help_exits_zero(
         "doctor": "healthcare-rag doctor",
         "history": "healthcare-rag history",
         "index": "healthcare-rag index",
+        "ingest": "healthcare-rag ingest",
         "serve": "HTTP transport",
         "eval": "Deterministic offline evaluation core",
         "models": "healthcare-rag models",

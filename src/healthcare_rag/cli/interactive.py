@@ -16,6 +16,10 @@ The reviewer surface is eight host-Python commands:
 - ``healthcare-rag index [--reset]`` — the one-command Weaviate index
   (load / create-or-reconcile / embed-if-capable / upsert-prune /
   count+identity verify; see :mod:`healthcare_rag.cli.index_command`);
+- ``healthcare-rag ingest --product <id> --source <pdf> --output <file>``
+  — the optional Docling monograph ingestion command (writes the canonical
+  chunk envelope and atomically updates the corpus manifest; see
+  :mod:`healthcare_rag.cli.ingest`);
 - ``healthcare-rag serve [--host H] [--port P]`` — the OpenAI-compatible
   HTTP transport;
 - ``healthcare-rag eval ...`` — deterministic evaluation commands;
@@ -80,6 +84,7 @@ _PUBLIC_COMMANDS = (
     "doctor",
     "history",
     "index",
+    "ingest",
     "serve",
     "eval",
     "models",
@@ -248,6 +253,7 @@ def _parser(prog: str = "healthcare-rag") -> argparse.ArgumentParser:
             "  ask      query the monographs\n"
             "  doctor   show content-free readiness and fallbacks\n"
             "  index    build or verify the Weaviate index\n"
+            "  ingest   parse a monograph PDF into the canonical corpus\n"
             "  serve    run the loopback OpenAI-compatible API\n"
             "  eval     run deterministic evaluations\n"
             "  models   inspect or prepare required models"
@@ -490,6 +496,10 @@ def _dispatch_public(command: str, rest: list[str]) -> None:
         from healthcare_rag.cli.index_command import main as index_command_main
 
         raise SystemExit(index_command_main(rest))
+    if command == "ingest":
+        from healthcare_rag.cli.ingest import main as ingest_main
+
+        raise SystemExit(ingest_main(rest))
     if command == "serve":
         from healthcare_rag.cli.http import main as http_main
 
@@ -517,7 +527,8 @@ def main() -> None:
     """Run the public CLI or the legacy bare-query/REPL entry.
 
     ``doctor`` renders the health payload from :mod:`healthcare_rag.cli.health`;
-    ``index`` runs the one-command index orchestrator; ``serve`` runs the HTTP
+    ``index`` runs the one-command index orchestrator; ``ingest`` runs the
+    optional Docling monograph ingestion command; ``serve`` runs the HTTP
     transport until interrupted; ``chat`` runs the bounded-continuity REPL with
     optional local session history; ``history`` lists or clears session files;
     ``ask`` and any non-command argument run the one-shot or interactive
