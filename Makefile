@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept compare-query-planning secret-scan package-smoke mutation-probes check-fast check release-check audit demo-models demo-up demo-up-gpu demo-index demo-ready demo-down demo-reset demo-logs
+.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept compare-query-planning secret-scan package-smoke mutation-probes check-fast check release-check audit demo-models demo-up demo-up-gpu demo-index demo-ready demo-http demo-down demo-reset demo-logs
 
 sync:
 	uv sync --locked
@@ -117,14 +117,17 @@ demo-up: ## start the CPU demo stack and wait for readiness
 demo-up-gpu: ## start the GPU demo stack and wait for readiness
 	$(COMPOSE_GPU) up -d --wait --wait-timeout 1200
 
-demo-index: ## verify corpus/index state and reconcile the Weaviate index (fail-closed)
+demo-index: ## verify corpus/index state and reconcile the Weaviate index (fail-closed; an empty schema fails)
 	./scripts/demo/index.sh
 	uv run python -m healthcare_rag.ingestion.cli index build
 	uv run python -m healthcare_rag.ingestion.cli index reconcile --manifest artifacts/weaviate-index/manifest.json
 	uv run python -m healthcare_rag.ingestion.cli index health --manifest artifacts/weaviate-index/manifest.json
 
-demo-ready: ## full fail-closed readiness gate (services, models, Weaviate, corpus, smoke)
+demo-ready: ## full fail-closed readiness gate for the ONE semantic runtime (services, models, Weaviate, doctor readiness, smoke)
 	./scripts/demo/ready.sh
+
+demo-http: ## curl the OpenAI-compatible transport inside the demo stack
+	@curl -fsS "http://127.0.0.1:${HTTP_PORT:-8081}/healthz" | python3 -m json.tool
 
 demo-down: ## stop the demo stack (keep named volumes)
 	$(COMPOSE) down

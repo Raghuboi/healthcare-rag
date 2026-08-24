@@ -1,13 +1,22 @@
 # First-class Docker Compose product stack for the healthcare-rag demo.
 #
-# Topology:
+# The product has ONE runtime: the semantic Weaviate path
+# (Settings default profile `weaviate-hybrid-reranked-v1` with semantic
+# safety enabled). The stack below exists to serve that runtime:
 #   weaviate              canonical object/index storage (HTTP 8080 + gRPC 50051)
 #   embedding-service     Qwen3-Embedding-0.6B (ONNX export) via TEI (HTTP 8001)
 #   reranker-service      gte-multilingual-reranker-base via TEI (HTTP 8002)
-#   healthcare-rag-service  the packaged app wheel (no host port; exec-only)
+#   healthcare-rag-service  the packaged app wheel serving the long-running
+#                         OpenAI-compatible transport (loopback 8081); the
+#                         CLI stays available for one-shot queries via
+#                         `docker compose exec` (demo smoke uses it)
 #   model-gateway         OPTIONAL OpenAI-compatible generation endpoint (profile:
 #                         `model-gateway`); required only for OpenAI-compatible
 #                         query rewrite / adjudication demos.
+#
+# The lexical BM25 profile exists only as the eval/benchmark comparison
+# baseline; the product never falls back to it. A Weaviate outage yields
+# the typed unavailable/abstain outcome, never a switch to BM25.
 #
 # Model weights are ONNX exports (derived artifacts) under MODELS_DIR, produced
 # once by `make demo-models` and mounted read-only; TEI runs fully offline
@@ -42,12 +51,11 @@ services:
       # to 127.0.0.1 (loopback). Never publish weaviate ports on 0.0.0.0.
       AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
       PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
-      # Bring-your-own-vectors: the application computes vectors; Weaviate
-      # never vectorizes.
+      # Bring-your-own-vectors: the application computes vectors (decision
+      # 04-weaviate-and-model-services); Weaviate never vectorizes.
       ENABLE_MODULES: ""
       DEFAULT_VECTORIZER_MODULE: "none"
-      # Fail closed: no implicit class creation; the index CLI provisions the
-      # schema (index reconcile).
+      # Fail closed: no implicit class creation; F006 provisions the schema.
       AUTOSCHEMA_ENABLED: "false"
       CLUSTER_HOSTNAME: "node1"
       QUERY_DEFAULTS_LIMIT: "25"
@@ -143,24 +151,41 @@ services:
       dockerfile: Dockerfile
     image: healthcare-rag:0.2.0
     environment:
-      # Current runtime: deterministic policy + lexical-baseline-v1. The
-      # weaviate-hybrid-reranked-v1 profile and the service endpoints below
-      # are the documented contract for the semantic profile; Settings
-      # ignores unknown variables today (extra="ignore"), so they are inert
-      # until consumed.
+      # ONE product runtime: the semantic Weaviate path. These are the
+      # Settings defaults (weaviate-hybrid-reranked-v1 + semantic safety
+      # enabled) made explicit for the container; there is deliberately NO
+      # RETRIEVAL_PROFILE override anywhere — the product never switches to
+      # the lexical baseline.
       GENERATOR: extractive
-      RETRIEVAL_PROFILE: lexical-baseline-v1
+      SEMANTIC_SAFETY_ENABLED: "true"
+      # The reviewed semantic-safety route bank is a checkout file, not part
+      # of the wheel; the packaged runtime reads it from this read-only
+      # bind mount (Settings requires SAFETY_EXAMPLES_PATH explicitly in
+      # packaged runtimes).
+      SAFETY_EXAMPLES_PATH: /app/configs/safety/examples-dev.yaml
       WEAVIATE_HTTP_URL: http://weaviate:8080
       WEAVIATE_GRPC_URL: weaviate:50051
       EMBEDDING_BASE_URL: http://embedding-service:80
       RERANKER_BASE_URL: http://reranker-service:80
-    # The app ships no long-running server; the CLI interactive loop is the
-    # service process; stdin_open keeps its stdin pipe open so input() blocks
-    # instead of hitting EOF. Query the app with:
-    #   docker compose exec -T healthcare-rag-service healthcare-rag "<query>"
-    stdin_open: true
+    volumes:
+      - ./configs/safety/examples-dev.yaml:/app/configs/safety/examples-dev.yaml:ro
+    # Long-running product transport: the OpenAI-compatible HTTP server
+    # (healthcare-rag-http; /healthz, /v1/models, /v1/chat/completions).
+    # The server binds 0.0.0.0 INSIDE the container so the published port
+    # works; the loopback-only security boundary is the host port publish
+    # above (127.0.0.1:${HTTP_PORT:-8081}). One-shot queries and diagnostics
+    # run through `docker compose exec -T healthcare-rag-service
+    # healthcare-rag ...`; the MCP server (healthcare-rag-mcp) serves stdio
+    # / streamable HTTP for local development.
+    command: ["healthcare-rag-http", "--host", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8081}:8081"
     stop_grace_period: 15s
     healthcheck:
+      # Gates on the doctor payload's derived readiness: for the semantic
+      # product profile, ready means corpus prepared AND the live semantic
+      # stack healthy (Weaviate connected, canonical schema, object count
+      # == corpus manifest, embedding + reranker identities).
       test: ["CMD", "/usr/local/bin/app-healthcheck.sh"]
       interval: 30s
       timeout: 10s

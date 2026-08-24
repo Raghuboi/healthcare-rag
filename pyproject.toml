@@ -11,10 +11,15 @@ requires-python = ">=3.12,<3.14"
 license = { text = "MIT" }
 authors = [{ name = "Raghunath Prabhakar" }]
 dependencies = [
+  # Thin OpenAI-compatible application transport (GET /healthz, GET
+  # /v1/models, POST /v1/chat/completions) served by healthcare-rag-http;
+  # uvicorn runs the ASGI app on loopback only.
+  "fastapi>=0.115,<1",
   "mcp>=2,<3",
   "pydantic>=2.13,<3",
   "pydantic-settings>=2.15,<3",
   "pyyaml>=6.0.3,<7",
+  "uvicorn>=0.30,<1",
   # Weaviate Python client v4, pinned to the exact version validated against
   # the digest-pinned weaviate server 1.39.0 (2026-08-23: connect + gRPC +
   # GraphQL verified against the live server). The retrieval adapters consume
@@ -24,6 +29,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+  "httpx>=0.28,<1",
   "hypothesis>=6.165,<7",
   "import-linter>=2.13,<3",
   "mypy>=1.20,<2",
@@ -44,6 +50,7 @@ generation-openai = [
 
 [project.scripts]
 healthcare-rag = "healthcare_rag.cli.interactive:main"
+healthcare-rag-http = "healthcare_rag.cli.http:main"
 healthcare-rag-mcp = "healthcare_rag.cli.mcp:main"
 healthcare-rag-eval = "evals.cli:main"
 healthcare-rag-migrate-chunks = "healthcare_rag.ingestion.cli:main"

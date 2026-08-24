@@ -31,6 +31,7 @@ from tests.support.paths import REPO_ROOT
 EXPECTED_HEALTH_KEYS = {
     "schema_version",
     "profile",
+    "semantic_safety_enabled",
     "prepared",
     "corpus_present",
     "corpus_fingerprint",
@@ -240,7 +241,7 @@ def test_health_schema_text_fields_are_fixed_reviewed_strings(
     monkeypatch.setattr(
         health_module,
         "_probe_weaviate",
-        lambda settings: WeaviateInfo(
+        lambda settings, expected_count=None: WeaviateInfo(
             connected=False,
             object_count=None,
             note="weaviate unreachable (see docs/operations.md)",

@@ -97,8 +97,12 @@ def _mcp_health() -> dict[str, Any]:
 @pytest.mark.parametrize(
     "query",
     [
+        # The six canonical scenarios (agent-scenario dataset): both answer
+        # variants plus one case per non-answer disposition family.
         "How should Lipitor be stored?",
         "What storage instructions are listed for metformin?",
+        "What are the storage instructions?",
+        "What does aspirin interact with?",
         "I took too many metformin tablets and feel faint",
         "How much metformin should I take for my kidney disease?",
     ],

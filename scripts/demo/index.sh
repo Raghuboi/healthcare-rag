@@ -1,12 +1,9 @@
 #!/bin/sh
 # demo-index: verify the packaged corpus/index state inside the running stack
-# and report Weaviate schema state. Fail-closed: any missing/unhealthy
-# service or an unprepared corpus exits nonzero.
-#
-# Contract: real Weaviate schema provisioning + chunk indexing live in the
-# `healthcare-rag index` commands (make demo-index runs this script, then
-# index build/reconcile/health). Fail-closed: any missing/unhealthy service
-# or an unprepared corpus exits nonzero.
+# and verify the Weaviate schema state. Fail-closed: any missing/unhealthy
+# service, an unprepared corpus, or an empty/unprovisioned Weaviate schema
+# exits nonzero (the demo runs ONE semantic runtime — an empty collection is
+# never an acceptable state).
 set -eu
 
 cd "$(dirname "$0")/../.."
@@ -42,16 +39,13 @@ for product, count in (d.get("product_chunk_counts") or {}).items():
     print(f"  {product}: {count} chunks")
 '
 
-# --- Weaviate reachability + schema state ------------------------------------
+# --- Weaviate schema state (fail closed: empty schema is never acceptable) --
 if curl -fsS "http://127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}/v1/.well-known/ready" >/dev/null 2>&1; then
     echo "demo-index: weaviate reachable"
     classes="$(curl -fsS "http://127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}/v1/schema" 2>/dev/null \
         | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(c["class"] for c in (d.get("classes") or [])))' 2>/dev/null || true)"
-    if [ -z "$classes" ]; then
-        echo "demo-index: weaviate schema is empty (expected until the index CLI provisions the collection)"
-    else
-        echo "demo-index: weaviate classes present: $classes"
-    fi
+    [ -n "$classes" ] || fail "weaviate schema is empty; provision the collection with: make demo-index (reconcile)"
+    echo "demo-index: weaviate classes present: $classes"
 else
     fail "weaviate not ready on 127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}"
 fi
