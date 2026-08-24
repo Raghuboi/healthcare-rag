@@ -2,27 +2,17 @@
 
 import pytest
 
+from healthcare_rag.domain.product_catalog import (
+    KNOWN_UNSUPPORTED_PRODUCTS,
+    PRODUCT_CATALOG,
+    ProductCatalogEntry,
+)
 from healthcare_rag.domain.products import Product
 from healthcare_rag.safety.normalization import normalize_query
 from healthcare_rag.safety.routing import (
-    PRODUCT_ALIASES,
     RoutingStatus,
     route_products,
 )
-
-
-def test_alias_tables_cover_all_supported_products() -> None:
-    assert set(PRODUCT_ALIASES) == {
-        Product.LIPITOR,
-        Product.METFORMIN,
-        Product.LUXTURNA,
-    }
-    assert "lipitor" in PRODUCT_ALIASES[Product.LIPITOR]
-    assert "atorvastatin" in PRODUCT_ALIASES[Product.LIPITOR]
-    assert "metformin" in PRODUCT_ALIASES[Product.METFORMIN]
-    assert "glucophage" in PRODUCT_ALIASES[Product.METFORMIN]
-    assert "luxturna" in PRODUCT_ALIASES[Product.LUXTURNA]
-    assert "voretigene neparvovec" in PRODUCT_ALIASES[Product.LUXTURNA]
 
 
 @pytest.mark.parametrize(
@@ -73,6 +63,27 @@ def test_route_products(query: str, status: RoutingStatus, products: tuple[Produ
     route = route_products(normalize_query(query))
     assert route.status is status
     assert route.products == products
+
+
+@pytest.mark.parametrize(
+    "entry",
+    PRODUCT_CATALOG,
+    ids=lambda entry: entry.product_id.value,
+)
+def test_routing_derives_direct_aliases_from_the_catalog(entry: ProductCatalogEntry) -> None:
+    """The catalog is the single routing authority for the alias vocabulary."""
+    for alias in entry.aliases:
+        route = route_products(normalize_query(alias))
+        assert route.status is RoutingStatus.SUPPORTED
+        assert route.products == (entry.product_id,)
+    for non_alias in entry.non_aliases:
+        assert route_products(normalize_query(non_alias)).status is RoutingStatus.AMBIGUOUS
+
+
+@pytest.mark.parametrize("term", KNOWN_UNSUPPORTED_PRODUCTS)
+def test_known_unsupported_vocabulary_always_routes_unsupported(term: str) -> None:
+    """The catalog's abstain list routes unsupported verbatim."""
+    assert route_products(normalize_query(term)).status is RoutingStatus.UNSUPPORTED
 
 
 def test_routing_is_case_insensitive() -> None:
