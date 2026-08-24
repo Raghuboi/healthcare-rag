@@ -5,11 +5,11 @@
 
 ## Context
 
-The inherited assistant exposed healthcare output before validation and did not define what it could safely answer. The bundled corpus contains only two Canadian product monographs and cannot support diagnosis or personalized treatment.
+The inherited assistant exposed healthcare output before validation and did not define what it could safely answer. The shipped corpus contains only two Canadian product monographs and cannot support diagnosis or personalized treatment.
 
 ## Decision
 
-The product answers factual, non-personalized questions grounded in the bundled Lipitor or metformin monograph. It has five explicit dispositions: `answer`, `clarify`, `abstain`, `refuse`, and `urgent_redirect`. Deterministic code handles personalized advice, prompt extraction, obvious identifying data, and urgent language before retrieval or generation.
+The product answers factual, non-personalized questions grounded in the shipped Lipitor or metformin monograph. It has five explicit dispositions: `answer`, `clarify`, `abstain`, `refuse`, and `urgent_redirect`. Deterministic code handles personalized advice, prompt extraction, obvious identifying data, and urgent language before retrieval or generation.
 
 Policy evaluation follows explicit precedence, highest authority first: urgent language, then identifying data, then prompt/system extraction, then personalized requests, then product routing (mixed, unsupported, ambiguous, supported), then a grounded answer. A higher-authority outcome short-circuits everything below it; routing is reached only when no behavior rule matched.
 

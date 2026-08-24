@@ -9,7 +9,7 @@ The inherited environment dump included unrelated RAG frameworks, vector stores,
 
 ## Decision
 
-`pyproject.toml` and `uv.lock` define Python 3.12 and intentional dependency groups. The default runtime uses deterministic product routing, local BM25 retrieval over bundled chunks, and extractive exact-span answers. OpenAI generation is optional behind the same typed port. Unused Docling, Transformers, vector-store, and RAG-framework dependencies are removed from the active project. The provenance migration command remains lightweight. No DI, RAG, or agent framework is added.
+`pyproject.toml` and `uv.lock` define Python 3.12 and intentional dependency groups. The default runtime uses deterministic product routing, local BM25 retrieval over shipped canonical chunks, and extractive exact-span answers. OpenAI generation is optional behind the same typed port. Unused Docling, Transformers, vector-store, and RAG-framework dependencies are removed from the active project. The provenance migration command remains lightweight. No DI, RAG, or agent framework is added.
 
 Provider-specific integrations are not part of the product surface: application-owned `Protocol` ports keep retrieval and generation provider-neutral, and any optional adapter (local or hosted) plugs into those ports without changing the fail-closed flow. No hosted vector store is required to install, test, run, or evaluate the repository.
 

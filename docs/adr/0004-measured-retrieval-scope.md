@@ -5,7 +5,7 @@
 
 ## Context
 
-The default runtime retrieves over bundled canonical chunks with
+The default runtime retrieves over shipped canonical chunks with
 deterministic product routing plus local BM25 and accepted bounded
 deterministic query planning (profile `bm25-planned-v1`; see
 `docs/evaluation.md`). Dense retrieval, cross-encoder reranking, and
@@ -61,7 +61,7 @@ Four candidates were measured on the frozen 16-case retrieval suite:
 All structured candidates preserved page provenance and respected their
 token limits, but every one failed the locked hard gates, increased
 critical misses from one to two cases, reduced hit@5/MRR/nDCG@5, and did not
-demonstrate repeatable table-header coherence. The bundled canonical corpus
+demonstrate repeatable table-header coherence. The shipped canonical corpus
 is precomputed Docling-derived records (parser `docling-2`, chunker
 `hybrid-1`, 512-token target, 64-token overlap — see `data/manifest.json`);
 only the alternative runtime re-chunking configurations were rejected, and
@@ -140,4 +140,4 @@ Reopen only when all of the following hold:
   model/data license and safety-boundary review; or
 - a serializer configuration preserves or reconstructs table headers with
   executable coherence tests and source-reviewed labels; or
-- the product boundary expands beyond the two bundled monographs.
+- the product boundary expands beyond the two shipped monographs.

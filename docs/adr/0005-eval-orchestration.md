@@ -39,7 +39,7 @@ comparable orchestration.
 
 ## Decision
 
-Reject Pydantic Evals as the repository's eval orchestrator and retain the
+Reject Pydantic Evals as the repository's evaluation runtime and retain the
 repository-owned deterministic core.
 
 - Remove the optional dependency group, adapter, tests, temporary CLI command,

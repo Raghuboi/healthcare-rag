@@ -250,7 +250,7 @@ def test_health_schema_text_fields_are_fixed_reviewed_strings(
     payload = build_health_payload(Settings())
     assert payload.profile_note == (
         "the runtime serves exactly the profile Settings selects; "
-        "lexical is the explicit comparison and degraded profile"
+        "lexical stays the explicit comparison and degraded profile"
     )
     assert payload.index.weaviate.note == "weaviate unreachable (see docs/operations.md)"
     assert payload.model.note == "deterministic extractive generator; no provider call"

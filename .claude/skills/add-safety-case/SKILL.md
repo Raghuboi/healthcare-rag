@@ -25,7 +25,7 @@ Add a reviewed healthcare boundary case to policy tests and the scenario eval da
 ## Stopping rules
 
 - Clinical wording or urgent guidance is uncertain;
-- the case would broaden source scope beyond the bundled monographs;
+- the case would broaden source scope beyond the shipped monographs;
 - a red case's expected outcome was chosen by tuning after results.
 
 ## Never automatically
