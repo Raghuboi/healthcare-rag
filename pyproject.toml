@@ -15,7 +15,9 @@ dependencies = [
   # /v1/models, POST /v1/chat/completions) served by healthcare-rag-http;
   # uvicorn runs the ASGI app on loopback only.
   "fastapi>=0.115,<1",
+  "flashrank==0.2.10",
   "mcp>=2,<3",
+  "openai>=3.3,<4",
   "pydantic>=2.13,<3",
   "pydantic-settings>=2.15,<3",
   "pyyaml>=6.0.3,<7",
@@ -39,27 +41,6 @@ dev = [
   "pytest-cov>=6.3,<7",
   "ruff>=0.16,<1",
   "types-PyYAML>=6,<7",
-]
-
-# Opt-in OpenAI generation. Not installed by the default sync; the CLI, eval,
-# and wheel smoke run fully without it. Enable with:
-#   uv sync --locked --group generation-openai
-generation-openai = [
-  "openai>=3.3,<4",
-]
-
-# Opt-in official-monograph ingestion (healthcare-rag-ingest-monograph). Heavy
-# ML stack pinned to the pipeline that produced the canonical corpus
-# (chunk target 512, overlap 64, all-MiniLM-L6-v2 tokenizer, merge_peers,
-# repeat_table_header, do_ocr false, do_table_structure true). NEVER in the
-# default install; enable with:
-#   uv sync --locked --group ingestion-docling
-ingestion-docling = [
-  "docling-slim[feat-chunking,format-pdf]>=2.121,<2.122",
-  "docling-ibm-models",
-  "opencv-python-headless",
-  "scipy",
-  "transformers",
 ]
 
 [project.scripts]
