@@ -85,6 +85,53 @@ sha256sum $MODELS_DIR/qwen3-embedding-0.6b-onnx/model.onnx \
 | `model-gateway` | `vllm/vllm-openai:v0.27.1` (profile `model-gateway`) | `127.0.0.1:8000` | optional OpenAI-compatible generation endpoint |
 
 ### Pinned images and model revisions
+### Reranker choice note (Qwen3-Reranker-0.6B)
+
+`Qwen/Qwen3-Reranker-0.6B` is **not** servable by the pinned TEI 1.9.3 image
+from safetensors: TEI issue #643 ("classifier model type is not supported for
+Qwen3") is still open and the support PRs (#835, #886) are not merged
+(verified 2026-08-23). The F005 decision keeps the **operationally supported
+TEI reranker** `gte-multilingual-reranker-base` (a TEI-supported
+cross-encoder, downloaded once at first boot from its pinned revision) and
+keeps **one** pinned serving image family (TEI 1.9.3) for both model services
+so the CPU profile stays correct on reviewer hardware without a second
+heavyweight runtime. The endpoint contract (`query` + `documents` + `top_n`,
+finite scores + original indices) is what the app adapter implements; TEI's
+wire field is `texts` (see below). **F010 bake-off decision (2026-08-23):
+Qwen3-Reranker is deferred** — selecting it would require a second serving
+image family (the TEI support PRs are unmerged) or a non-TEI runtime, i.e.
+new infrastructure that is not warranted while the pinned service is the
+shipped path. The bake-off therefore measures the pinned
+`gte-multilingual-reranker-base` service as the primary lane
+(`adapters/retrieval/reranker_client.py`, identity verified against the pin
+at measurement time) and records the Qwen3/MedCPT/BGE deferral in the F010
+evidence; the endpoint contract, the adapter, and the profile fingerprint
+are all keyed to the pinned identity.
+
+### TEI endpoint contract note
+
+TEI `/rerank` accepts `{"query": ..., "texts": [...], "top_n": ...}` —
+the field is `texts`, **not** `documents` (verified live: `documents` → 422,
+`texts` → 200). The app-facing contract may keep `documents`; the adapter
+maps it to TEI's `texts`. TEI `/embed` accepts `{"inputs": [...]}`.
+
+### Why these model choices
+
+- **Embedding — Qwen3-Embedding-0.6B on TEI (ONNX)**: the decision-doc
+  primary candidate; public model (not gated), 509M params, CPU-capable,
+  1024 dims; served via ONNX export for TEI 1.9.3 compatibility.
+- **Reranker — gte-multilingual-reranker-base on TEI**: the operationally
+  supported TEI reranker (Qwen3-Reranker is not servable on TEI 1.9.3; see
+  note above). F010 measured and adopted this pinned service as the learned
+  reranking lane (blend weight 0.6, position-linear prior, top-rank
+  protection, diversity caps 2/2/1); the Qwen3/MedCPT/BGE lanes are
+  documented deferrals (each needs new serving infrastructure).
+- The embedding source revision is pinned exactly and the ONNX export is
+  fingerprinted by sha256 (`MODEL_FINGERPRINTS.sha256`) and verified by
+  `demo-ready`; the reranker revision is pinned in compose and verified via
+  TEI `/info` model_sha.
+
+
 
 | Image | Pin |
 | --- | --- |
@@ -263,7 +310,11 @@ secrets, provider responses, or stack traces ever cross the process boundary.
 
 `index status` and `doctor` share one serializer (`healthcare_rag.cli.health`):
 for the lexical runtime the index state is fully determined by the packaged
-corpus, so there is deliberately no second payload shape.
+corpus, so there is deliberately no second payload shape. Reranked
+comparison output landed with the reranking adapter:
+`scripts/measure_rerank.py` measures the learned-rerank stage against the
+pure hybrid runtime on the frozen datasets and writes
+`artifacts/evals/rerank-measure/` (see the learned-reranking section below).
 
 ### Health schema (`schema_version: "1.0"`)
 
@@ -476,6 +527,127 @@ reviewed route bank (`configs/safety/examples-dev.yaml` in the checkout;
 `SAFETY_EXAMPLES_PATH` in packaged runtimes). With the flag off, the
 deterministic-only policy is used unchanged.
 
+### Measured promotion evidence (hybrid vs lexical)
+
+Measured with `scripts/compare_hybrid_vs_lexical.py` on the frozen datasets
+(dev `retrieval-dev.yaml`, holdout v1, blind holdout v2) against the live
+stack; profile `weaviate-hybrid-reranked-v1` fingerprint
+`9183f5bdc7d68b9f…`, index manifest fingerprint `ba44e840ef9bd964…`
+(recorded per-run in `artifacts/evals/hybrid-compare-final/`):
+
+| dataset (cases) | metric | lexical | hybrid | delta |
+| --- | --- | --- | --- | --- |
+| dev (16) | hit@1 / MRR / nDCG@5 | 0.625 / 0.765 / 0.823 | 0.813 / 0.896 / 0.923 | +0.19 / +0.13 / +0.10 |
+| dev (16) | critical misses / targets | 0 / 15 | 0 / 15 | 0 / 0 |
+| holdout v1 (6) | hit@1 / MRR / nDCG@5 | 0.000 / 0.200 / 0.253 | 0.333 / 0.437 / 0.481 | +0.33 / +0.24 / +0.23 |
+| holdout v1 (6) | critical misses / targets | 3 / 3 | 2 / 4 | −1 / +1 |
+| holdout v2 (23) | hit@1 / MRR / nDCG@5 | 0.348 / 0.444 / 0.459 | 0.522 / 0.653 / 0.703 | +0.17 / +0.21 / +0.24 |
+| holdout v2 (23) | critical misses / targets | 10 / 13 | 3 / 20 | −7 / +7 |
+
+Decision: **promote hybrid** — independent semantic gain on both holdouts
+(strict aggregate gains on hit@1/hit@3/hit@5/MRR/nDCG@5), zero per-case
+critical-evidence regressions on all three datasets, zero previously passing
+case regressions, dev hard gates pass. Warm latency (measured, not a veto):
+hybrid median 77-280 ms/query (1 embedding call + 1 hybrid search per
+ranking call; 1-4 ranking calls per query) vs lexical 1-2 ms — the semantic
+runtime exceeds the 25 ms/query comparison budget by design (network +
+embedding); the lexical profile remains the explicit low-latency path.
+
+### Learned reranking (F010)
+
+The rerank stage (`healthcare_rag.retrieval.reranking.RerankStage`) composes
+the pinned TEI reranker over the hybrid retriever: query-local min-max score
+normalization, a position-aware blend with the fused order (linear prior,
+`rerank_blend_weight`), top-rank protection (an exact high-confidence top
+hit — full significant-token coverage of the query — is never demoted below
+the citation floor `final_depth`), and bounded evidence diversity
+(`healthcare_rag.retrieval.diversity`: content-hash dedup plus
+section/page caps with top-hit preservation). The adapter
+(`adapters/retrieval/reranker_client.py`) implements the pinned TEI 1.9.3
+`/rerank` wire shape (`{"query", "texts", "top_n"}` → `[{index, score}]`,
+mapped back to input order, one finite score per input, corrupt responses
+fail closed). Reranker failure is a typed `RetrievalUnavailable` — the stage
+never silently falls back to the un-reranked list. Identity invariants are
+enforced and unit-tested: every input evidence ID appears exactly once in
+the rerank trace, no invented or dropped IDs, deterministic evidence-ID tie
+breaks, and the diversity step only ever drops duplicates/crowding.
+
+The measured ladder is `candidate_depth 20 -> rerank_depth 8 -> final_depth 4`
+(profile defaults; the runtime settings-built profile keeps the stage
+dormant at `rerank_depth == final_depth == retrieval_limit` until the
+composition-root wiring lands). Measurement: `scripts/measure_rerank.py`
+against the live stack, identity-verified
+(`Alibaba-NLP/gte-multilingual-reranker-base` @
+`8215cf04918ba6f7b6a62bb44238ce2953d8831c`); the live collection has been
+additively extended by the Luxturna onboarding, so the retriever is built
+with the fail-closed schema/readiness checks and the pinned planner, and
+the base-era manifest count gate is skipped (every F009 gold ID is
+byte-identical in the current 617-object manifest).
+
+| dataset (cases) | backend | hit@1 | hit@3 | hit@5 | MRR | nDCG@5 | crit. misses |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| dev (16) | hybrid (before) | 0.813 | 1.000 | 1.000 | 0.896 | 0.923 | 0 |
+| dev (16) | rerank w4 @0.6 | 0.750 | 1.000 | 1.000 | 0.865 | 0.900 | 0 |
+| dev (16) | rerank w8 @0.5 | 0.750 | 1.000 | 1.000 | 0.854 | 0.891 | 0 |
+| dev (16) | rerank w8 @0.6 | 0.688 | 1.000 | 1.000 | 0.823 | 0.868 | 0 |
+| dev (16) | rerank w8 @0.7 | 0.688 | 1.000 | 1.000 | 0.823 | 0.868 | 0 |
+| dev (16) | rerank w8 @0.8 | 0.688 | 0.875 | 1.000 | 0.802 | 0.852 | 0 |
+| holdout v1 (6) | hybrid (before) | 0.333 | 0.500 | 0.500 | 0.389 | 0.417 | 3 |
+| holdout v1 (6) | rerank w4 @0.6 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 | 3 |
+| holdout v1 (6) | rerank w8 @0.6 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 | 3 |
+| holdout v2 (23) | hybrid (before) | 0.565 | 0.783 | 0.826 | 0.670 | 0.710 | 4 |
+| holdout v2 (23) | rerank w4 @0.6 | 0.609 | 0.826 | 0.826 | 0.710 | 0.740 | 4 |
+| holdout v2 (23) | rerank w8 @0.6 | 0.609 | 0.826 | 0.870 | 0.714 | 0.753 | 3 |
+
+Per-case first-gold deltas (hybrid → rerank): dev loses top-1 on
+`retrieval-lipitor-contraindication-001` (1→3), `-dosage-001` (1→2), and
+`-interaction-warfarin-001` (1→2) — all still inside the cited top-4 window,
+so answers and citations are unaffected — and gains
+`retrieval-lipitor-overdose-001` (2→1). Holdout v1 gains
+`holdout-metformin-dosing-008` (3→1); holdout v2 gains `hv2-lipitor-coq10-001`
+(2→1), `hv2-lipitor-liver-001` (3→1), `hv2-lipitor-renal-001` (3→1),
+`hv2-metformin-nursing-001` (4→1), and — with the widened w8 window —
+`hv2-lipitor-contraindications-001` (miss→4, removing one critical miss);
+v2 in-window demotions (digoxin, herb, leaflet-before, pediatric-dose) stay
+cited.
+
+**F010 verdict: the rerank stage is implemented, measured, and frozen in the
+profile contract, but NOT wired as the default** — the gte reranker regresses
+development hit@1 (0.813 → 0.750 at the best dev blend) while generalizing
+on both frozen holdouts (hit@1 +0.17/+0.04, and one recovered critical
+miss). All dev demotions remain inside the cited window (zero answer/citation
+impact), but the top-rank regression triggers the F010 stop condition;
+promotion of the stage as the default is left to the retrieval and trust
+reviews with this evidence (options: keep dormant, strengthen top-rank
+protection to pin exact hits at rank 1, or accept the rank tradeoff for the
+holdout generalization).
+
+The extractive answer generator emits up to three atomic exact-source
+sentences (one per top evidence item, deduplicated quotes, exactly one
+bounded citation per claim, no bridge prose). Verified on the citation suite
+(gold-evidence path): hard gates PASS, citation validity 1.0, completeness
+1.0, zero unsupported claims (identical to before); on the 67-case dev eval
+the retrieval-path answers now cite up to 3 evidence items (mean cited
+evidence per answered case rises from 1 to 3 on the multi-evidence cases)
+with citation validity still 1.0 and the accepted baseline unaffected
+(`make verify-baseline` OK).
+
+Warm latency (measured 2026-08-23, dev queries, 7 repetitions): the pure
+hybrid-4 runtime measured a warm median of 355 ms (p95 649 ms) on the same
+stack earlier the same day. The rerank stage adds exactly one `/rerank` HTTP
+call per query: directly measured against the live service (12 repetitions),
+4 texts = 1114 ms median / 1293 ms p95, 8 texts = 2048 ms median /
+2289 ms p95, under concurrent sibling load (the quiet-load F005 reference
+was 0.52 s for 3 docs and ~2 s for 12 docs, so ~1.2-1.5 s for 8 docs).
+Combined end-to-end estimates: rerank w4 ≈ 1.5 s, rerank w8 ≈ 2.4 s median
+(measured-now components); the stage's own Python overhead is 29 µs/call.
+The 25 ms/query comparison budget remains a lexical-only budget by design;
+the rerank stage roughly quadruples the hybrid runtime's latency and is
+disclosed here per the interactive-performance rule. Client-side memory is
+unchanged (the adapter is a stateless HTTP client; the compose-owned
+reranker service uses ~475 MiB per the F005 measured evidence).
+
+>>>>>>> origin/agent/f010-rerank-diversity
 ### Failure contracts (fail closed)
 
 - **Service unavailable / auth-status** — known SDK/network/status failures
