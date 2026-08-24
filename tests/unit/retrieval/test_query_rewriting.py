@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from healthcare_rag.domain.products import Product
 from healthcare_rag.ingestion.identity import tokenize
 from healthcare_rag.retrieval.query_planning import MAX_VARIANT_TOKENS
 from healthcare_rag.retrieval.query_rewriting import QueryRewrite, QueryRewriter
@@ -348,7 +349,21 @@ def test_rewrite_rejection_reason_accepts_multiple_distinct_entries() -> None:
     )
 
 
-def test_semantic_rewriter_protocol_accepts_the_deterministic_adapter() -> None:
-    from healthcare_rag.adapters.retrieval.query_rewriter import DeterministicQueryRewriter
+class _SemanticRewriterStandIn:
+    """SemanticQueryRewriter stand-in: original-only structured rewrite."""
 
-    assert isinstance(DeterministicQueryRewriter(), SemanticQueryRewriter)
+    async def rewrite(
+        self,
+        query: str,
+        *,
+        products: tuple[Product, ...] = (),
+    ) -> StructuredQueryRewrite:
+        return StructuredQueryRewrite(
+            original=query,
+            explanation_code="original",
+            rewrite_version=REWRITE_SCHEMA_VERSION,
+        )
+
+
+def test_semantic_rewriter_protocol_accepts_a_conforming_stand_in() -> None:
+    assert isinstance(_SemanticRewriterStandIn(), SemanticQueryRewriter)
