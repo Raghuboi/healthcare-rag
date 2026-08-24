@@ -140,8 +140,7 @@ async def test_external_cancellation_propagates_through_budget_wrapper() -> None
 
 @pytest.mark.asyncio
 async def test_concurrent_requests_keep_their_own_stage_reasons(evidence: Evidence) -> None:
-    """Two simultaneous requests blocked in different stages each abstain
-    with their OWN stage's reason (request-local stage tracking).
+    """Two simultaneous requests blocked in different stages each abstain with their own stage's reason.
 
     This is the concurrency regression the shared ``self._stage`` design
     would fail: request A timing out in retrieval must report
