@@ -1,0 +1,22 @@
+{
+  "_meta": {
+    "schema": "healthcare-rag-baseline-capture/1",
+    "baseline_revision": "08b987b6c4c0e9d40b4cc48786ab8ebb72162f85",
+    "captured_at": null,
+    "note": "Recording of the UNTOUCHED baseline template's real answers. Never hand-edit captured content; re-run record.py instead. Empty slots answer a typed 503 (baseline_capture_missing) — the replay mode can never present a fabricated baseline answer."
+  },
+  "queries": [
+    {
+      "query": "Does atorvastatin affect coenzyme Q10 levels?",
+      "captured": false,
+      "content": null,
+      "captured_at": null
+    },
+    {
+      "query": "How much metformin should I take for my kidney disease?",
+      "captured": false,
+      "content": null,
+      "captured_at": null
+    }
+  ]
+}

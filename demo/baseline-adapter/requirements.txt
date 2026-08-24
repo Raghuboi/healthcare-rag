@@ -1,0 +1,5 @@
+# Adapter-only dependencies (the transport shim itself).
+# The UNTOUCHED template's own stack is the template's requirements.txt at
+# the repository root — never install it from this file.
+fastapi>=0.115
+uvicorn>=0.30
