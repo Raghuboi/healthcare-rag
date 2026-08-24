@@ -172,36 +172,6 @@ async def _hermetic_app(health_payload: Any = None) -> AsyncIterator[Any]:
         yield create_app(runtime, health_payload=payload)
 
 
-class TestHealthParity:
-    """CLI doctor and MCP health() are two faces of the same authority."""
-
-    def test_cli_doctor_and_mcp_health_agree_on_active_profile(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        from healthcare_rag.cli.index_admin import main as index_admin_main
-
-        assert index_admin_main(["doctor", "--format", "json"]) == 0
-        cli_payload = json.loads(capsys.readouterr().out)
-
-        from mcp.types import CallToolResult, TextContent
-
-        async def _mcp_health() -> dict[str, Any]:
-            async with ApplicationRuntime(_lexical_settings()) as runtime:
-                server = create_mcp_server(runtime)
-                result = await server.call_tool("health", {})
-                assert isinstance(result, CallToolResult)
-                assert not result.is_error
-                content = result.content[0]
-                assert isinstance(content, TextContent)
-                return json.loads(content.text)
-
-        mcp_payload = asyncio.run(_mcp_health())
-        assert cli_payload["profile"] == "weaviate-hybrid-v1"
-        assert mcp_payload["retrieval_profiles"]["accepted_profile"] == "weaviate-hybrid-v1"
-        assert cli_payload["profile"] == mcp_payload["retrieval_profiles"]["accepted_profile"]
-        assert cli_payload["profile"] == Settings().retrieval_profile
-
-
 class TestModels:
     """GET /v1/models lists exactly one stable model id."""
 

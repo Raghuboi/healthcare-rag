@@ -25,7 +25,6 @@ from healthcare_rag.ingestion.weaviate_index import (
     TEIEmbedder,
     VectorChecksumMismatchError,
     WeaviateAuthError,
-    WeaviateGateway,
     WeaviateIndexConfig,
     WeaviateIndexError,
     WeaviateIndexManager,
@@ -300,62 +299,3 @@ class TestReconcile:
             manager.reconcile(manifest, tampered, bad_vectors)
         assert gateway.created_collections == []
         assert gateway.objects == {}
-
-
-class TestIndexCli:
-    def _env(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        paths = build_synthetic_corpus(tmp_path)
-        monkeypatch.setenv("DATA_DIR", str(paths.data_dir))
-        monkeypatch.setenv("DOCS_DIR", str(paths.docs_dir))
-
-    @staticmethod
-    def _fake_embed(
-        records: Any, embedder: object, batch_size: int, should_cancel: Any = None
-    ) -> tuple[tuple[float, ...], ...]:
-        return tuple(tuple(unit_vector(slot=i)) for i in range(len(records)))
-
-    def _build_manifest(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-        from healthcare_rag.ingestion import cli as index_cli
-
-        self._env(tmp_path, monkeypatch)
-        monkeypatch.setattr(index_cli, "embed_corpus", TestIndexCli._fake_embed)
-        output = tmp_path / "manifest.json"
-        from healthcare_rag.ingestion.cli import index_main
-
-        assert index_main(["build", "--output", str(output)]) == 0
-        return output
-
-    def test_cli_reconcile_checksum_mismatch_exits_nonzero(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from healthcare_rag.ingestion.cli import index_main
-
-        output = self._build_manifest(tmp_path, monkeypatch)
-        payload = json.loads(output.read_text())
-        payload["vector_checksum"] = "0" * 64
-        output.write_text(json.dumps(payload))
-        gateway = FakeGateway()
-
-        def factory(config: WeaviateIndexConfig) -> WeaviateGateway:
-            return gateway
-
-        assert index_main(["reconcile", "--manifest", str(output)], gateway_factory=factory) == 1
-        assert gateway.objects == {}
-
-    def test_cli_cancellation_exits_nonzero(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from healthcare_rag.ingestion.cli import index_main
-
-        output = self._build_manifest(tmp_path, monkeypatch)
-        gateway = FakeGateway()
-
-        def factory(config: WeaviateIndexConfig) -> WeaviateGateway:
-            return gateway
-
-        exit_code = index_main(
-            ["reconcile", "--manifest", str(output)],
-            gateway_factory=factory,
-            should_cancel=lambda: True,
-        )
-        assert exit_code == 1

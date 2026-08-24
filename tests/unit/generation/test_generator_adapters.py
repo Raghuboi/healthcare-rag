@@ -40,7 +40,13 @@ async def test_extractive_generator_uses_exact_source_sentence() -> None:
 
 @pytest.mark.asyncio
 async def test_extractive_generator_prefers_top_ranked_evidence_with_bounded_claims() -> None:
-    lower_ranked = evidence().model_copy(update={"evidence_id": "evidence-ijklmnop", "score": 0.5})
+    lower_ranked = evidence().model_copy(
+        update={
+            "evidence_id": "evidence-ijklmnop",
+            "text": "Different source sentence.",
+            "score": 0.5,
+        }
+    )
     result = await ExtractiveAnswerGenerator().generate("storage", (evidence(), lower_ranked))
     # Up to three atomic claims, one per distinct evidence item; the top
     # ranked item always leads the claims.
