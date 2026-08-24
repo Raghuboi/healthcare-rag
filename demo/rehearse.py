@@ -96,9 +96,7 @@ def chat(base_url: str, model: str, query: str) -> tuple[int, dict | None]:
     )
 
 
-def check_disposition(
-    base_url: str, model: str, query: str, expected: str, item: str
-) -> None:
+def check_disposition(base_url: str, model: str, query: str, expected: str, item: str) -> None:
     status, body = chat(base_url, model, query)
     if status != 200 or body is None:
         bad(f"{item}: HTTP {status} instead of a disposition")
@@ -134,7 +132,9 @@ def main() -> int:
     parser.add_argument("--final-url", default="http://127.0.0.1:8102/v1")
     parser.add_argument("--baseline-url", default=None, help="baseline adapter URL")
     parser.add_argument("--cli-parity", action="store_true", help="also check CLI JSON parity")
-    parser.add_argument("--expect-down", choices=["weaviate", "embedding", "generation", "reranker"], default=None)
+    parser.add_argument(
+        "--expect-down", choices=["weaviate", "embedding", "generation", "reranker"], default=None
+    )
     args = parser.parse_args()
 
     manifest = yaml.safe_load(MANIFEST.read_text())
@@ -226,8 +226,7 @@ def main() -> int:
 
 def finish(started: float) -> int:
     elapsed = time.time() - started
-    log(f"\n=== rehearsal result: PASS={PASS} FAIL={FAIL} SKIP={SKIP} "
-        f"({elapsed:.1f}s) ===")
+    log(f"\n=== rehearsal result: PASS={PASS} FAIL={FAIL} SKIP={SKIP} ({elapsed:.1f}s) ===")
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     report = OUTPUT_DIR / f"rehearsal-{time.strftime('%Y%m%d-%H%M%S')}.json"
     report.write_text(
