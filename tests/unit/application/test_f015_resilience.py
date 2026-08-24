@@ -155,9 +155,7 @@ async def test_concurrent_requests_keep_their_own_stage_reasons(evidence: Eviden
     )
     retrieval_task = asyncio.create_task(retrieval_service.answer(request()))
     generation_task = asyncio.create_task(generation_service.answer(request()))
-    retrieval_response, generation_response = await asyncio.gather(
-        retrieval_task, generation_task
-    )
+    retrieval_response, generation_response = await asyncio.gather(retrieval_task, generation_task)
     assert retrieval_response.reason is ReasonCode.RETRIEVAL_UNAVAILABLE
     assert generation_response.reason is ReasonCode.GENERATION_UNAVAILABLE
 
