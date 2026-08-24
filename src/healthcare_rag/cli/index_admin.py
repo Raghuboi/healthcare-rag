@@ -32,7 +32,7 @@ logger = logging.getLogger("healthcare_rag.cli")
 def doctor_payload() -> dict[str, object]:
     """Serialize the settings-driven health payload for the local runtime.
 
-    Reports presence, chunk counts per product, corpus/index fingerprints,
+    Reports presence, chunk counts per product, data/index fingerprints,
     the active profile (from Settings), and per-stage readiness. Missing,
     stale, or malformed local state fails closed with ``prepared`` false;
     the payload never carries raw corpus content or queries.

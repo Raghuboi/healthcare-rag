@@ -80,7 +80,7 @@ PRODUCT_CATALOG: tuple[ProductCatalogEntry, ...] = (
         source_filename="lipitor.pdf",
         source_sha256=("7442c42def04276299a0a533f8626d11c76f2dfa00841b27a65300ddf036a382"),
         source_revision="7442c42def042762",
-        chunk_filename="chunks_lipitor.json",
+        chunk_filename="lipitor.json",
         weaviate_filter_value="lipitor",
     ),
     ProductCatalogEntry(
@@ -92,7 +92,7 @@ PRODUCT_CATALOG: tuple[ProductCatalogEntry, ...] = (
         source_filename="metformin.pdf",
         source_sha256=("da7b2b5b33620bd3e804e2d955d5905ae6a46d24ce1d21bca18ae80a932a1f93"),
         source_revision="da7b2b5b33620bd3",
-        chunk_filename="chunks_metformin.json",
+        chunk_filename="metformin.json",
         weaviate_filter_value="metformin",
     ),
     ProductCatalogEntry(
@@ -110,7 +110,7 @@ PRODUCT_CATALOG: tuple[ProductCatalogEntry, ...] = (
         source_filename="luxturna.pdf",
         source_sha256=("d7aeb8bf1af5ed169ab0c48849500d7c2ea8adaa1bede1a83d98fab0cbc07d96"),
         source_revision="d7aeb8bf1af5ed16",
-        chunk_filename="chunks_luxturna.json",
+        chunk_filename="luxturna.json",
         weaviate_filter_value="luxturna",
     ),
 )

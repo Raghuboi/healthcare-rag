@@ -61,7 +61,7 @@ answer.
 The template needs its own stack: Python 3.9+ with the template's
 `requirements.txt`, `OPENAI_API_KEY` set (its embeddings + generation are
 OpenAI-backed), and its own Weaviate (the template's `docker-compose.yml`)
-populated with `data/chunks_lipitor.json` + `data/chunks_metformin.json` via
+populated with `data/lipitor.json` + `data/metformin.json` via
 its ingestion CLI. Then:
 
 ```bash

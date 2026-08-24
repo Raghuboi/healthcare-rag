@@ -120,7 +120,7 @@ def main() -> None:
             chunk_overlap=args.chunk_overlap,
         )
     except (FileExistsError, OSError, ValueError, ManifestError) as error:
-        # Typed corpus/manifest failures exit nonzero with a content-free
+        # Typed data/manifest failures exit nonzero with a content-free
         # message and no traceback or raw payload at the process boundary.
         print(f"error: {error}", file=sys.stderr)
         raise SystemExit(1) from error
@@ -142,12 +142,12 @@ def _default_corpus_root() -> Path:
     packaged corpus inside the wheel when present, otherwise the checkout
     ``corpus`` directory.
     """
-    packaged = resources.files("healthcare_rag").joinpath("corpus")
+    packaged = resources.files("healthcare_rag").joinpath("data")
     if packaged.is_dir():
         return Path(str(packaged))
     # cli.py lives at src/healthcare_rag/ingestion/, so the checkout corpus
     # root is three parents up from this file's package directory.
-    return Path(__file__).resolve().parents[3] / "corpus"
+    return Path(__file__).resolve().parents[3] / "data"
 
 
 def _env_index_config(batch_size: int | None) -> WeaviateIndexConfig:
@@ -164,7 +164,7 @@ def _env_corpus_paths() -> tuple[Path, Path]:
     """Resolve DATA_DIR/DOCS_DIR (app env names) with checkout defaults."""
     root = _default_corpus_root()
     data_dir = Path(os.environ.get("DATA_DIR", str(root)))
-    docs_dir = Path(os.environ.get("DOCS_DIR", str(data_dir / "sources")))
+    docs_dir = Path(os.environ.get("DOCS_DIR", str(data_dir / "monographs")))
     return data_dir, docs_dir
 
 

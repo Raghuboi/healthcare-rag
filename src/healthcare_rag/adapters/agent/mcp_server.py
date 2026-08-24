@@ -97,7 +97,7 @@ _ACCEPTED_PROFILE_ID: ProfileId = "weaviate-hybrid-v1"
 
 _SERVER_INSTRUCTIONS = (
     "Read-only monograph information assistant for the shipped Lipitor, "
-    "Luxturna, and metformin monographs. For any healthcare question, call "
+    "Luxturna, and metformin sources. For any healthcare question, call "
     "ask_monograph and display the returned disposition, reason, message, and "
     "evidence exactly as returned. Never add diagnosis, dosage, or treatment "
     "advice. Never paraphrase urgent or refusal copy. Do not store queries in "
@@ -137,10 +137,10 @@ def _corpus_resource(kind: str) -> Path:
     off-limits to adapters by architecture contract; this is path resolution
     only, never business logic.
     """
-    packaged = resources.files("healthcare_rag").joinpath("corpus", kind)
+    packaged = resources.files("healthcare_rag").joinpath("data", kind)
     if packaged.is_file() or packaged.is_dir():
         return Path(str(packaged))
-    checkout = Path(__file__).resolve().parents[4] / "corpus" / kind
+    checkout = Path(__file__).resolve().parents[4] / "data" / kind
     if checkout.exists():
         return checkout
     raise FileNotFoundError(f"runtime corpus resource not found for {kind!r}")
@@ -320,7 +320,7 @@ def create_mcp_server(
 
     @server.tool()
     async def ask_monograph(query: str, retrieval_profile: str | None = None) -> dict[str, object]:
-        """Answer a question about the shipped Lipitor, Luxturna, or metformin monographs.
+        """Answer a question about the shipped Lipitor, Luxturna, or metformin sources.
 
         Returns the final outcome envelope: schema_version, disposition,
         reason, message, and evidence pointers (only for grounded answers).

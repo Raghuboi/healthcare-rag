@@ -1,5 +1,5 @@
 # Build context exclusions for the healthcare-rag image.
-# Keep: pyproject.toml, uv.lock, src/, evals/, corpus/ (manifest, chunks,
+# Keep: pyproject.toml, uv.lock, src/, evals/, data/ (manifest, chunks,
 #       source PDFs), scripts/docker/ (healthcheck script).
 # Exclude: VCS, virtualenvs, caches, tests, reports, and local state.
 

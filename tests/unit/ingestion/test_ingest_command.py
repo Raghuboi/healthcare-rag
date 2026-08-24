@@ -94,8 +94,8 @@ def test_ingest_monograph_prints_exact_next_command(tmp_path: Path) -> None:
     output = tmp_path / "legacy_rows_lipitor.json"
     assert next_command(output, TINY_MONOGRAPH, Product.LIPITOR) == (
         f"healthcare-rag-migrate-chunks {output} {TINY_MONOGRAPH} "
-        "corpus/chunks/chunks_lipitor.json --product lipitor "
-        "--manifest-output corpus/manifest.json --force"
+        "data/chunks/lipitor.json --product lipitor "
+        "--manifest-output data/manifest.json --force"
     )
 
 
@@ -117,4 +117,4 @@ def test_ingest_monograph_writes_legacy_rows(
     assert row["page_numbers"] == [1]
     captured = capsys.readouterr()
     assert "healthcare-rag-migrate-chunks" in captured.out
-    assert "corpus/chunks/chunks_lipitor.json" in captured.out
+    assert "data/chunks/lipitor.json" in captured.out

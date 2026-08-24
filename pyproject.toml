@@ -74,10 +74,10 @@ healthcare-rag-ingest-monograph = "healthcare_rag.ingestion.ingest_cli:main"
 packages = ["src/healthcare_rag", "evals"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"corpus" = "healthcare_rag/corpus"
-"evals/cases.yaml" = "healthcare_rag/corpus/evals/cases.yaml"
-"evals/cases-holdout.yaml" = "healthcare_rag/corpus/evals/cases-holdout.yaml"
-"evals/schema.json" = "healthcare_rag/corpus/evals/schema.json"
+"data" = "healthcare_rag/data"
+"evals/cases.yaml" = "healthcare_rag/data/evals/cases.yaml"
+"evals/cases-holdout.yaml" = "healthcare_rag/data/evals/cases-holdout.yaml"
+"evals/schema.json" = "healthcare_rag/data/evals/schema.json"
 
 [tool.ruff]
 target-version = "py312"

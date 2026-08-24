@@ -1,11 +1,11 @@
-"""Shared synthetic-corpus helpers for corpus/retrieval tests.
+"""Shared synthetic-corpus helpers for data/retrieval tests.
 
 ``build_synthetic_corpus`` migrates synthetic legacy rows through the real
 migration pipeline (``healthcare_rag.ingestion.migration``), so tests exercise
 the same deterministic conversion the operator runs. Every synthetic corpus
 contains BOTH supported products because runtime validation rejects a manifest
 that does not cover every catalog product. The layout mirrors the tracked
-corpus root: ``corpus/`` with ``chunks/`` and ``sources/`` subdirectories and
+corpus root: ``data/`` with ``chunks/`` and ``monographs/`` subdirectories and
 ``manifest.json`` at the root. All content is synthetic.
 """
 
@@ -58,9 +58,9 @@ def build_synthetic_corpus(
     selects which product's migration map is returned as ``map_path``; the
     per-product maps follow the canonical layout (chunks/migration-map-<product>).
     """
-    corpus_root = tmp_path / "corpus"
+    corpus_root = tmp_path / "data"
     chunks_dir = corpus_root / "chunks"
-    sources_dir = corpus_root / "sources"
+    sources_dir = corpus_root / "monographs"
     chunks_dir.mkdir(parents=True, exist_ok=True)
     sources_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = corpus_root / "manifest.json"
@@ -69,7 +69,7 @@ def build_synthetic_corpus(
         source.write_bytes(source_bytes)
         legacy = tmp_path / f"legacy_{prod.value}.json"
         legacy.write_text(json.dumps(rows if rows is not None else SYNTHETIC_ROWS))
-        output = chunks_dir / f"chunks_{prod.value}.json"
+        output = chunks_dir / f"{prod.value}.json"
         map_path = chunks_dir / f"migration-map-{prod.value}.json"
         migrate(
             legacy,

@@ -107,8 +107,8 @@ def next_command(output: Path, pdf: Path, product: Product) -> str:
     """The exact migration command to run after the human review gate."""
     return (
         f"healthcare-rag-migrate-chunks {output} {pdf} "
-        f"corpus/chunks/chunks_{product.value}.json --product {product.value} "
-        f"--manifest-output corpus/manifest.json --force"
+        f"data/chunks/{product.value}.json --product {product.value} "
+        f"--manifest-output data/manifest.json --force"
     )
 
 

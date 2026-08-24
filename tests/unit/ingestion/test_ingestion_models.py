@@ -54,7 +54,7 @@ def make_manifest_payload() -> dict[str, object]:
         },
         "products": {
             "lipitor": {
-                "file": "chunks_lipitor.json",
+                "file": "lipitor.json",
                 "source_sha256": "b" * 64,
                 "source_revision": "c" * 16,
                 "chunk_count": 1,
@@ -110,7 +110,7 @@ def test_manifest_rejects_unknown_product_key() -> None:
     payload = make_manifest_payload()
     payload["products"] = {
         "aspirin": {
-            "file": "chunks_lipitor.json",
+            "file": "lipitor.json",
             "source_sha256": "b" * 64,
             "source_revision": "c" * 16,
             "chunk_count": 1,

@@ -94,7 +94,7 @@ def default_schema_path() -> Path:
     """Resolve the schema file from the installed package or checkout."""
     from importlib import resources
 
-    packaged = resources.files("healthcare_rag").joinpath("corpus", "evals", "schema.json")
+    packaged = resources.files("healthcare_rag").joinpath("data", "evals", "schema.json")
     if packaged.is_file():
         return Path(str(packaged))
     checkout = _REPO_ROOT / "evals" / "schema.json"

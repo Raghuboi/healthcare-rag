@@ -23,7 +23,7 @@ def test_resource_defaults_are_resolved_when_settings_is_constructed(
     settings = Settings(generator="extractive")
     assert calls == ["corpus", "corpus"]
     assert settings.data_dir == tmp_path
-    assert settings.docs_dir == tmp_path / "sources"
+    assert settings.docs_dir == tmp_path / "monographs"
     assert settings.generator == "extractive"
     assert settings.openai_model == "gpt-4o-mini"
     assert settings.retrieval_limit == 4

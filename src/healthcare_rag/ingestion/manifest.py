@@ -132,7 +132,9 @@ def validate_corpus(
     seen_ids: set[str] = set()
     chunks_dir = data_dir / "chunks"
     manifest_files = {Path(entry.file).name for entry in manifest.products.values()}
-    for extra in sorted(chunks_dir.glob("chunks_*.json")):
+    for extra in sorted(chunks_dir.glob("*.json")):
+        if extra.name == "migration-map.json" or extra.name.startswith("migration-map-"):
+            continue
         if extra.name not in manifest_files:
             raise CorpusValidationError(f"unexpected canonical corpus file: {extra.name}")
     for product_value in sorted(manifest.products):
@@ -268,7 +270,12 @@ def write_corpus_manifest(
     entries: dict[str, ProductManifestEntry] = {}
     file_hashes: dict[str, str] = {}
     chunks_dir = corpus_root / "chunks"
-    for canonical_path in sorted(chunks_dir.glob("chunks_*.json")):
+    canonical_paths = sorted(
+        chunks_dir / entry.chunk_filename
+        for entry in product_catalog()
+        if (chunks_dir / entry.chunk_filename).is_file()
+    )
+    for canonical_path in canonical_paths:
         raw = canonical_path.read_text(encoding="utf-8")
         payload = json.loads(raw)
         if isinstance(payload, list):

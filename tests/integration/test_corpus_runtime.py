@@ -32,7 +32,7 @@ async def test_startup_missing_corpus_raises_typed_error(tmp_path: Path) -> None
 @pytest.mark.asyncio
 async def test_startup_stale_corpus_raises_typed_error(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
-    canonical = paths.chunks_dir.joinpath("chunks_lipitor.json")
+    canonical = paths.chunks_dir.joinpath("lipitor.json")
     canonical.write_text(canonical.read_text() + " ")
     runtime = ApplicationRuntime(_settings(paths.data_dir, paths.docs_dir))
     with pytest.raises(CorpusUnavailable):

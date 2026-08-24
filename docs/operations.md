@@ -234,7 +234,7 @@ docker compose exec -T healthcare-rag-service \
   python -m healthcare_rag.ingestion.cli index reconcile --manifest artifacts/weaviate-index/manifest.json
 ```
 
-`make demo-index` runs the full pipeline: the corpus/schema check, then
+`make demo-index` runs the full pipeline: the data/schema check, then
 `index build` + `index reconcile` + `index health` (fail-closed; the health
 snapshot must report `ready: true`).
 
@@ -242,7 +242,7 @@ Environment variables (host defaults shown; the container overrides them):
 `WEAVIATE_HTTP_URL` (`http://127.0.0.1:8080`), `WEAVIATE_GRPC_URL`
 (`127.0.0.1:50051`), `EMBEDDING_BASE_URL` (`http://127.0.0.1:8001`),
 `WEAVIATE_INDEX_MANIFEST` (required for pinned-index identity in the
-runtime), `DATA_DIR` / `DOCS_DIR` (checkout `corpus/` and `corpus/sources/`).
+runtime), `DATA_DIR` / `DOCS_DIR` (checkout `data/` and `data/monographs/`).
 
 ## Diagnostics: doctor, index, service smoke, compare
 
@@ -260,7 +260,7 @@ cross the process boundary.
 | `python -m evals.cli compare-query-planning --output artifacts/evals/query-planning` | original-only vs rewritten BM25 ablation over the frozen dev + holdout datasets (`make compare-query-planning`) | 0 / 2 |
 
 The health payload (`schema_version: "1.0"`) reports the active profile
-from Settings (never a literal), `semantic_safety_enabled`, profile/corpus/
+from Settings (never a literal), `semantic_safety_enabled`, profile/data/
 index fingerprints, per-product counts, the truthful live semantic-stack
 state (`weaviate.connected`, `schema_matches`, `counts_match`,
 embedding/reranker service identities — bounded fail-soft probes, never
@@ -433,7 +433,7 @@ has no ONNX backend) and matches the CPU profile (cosine sim ≥ 0.9999).
 
 The corpus is a **precomputed canonical set** — reviewed Docling-derived
 chunks (parser `docling-2`, chunker `hybrid-1`, 512-token target /
-64-token overlap) committed under `corpus/` and force-included into the
+64-token overlap) committed under `data/` and force-included into the
 wheel. There is no runtime document-parsing pipeline. Adding a monograph is
 a reviewed onboarding contract, documented in
 `docs/onboarding-monograph.md`; `healthcare-rag-migrate-chunks` migrates

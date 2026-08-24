@@ -2,7 +2,7 @@
 
 `test_mutation_probes.py` proves the slimmed suite still catches five
 dangerous change classes. Each probe copies the production tree (`src/`),
-the evaluator tree (`evals/`), and the corpus root (`corpus/`) into a
+the evaluator tree (`evals/`), and the corpus root (`data/`) into a
 temporary directory, applies **one** mutation to the **copy
 only**, and asserts that a targeted pytest run against the mutated copy
 fails while the same run passes against the unmutated copy. The working

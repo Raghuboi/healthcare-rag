@@ -22,9 +22,7 @@ async def test_adapter_returns_canonical_evidence_ids(tmp_path: Path) -> None:
     assert evidence
     canonical_ids = {
         record["chunk_id"]
-        for record in json.loads(paths.chunks_dir.joinpath("chunks_lipitor.json").read_text())[
-            "chunks"
-        ]
+        for record in json.loads(paths.chunks_dir.joinpath("lipitor.json").read_text())["chunks"]
     }
     assert all(item.evidence_id in canonical_ids for item in evidence)
 
@@ -41,7 +39,7 @@ async def test_adapter_honors_limit_and_routing(tmp_path: Path) -> None:
 
 def test_loader_stale_corpus_maps_to_corpus_unavailable(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
-    canonical = paths.chunks_dir.joinpath("chunks_lipitor.json")
+    canonical = paths.chunks_dir.joinpath("lipitor.json")
     canonical.write_text(canonical.read_text() + " ")
     with pytest.raises(CorpusUnavailable, match="stale"):
         load_local_corpus(paths.data_dir, paths.docs_dir)

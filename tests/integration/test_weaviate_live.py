@@ -45,8 +45,8 @@ pytestmark = pytest.mark.skipif(
     reason="requires the live Weaviate stack (set WEAVIATE_LIVE_TESTS=1)",
 )
 CONFIG = WeaviateIndexConfig()
-DATA_DIR = REPO_ROOT / "corpus"
-DOCS_DIR = DATA_DIR / "sources"
+DATA_DIR = REPO_ROOT / "data"
+DOCS_DIR = DATA_DIR / "monographs"
 _CORPUS_MANIFEST, _CORPUS_RECORDS = load_corpus(DATA_DIR, DOCS_DIR)
 EXPECTED_COUNTS = {
     product.value: sum(1 for record in _CORPUS_RECORDS if record.product.value == product.value)

@@ -38,16 +38,16 @@ def _run_migration(
     force: bool = False,
     overwrite_output: bool = False,
 ) -> dict[str, Path]:
-    corpus_root = tmp_path / "corpus"
+    corpus_root = tmp_path / "data"
     chunks_dir = corpus_root / "chunks"
-    sources_dir = corpus_root / "sources"
+    sources_dir = corpus_root / "monographs"
     chunks_dir.mkdir(parents=True, exist_ok=True)
     sources_dir.mkdir(parents=True, exist_ok=True)
     source = sources_dir / "lipitor.pdf"
     source.write_bytes(b"source-pdf-bytes")
     legacy = tmp_path / "legacy.json"
     _write_legacy(legacy, rows if rows is not None else LEGACY_ROWS)
-    output = chunks_dir / "chunks_lipitor.json"
+    output = chunks_dir / "lipitor.json"
     if overwrite_output:
         output.write_text("{}")
     map_path = chunks_dir / "migration-map.json"
@@ -81,7 +81,7 @@ def test_migration_is_deterministic(tmp_path: Path) -> None:
 def test_migration_old_id_matches_pre_006_runtime_algorithm(tmp_path: Path) -> None:
     product = Product.LIPITOR
     paths = _run_migration(tmp_path)
-    revision = source_sha256(tmp_path / "corpus" / "sources" / "lipitor.pdf")[:16]
+    revision = source_sha256(tmp_path / "data" / "monographs" / "lipitor.pdf")[:16]
     row = LEGACY_ROWS[0]
     text = str(row["text"])
     pages = tuple(int(p) for p in row["page_numbers"])
@@ -116,7 +116,7 @@ def test_migration_manifest_is_valid_and_validates(tmp_path: Path) -> None:
     migrate(
         metformin_legacy,
         metformin_source,
-        paths["chunks"] / "chunks_metformin.json",
+        paths["chunks"] / "metformin.json",
         Product.METFORMIN,
         map_path=paths["chunks"] / "migration-map-metformin.json",
         manifest_path=paths["manifest"],
@@ -129,7 +129,7 @@ def test_migration_manifest_is_valid_and_validates(tmp_path: Path) -> None:
     migrate(
         luxturna_legacy,
         luxturna_source,
-        paths["chunks"] / "chunks_luxturna.json",
+        paths["chunks"] / "luxturna.json",
         Product.LUXTURNA,
         map_path=paths["chunks"] / "migration-map-luxturna.json",
         manifest_path=paths["manifest"],

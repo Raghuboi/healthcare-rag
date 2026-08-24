@@ -36,7 +36,7 @@ def _fresh_corpus(tmp_path: Path, name: str):
 
 def test_index_fingerprint_rejections(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    canonical = paths.chunks_dir.joinpath("chunks_lipitor.json")
+    canonical = paths.chunks_dir.joinpath("lipitor.json")
     payload = json.loads(canonical.read_text())
     payload["index_fingerprint"]["digest"] = "0" * 64
     canonical.write_text(json.dumps(payload))
@@ -78,7 +78,7 @@ def test_index_fingerprint_rejections(tmp_path: Path) -> None:
 
 def test_corpus_fingerprint_tamper_rejected(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
-    canonical = paths.chunks_dir.joinpath("chunks_lipitor.json")
+    canonical = paths.chunks_dir.joinpath("lipitor.json")
     canonical.write_text(canonical.read_text() + " ")
     manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="fingerprint"):

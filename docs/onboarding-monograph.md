@@ -51,7 +51,7 @@ Every product starts as a reviewed catalog decision:
 ## 1. Source acquisition
 
 - Acquire the **official monograph** (e.g. the Canadian product monograph
-  PDF) and save it as `corpus/sources/<product_id>.pdf`.
+  PDF) and save it as `data/monographs/<product_id>.pdf`.
 - Record the exact bytes: `sha256sum` gives the source hash; the 16-character
   prefix is the `source_revision`. These values go into the catalog entry and
   are verified by the runtime against the tracked file, so the shipped bytes
@@ -71,16 +71,16 @@ Every product starts as a reviewed catalog decision:
   computed by `healthcare_rag.ingestion.identity`; never fabricate fields
   whose source is unavailable (embedding provenance, spans) — they stay
   `None`.
-- The canonical envelope lands at `corpus/chunks/<chunk_filename>`.
+- The canonical envelope lands at `data/chunks/<chunk_filename>`.
 - If the source is a legacy chunk array (not yet in the canonical envelope),
   migrate it with `healthcare-rag-migrate-chunks`, which writes the
   envelope and regenerates the manifest transactionally:
 
   ```bash
-  uv run healthcare-rag-migrate-chunks /tmp/legacy-lipitor.json corpus/sources/lipitor.pdf \
-    corpus/chunks/chunks_lipitor.json --product lipitor \
-    --map-output corpus/chunks/migration-map-lipitor.json \
-    --manifest-output corpus/manifest.json
+  uv run healthcare-rag-migrate-chunks /tmp/legacy-lipitor.json data/monographs/lipitor.pdf \
+    data/chunks/lipitor.json --product lipitor \
+    --map-output data/chunks/migration-map-lipitor.json \
+    --manifest-output data/manifest.json
   ```
 
 ## 3. Review
@@ -102,8 +102,8 @@ Every product starts as a reviewed catalog decision:
   from pathlib import Path
   from healthcare_rag.ingestion.manifest import write_corpus_manifest, load_manifest
   from healthcare_rag.ingestion.models import IndexFingerprint
-  old = load_manifest(Path("corpus/manifest.json"))
-  write_corpus_manifest(Path("corpus"), Path("corpus/manifest.json"), old.index_fingerprint)
+  old = load_manifest(Path("data/manifest.json"))
+  write_corpus_manifest(Path("corpus"), Path("data/manifest.json"), old.index_fingerprint)
   PY
   ```
 
@@ -140,7 +140,7 @@ Every product starts as a reviewed catalog decision:
 
 ## 7. Packaging
 
-- The corpus root (`corpus/`) is force-included into the wheel
+- The corpus root (`data/`) is force-included into the wheel
   (`pyproject.toml` `force-include`) and copied into the container
   (`Dockerfile`); the settings resolver finds the same corpus root in
   checkout, editable install, wheel, and container — there is no separate
@@ -162,14 +162,14 @@ opencv-python-headless, scipy; chunk target 512, overlap 64, tokenizer
 uv sync --locked --group ingestion-docling
 
 # parse the official PDF into the migrate CLI's legacy rows shape
-healthcare-rag-ingest-monograph corpus/sources/<product_id>.pdf \
+healthcare-rag-ingest-monograph data/monographs/<product_id>.pdf \
   --product <product_id>
 ```
 
 - Output: the legacy chunk-row JSON array (`id`/`text`/`contextualized`/
   `metadata.headings`/`page_numbers`) that `healthcare-rag-migrate-chunks`
   consumes, written to `artifacts/ingestion/legacy_rows_<product_id>.json`
-  by default. The command never writes into `corpus/`.
+  by default. The command never writes into `data/`.
 - First run downloads the tokenizer and table-structure models into the
   Hugging Face cache; set `HF_HUB_OFFLINE=1` once the cache is warm.
 - The command prints the exact next command (the explicit migrate step, which
@@ -181,7 +181,7 @@ healthcare-rag-ingest-monograph corpus/sources/<product_id>.pdf \
 
 - Catalog entry reviewed and validated; routing boundary in agreement.
 - Source PDF, canonical chunks, and regenerated manifest committed under
-  `corpus/` with byte-identical evidence records.
+  `data/` with byte-identical evidence records.
 - Runtime validation passes for the full corpus (`make demo-index` +
   `make demo-ready`).
 - Eval suite and baseline review completed; blind holdout added and

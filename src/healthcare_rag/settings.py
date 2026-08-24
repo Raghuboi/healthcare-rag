@@ -64,18 +64,18 @@ from healthcare_rag.safety.semantic import (
 def _corpus_root() -> Path:
     """Resolve the single runtime corpus root from package or checkout.
 
-    Non-editable installs carry the corpus under ``healthcare_rag/corpus``
+    Non-editable installs carry the corpus under ``healthcare_rag/data``
     (see the wheel ``force-include`` map in ``pyproject.toml``); editable and
-    source checkouts read the repository-root ``corpus`` directory.  Every
-    runtime corpus resource (manifest, chunks, sources) resolves from this
+    source checkouts read the repository-root ``data`` directory. Every
+    runtime corpus resource (manifest, chunks, monographs) resolves from this
     one root: no separate data/docs lookup exists anymore.
     """
-    packaged = resources.files("healthcare_rag").joinpath("corpus")
+    packaged = resources.files("healthcare_rag").joinpath("data")
     if packaged.is_dir():
         # For regular filesystem packages (editable and wheel installs) the
         # traversable is a real pathlib.Path; str() recovers the filesystem path.
         return Path(str(packaged))
-    checkout = Path(__file__).resolve().parents[2] / "corpus"
+    checkout = Path(__file__).resolve().parents[2] / "data"
     if checkout.is_dir():
         return checkout
     raise FileNotFoundError("runtime corpus resource not found")
@@ -83,7 +83,7 @@ def _corpus_root() -> Path:
 
 def default_eval_dataset() -> Path:
     """Resolve the reviewed eval dataset from the installed package or checkout."""
-    packaged = resources.files("healthcare_rag").joinpath("corpus", "evals", "cases.yaml")
+    packaged = resources.files("healthcare_rag").joinpath("data", "evals", "cases.yaml")
     if packaged.is_file():
         return Path(str(packaged))
     checkout = Path(__file__).resolve().parents[2] / "evals" / "cases.yaml"
@@ -94,7 +94,7 @@ def default_eval_dataset() -> Path:
 
 def default_holdout_dataset() -> Path:
     """Resolve the reviewed independent retrieval holdout dataset."""
-    packaged = resources.files("healthcare_rag").joinpath("corpus", "evals", "cases-holdout.yaml")
+    packaged = resources.files("healthcare_rag").joinpath("data", "evals", "cases-holdout.yaml")
     if packaged.is_file():
         return Path(str(packaged))
     checkout = Path(__file__).resolve().parents[2] / "evals" / "cases-holdout.yaml"
@@ -176,11 +176,11 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     generator: str = "extractive"
     # One corpus root: data_dir is the corpus root (manifest.json + chunks/)
-    # and docs_dir is its sources/ subdirectory. Both derive from _corpus_root,
+    # and docs_dir is its monographs/ subdirectory. Both derive from _corpus_root,
     # so checkout, wheel, and container resolve identical resources; the
     # names are kept for the retrieval/eval consumers that read them.
     data_dir: Path = Field(default_factory=lambda: _corpus_root())
-    docs_dir: Path = Field(default_factory=lambda: _corpus_root() / "sources")
+    docs_dir: Path = Field(default_factory=lambda: _corpus_root() / "monographs")
     retrieval_limit: int = 4
     query_planning: Literal["none", "section", "full"] = "full"
     query_planning_candidate_depth: int = Field(default=20, gt=0)

@@ -1,5 +1,5 @@
 #!/bin/sh
-# demo-index: verify the packaged corpus/index state inside the running stack
+# demo-index: verify the packaged data/index state inside the running stack
 # and verify the Weaviate schema state. Fail-closed: any missing/unhealthy
 # service, an unprepared corpus, or an empty/unprovisioned Weaviate schema
 # exits nonzero (the demo runs ONE semantic runtime — an empty collection is

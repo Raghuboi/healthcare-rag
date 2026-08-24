@@ -54,8 +54,8 @@ _IO_ATTR_CALLS = {
 #: Bare-name calls that perform file/network/code I/O at import time.
 _IO_NAME_CALLS = {"open", "eval", "exec"}
 
-#: Substrings that betray a hard-coded data/docs/corpus path literal.
-_DATA_PATH_MARKERS = ("data/", "docs/", "corpus/", "/data", "/docs")
+#: Substrings that betray a hard-coded data/docs path literal.
+_DATA_PATH_MARKERS = ("data/", "docs/", "/data", "/docs")
 
 
 def _is_main_guard(test: ast.expr) -> bool:
@@ -193,7 +193,7 @@ def import_time_strings(tree: ast.Module) -> list[str]:
 
 
 def looks_like_data_path(text: str) -> bool:
-    """True when ``text`` hard-codes a data/docs/corpus path fragment."""
+    """True when ``text`` hard-codes a data/docs path fragment."""
     lowered = text.lower()
     return any(marker in lowered for marker in _DATA_PATH_MARKERS)
 

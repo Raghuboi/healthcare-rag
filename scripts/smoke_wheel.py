@@ -143,9 +143,7 @@ def smoke_wheel(wheel: Path) -> list[str]:
         ):
             raise RuntimeError("warfarin resolution case missing or failed in wheel report")
         dataset = report["dataset"]
-        if not isinstance(dataset, dict) or "corpus/evals/cases.yaml" not in str(
-            dataset.get("path")
-        ):
+        if not isinstance(dataset, dict) or "data/evals/cases.yaml" not in str(dataset.get("path")):
             raise RuntimeError(f"eval dataset did not resolve from wheel resources: {dataset!r}")
         passes.append("PASS: offline eval from packaged wheel dataset (67 cases, 51/51 hard-gate)")
 
