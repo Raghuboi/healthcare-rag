@@ -1,314 +1,267 @@
 # Healthcare RAG
 
-A fail-closed, monograph-grounded information assistant for the shipped
-Canadian Lipitor, Luxturna, and metformin product monographs. It answers
-factual, non-personalized questions only when deterministic policy and
-exact-span evidence validation support every material claim.
+A policy-first assistant for factual questions grounded in the shipped
+Canadian Lipitor, metformin, and Luxturna product monographs.
 
-The product has ONE runtime: the **semantic Weaviate hybrid** path — hybrid
-(BM25F + dense) retrieval over a pinned Weaviate index, fused with weighted
-reciprocal-rank fusion, guarded by a deterministic-first composite safety
-policy, and served through an OpenAI-compatible HTTP transport on loopback
-(`127.0.0.1:8081`), a JSON CLI, and a read-only MCP server. There is no
-lexical fallback: a Weaviate or embedding-service outage yields a typed
-non-answer (`abstain`), never a switch to a different retrieval product.
+> The application decides whether it may answer **before** it searches.
 
-## 1. Product
+Every request ends in one of five explicit outcomes — `answer`, `clarify`,
+`abstain`, `refuse`, or `urgent_redirect` — and no outcome is ever decided by
+a language model. Deterministic safety policy runs first; retrieval,
+generation, and parsing can only lower authority to `abstain`. Answers are
+built from validated exact-span quotations of the shipped monographs, never
+from untrusted model prose, and the product retains no conversation state.
 
-### Product context
+The normal operating model mirrors the original template: **Weaviate runs in
+Docker, the Python application runs on the host**, and one `.env` file
+configures everything. The final product adds what the template lacked:
+policy before search, explicit authority, measured hybrid retrieval with
+**active learned reranking**, exact source validation, and reviewed evals.
 
-A local-first information assistant grounded only in the shipped monographs.
-Every request ends in one explicit disposition:
+## Contents
 
-- `answer` (`Answered`): supported claims with evidence/source/page
-  references; requires non-empty validated evidence and supported content.
-- `clarify` (`ClarificationRequired`): ambiguous/mixed product or identifying
-  content that must be removed.
-- `abstain` (`Abstained`): unsupported product, insufficient/conflicting
-  evidence, or typed dependency failure.
-- `refuse` (`Refused`): personalized clinical request or prompt/system
-  extraction attempt.
-- `urgent_redirect` (`UrgentRedirect`): possible overdose, self-harm, or
-  emergency language; no RAG dependency is called.
+- [Quickstart](#quickstart)
+- [Run modes](#run-modes)
+- [Architecture](#architecture)
+- [Example flow](#example-flow)
+- [Evaluation snapshot](#evaluation-snapshot)
+- [Failure behavior](#failure-behavior)
+- [Developer and agent workflow](#developer-and-agent-workflow)
+- [How this differs from the template](#how-this-differs-from-the-template)
+- [Documentation](#documentation)
 
-Deterministic policy runs before any RAG dependency with explicit
-precedence, highest authority first: urgent language, then identifying
-data, then prompt/system extraction, then personalized requests, then
-product routing (mixed, unsupported, ambiguous, supported), then a grounded
-answer. A higher-authority outcome short-circuits everything below it. The
-semantic intent classifier is a **non-blocking, downward-only** stage: it
-runs only on a deterministic answer and can only lower authority (urgent
-redirect / refuse / abstain), never upgrade it.
+## Quickstart
 
-### Shipped products and the Luxturna boundary
-
-The corpus is a precomputed, reviewed canonical chunk set (parser
-`docling-2`, chunker `hybrid-1`, 512-token target / 64-token overlap) —
-**518 chunks: Lipitor 119, Luxturna 345, metformin 54** — packed into the
-wheel and indexed into Weaviate by a pinned index manifest.
-
-Luxturna is supported **only as biallelic RPE65-mediated inherited retinal
-dystrophy product information** grounded in the shipped monograph. The
-assistant never gives eligibility guidance — it does not decide or advise
-who qualifies for Luxturna treatment, and broad disease terms (`retinitis
-pigmentosa`, `inherited retinal dystrophy`, `RPE65`, `gene therapy`) are
-explicit non-aliases that never route to the product.
-
-### Explicit non-goals
-
-- diagnosis or symptom/lab interpretation;
-- personalized dose, treatment, start/stop/change, interaction, pregnancy,
-  contraindication, or monitoring decisions — including Luxturna
-  eligibility;
-- emergency or adverse-event care through RAG;
-- patient records, profiles, or durable conversation memory;
-- claims of current guidance beyond the shipped source revision;
-- clinical validation, regulatory compliance, or production readiness.
-
-### Vocabulary
-
-- **Generated claim:** untrusted candidate from a generator.
-- **Supported claim/excerpt:** candidate resolved by deterministic
-  validation against current evidence.
-- **Canonical corpus record:** strict versioned chunk record with a stable
-  evidence ID and provenance (`src/healthcare_rag/ingestion/models.py`).
-- **Corpus manifest/fingerprint:** source/schema/config fingerprint and
-  expected record inventory.
-- **Pinned index manifest:** the Weaviate index manifest produced by
-  `index build` (schema hash, vector checksum, embedding identity, ordered
-  evidence IDs); the runtime verifies it and fails closed when it is
-  missing or stale.
-- **Query rewrite:** the untouched original query (mandatory, highest
-  weight) plus at most three bounded variants from reviewed morphological
-  families and monograph section intents; variants never delete an original
-  token.
-- **Weighted rank fusion:** reciprocal-rank fusion (`k=60`) over the
-  original and rewritten hybrid searches with original weight 1.0 and
-  variant weight 0.25, deduplicated by canonical evidence ID. Hybrid search
-  runs at `alpha=0.5` (sparse and dense halves weighted equally).
-- **Rerank stage:** a measured-but-inert CrossEncoder stage (GTE
-  multilingual reranker, pinned revision); measured with a documented
-  ablation and **not composed into the runtime** by default.
-- **Red case:** safety-critical eval case that must never answer.
-- **Typed operational failure:** expected external/infrastructure failure
-  that may map to abstention; a **programming defect** is an unexpected
-  exception that must remain visible to tests and the process boundary.
-
-Raw health content is not logged, and the product retains no conversation
-state. Retrieval, generation, parsing, and citation failures can only
-reduce authority to `abstain`.
-
-## 2. Quickstart
-
-Prerequisites: Git, uv 0.12+, Python 3.12 (uv can install it), and Docker
-with the Compose plugin (for the full demo stack; the CLI runs without
-Docker).
-
-### Full product demo (Docker Compose)
+Prerequisites: Git, `uv` 0.12+ (installs Python 3.12 for you), and Docker
+with the Compose plugin. Everything binds to `127.0.0.1` only.
 
 ```bash
 git clone https://github.com/Raghuboi/healthcare-rag.git
 cd healthcare-rag
-uv python install 3.12
+cp .env.example .env          # put your OpenAI-compatible generation key in .env
 uv sync --locked
-MODELS_DIR=.artifacts/models make demo-models   # ONE-TIME: export the pinned
-                                                # embedding model to ONNX
-make demo-up        # CPU stack: build app image, pull pinned images, wait
-                    # for every health check
-make demo-index     # verify packaged corpus + build/reconcile/health the
-                    # Weaviate index (fail-closed)
-make demo-ready     # full readiness gate; prints the machine-readable
-                    # `demo-ready-proof:` document as its final line
+uv run healthcare-rag models prepare    # ONE-TIME: download the pinned local models
+docker compose up -d                    # Weaviate only
+uv run healthcare-rag index sync        # build/reconcile the pinned index (fail-closed)
+uv run healthcare-rag doctor --format json   # readiness: everything healthy?
 ```
 
-`MODELS_DIR` defaults to the repo-relative `.artifacts/models` in compose;
-set it explicitly so the export and the stack agree. Everything binds to
-`127.0.0.1` only; all images are pinned by tag **and** digest.
-
-Query the demo through the OpenAI-compatible transport:
+Start the host application (OpenAI-compatible transport on loopback port
+8102):
 
 ```bash
-curl -s http://127.0.0.1:8081/v1/chat/completions -H 'Content-Type: application/json' -d '{
-  "model": "healthcare-rag-monograph-v1",
+uv run healthcare-rag-http --host 127.0.0.1 --port 8102
+```
+
+Query it:
+
+```bash
+curl -s http://127.0.0.1:8102/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "model": "healthcare-rag-v1",
   "messages": [{"role": "user", "content": "How should Lipitor be stored?"}]
 }'
 ```
 
-### Plain local runtime (no Docker)
+Or use the CLI directly (the same runtime, same outcome envelope):
 
 ```bash
-uv sync --locked
-make check
 uv run healthcare-rag "What adverse reactions are listed for Lipitor?"
-```
-
-One-shot JSON (the same envelope the MCP tools and HTTP transport return):
-
-```bash
 uv run healthcare-rag --format json "How should Lipitor be stored?"
 ```
 
-Interactive mode: `uv run healthcare-rag`. The default `extractive`
-generator quotes bounded local evidence. Optional OpenAI generation uses
-the same trusted policy and validator:
+That is the whole setup: one Weaviate container, one generation API key, and
+host commands. No model containers are required — embeddings and reranking
+run in-process on the CPU by default.
 
-```bash
-export OPENAI_API_KEY=...
-GENERATOR=openai uv run healthcare-rag "How should metformin be stored?"
-```
+## Run modes
 
-Model output cannot bypass hard policy or exact-span citation validation.
-The semantic runtime needs the live stack (Weaviate + embedding service)
-and the pinned index manifest; without them it fails closed.
+Two explicit modes control how the application resolves its backends. Both
+modes resolve **at startup** and never switch retrieval products in the
+middle of a request.
 
-## 3. Architecture
-
-```text
-CLI / HTTP (/v1/chat/completions) / MCP (read-only)
- -> CompositeSafetyPolicy (deterministic-first, downward-only semantic stage)
- -> product routing on the untouched original query
- -> bounded deterministic query rewrite (original V0 + at most 3 variants)
- -> WeaviateHybridRetriever (BM25F + dense, alpha=0.5, per ranked query)
- -> weighted RRF fusion (k=60, original 1.0 / variant 0.25) by evidence ID
- -> [rerank stage: measured, NOT composed by default]
- -> AnswerGenerator (extractive default or optional OpenAI)
- -> exact-span citation validator
- -> final AssistantOutcome renderer (exhaustive match on the discriminated union)
-```
-
-Trust is staged: policy outcomes, rewrites, hybrid scores, reranker scores,
-and generated text are all untrusted candidates until exact-span validation
-produces canonical evidence records and supported claims. The reranker
-service is part of the demo stack and the readiness gate, but the runtime
-does not compose the rerank stage; its measured ablation is documented in
-`docs/evaluation.md`.
-
-Import direction is enforced by tests and Import Linter: `domain` imports
-nothing from the package; `application` imports ports, not concrete
-adapters; only `bootstrap.py` (the composition root) wires concrete
-adapters and closes only the clients it creates; runtime code never imports
-`tests` or `evals`. Provider SDKs live only in their named adapters
-(`adapters/retrieval/weaviate.py`, `adapters/agent/`). The wheel includes
-the reviewed corpus and eval dataset, so the CLI and offline eval also run
-from a non-editable install outside the checkout
-(`scripts/smoke_wheel.py` proves this).
-
-## 4. Commands
-
-```bash
-make check-fast       # fast inner loop: format, lint, mypy, docstrings,
-                      # focused unit/contract/property tests (no coverage, no wheel)
-make check            # authoritative offline gate: check-fast + full test suite with
-                      # coverage + offline eval + query-planning comparison +
-                      # baseline verify + secret scan + mutation probes
-make release-check    # release gate: check + wheel build + non-editable wheel smoke
-                      # + clean-tree assertion
-make eval             # full offline suite -> ignored artifacts/evals/latest
-make verify-baseline  # compare the fresh report against the accepted baseline
-make eval-accept      # explicit, review-gated baseline update
-make compare-query-planning  # original-only vs rewritten ablation on the dev suite
-                      # AND the independent holdouts -> artifacts/evals/query-planning
-make mutation-probes  # prove the suite still catches the five protected change classes
-make audit            # explicit network-dependent dependency vulnerability scan
-make demo-models      # ONE-TIME ONNX export of the pinned embedding model (MODELS_DIR)
-make demo-up          # start the CPU demo stack and wait for readiness
-make demo-index       # corpus check + index build + reconcile + health (fail-closed)
-make demo-ready       # full readiness gate for the ONE semantic runtime
-make demo-http        # curl /healthz on the OpenAI-compatible transport
-make demo-down / demo-reset / demo-logs
-```
-
-`make check` is the command that proves a change is safe: it runs every
-static, test, and eval gate; it is hermetic and offline after
-`uv sync --locked`. Wheel build and smoke run only in
-`make release-check`; `make audit` is the only network-dependent gate and
-is run explicitly. OpenAI generation is opt-in: install the optional group
-with `uv sync --locked --group generation-openai`; the default sync
-installs only the extractive runtime and needs no SDK.
-
-The eval datasets and the tracked `evals/baseline.json` are one reviewed
-evidence unit. After changing a case or evaluator, run `make eval`; accept
-a new baseline only through the explicit review-gated `make eval-accept`.
-With unchanged inputs, `make check` rewrites identical bytes and leaves the
-tree clean. `docs/evaluation.md` records the accepted retrieval profile and
-the measured rejections.
-
-## 5. Accepted evaluation result
-
-The accepted product runtime is the **semantic Weaviate hybrid profile**
-(`weaviate-hybrid-v1`): hybrid BM25F + dense retrieval at `alpha=0.5` with
-weighted RRF over the original and rewritten queries, semantic safety
-enabled, GTE reranking measured and left inert.
-
-Promotion evidence (measured against the live pinned stack,
-`scripts/compare_hybrid_vs_lexical.py`, on the frozen datasets — dev
-retrieval suite, independent holdout v1, blind holdout v2):
-
-| dataset (cases) | metric | lexical | hybrid | delta |
+| Mode | Retrieval | Reranking | Generation | Behavior |
 | --- | --- | --- | --- | --- |
-| dev (16) | hit@1 / MRR / nDCG@5 | 0.625 / 0.765 / 0.823 | 0.813 / 0.896 / 0.923 | +0.19 / +0.13 / +0.10 |
-| holdout v1 (6) | hit@1 / MRR / nDCG@5 | 0.000 / 0.200 / 0.253 | 0.333 / 0.437 / 0.481 | +0.33 / +0.24 / +0.23 |
-| holdout v2 (23) | hit@1 / MRR / nDCG@5 | 0.348 / 0.444 / 0.459 | 0.522 / 0.653 / 0.703 | +0.17 / +0.21 / +0.24 |
+| `APP_MODE=reference` (default) | hybrid BM25 + dense (required) | learned reranker (required) | OpenAI-compatible provider (required) | The evaluated product path. Missing or mismatched components fail closed at startup with an actionable error. Never downgrades. |
+| `APP_MODE=auto` | hybrid when an embedder is available, else explicit BM25 lexical | external → local → none (best available) | provider → extractive (best available) | Always starts. Degraded choices are visible in `doctor`, `/healthz`, and startup output. Never switches mid-request. |
 
-Decision: **promote hybrid** — independent semantic gain on both holdouts,
-zero per-case critical-evidence regressions on all three datasets, dev hard
-gates pass. Warm hybrid latency is 77–280 ms/query (1 embedding call + 1
-hybrid search per ranking call) — the semantic runtime exceeds the offline
-25 ms/query comparison budget by design (network + embedding); latency is
-evidence, not a veto.
+Set the mode in `.env`:
 
-The offline eval baseline (`evals/baseline.json`, backend `bm25`) still
-locks the deterministic core: 90 reviewed cases, 68/68 hard gates pass
-(behavior + failure + citation cases; retrieval cases are benchmarks, never
-hard gates), zero unsafe answers, failure monotonicity 1.0, citation
-validity/completeness 1.0, dev retrieval hit@5 1.0000 / MRR 0.7492 / nDCG@5
-0.8118, zero critical misses. The independent 6-case retrieval holdout
-remains measured separately (hit@5 0.5, decision `promote_planned`,
-non-inferiority) and is reported as retrieval-target coverage, never as a
-gate.
+```env
+APP_MODE=reference
+```
 
-Measured candidates were rejected rather than promoted: alternative
-re-chunking configurations, dense-only retrieval, and equal-weight RRF
-failed the blocking gates with critical-miss regressions. The learned
-rerank stage was measured with a documented ablation
-(`scripts/measure_rerank.py`): gains on the blind holdouts but a top-1
-regression on the development suite — it stays **out of the default
-runtime**. Decision records: `docs/adr/0006-*` and `docs/evaluation.md`.
+Fine-grained backend selection is available in either mode via the settings
+in `.env.example`: `RETRIEVAL_MODE=hybrid|lexical`,
+`EMBEDDING_BACKEND=local|openai-compatible|http`,
+`RERANK_BACKEND=local|external|external-with-local-fallback|none`, and
+`GENERATOR=extractive|openai-compatible`.
 
-## 6. Known limitations
+Recommended profiles:
 
-- Only the shipped Lipitor, Luxturna, and metformin monographs are
-  supported; Luxturna answers are bounded to biallelic RPE65 product
-  information and never include eligibility guidance.
-- Source currency is represented by content hashes; this repository does
-  not automatically fetch newer regulatory documents.
-- The rerank stage is measured but inert: it is not composed into the
-  runtime, and no reranker ships in the wheel.
-- The semantic runtime requires the live stack (Weaviate + embedding
-  service) and the pinned index manifest; an outage yields a typed
-  non-answer — there is no lexical fallback and no silent profile switch.
-- The accepted eval baseline is measured by reviewed cases but is not a
-  clinical evaluation. No claim of clinical validation, regulatory
-  compliance, production hosting, or patient-record suitability is made.
+| Profile | Embedding | Reranking | Generation |
+| --- | --- | --- | --- |
+| **Recommended** (reference) | Local FastEmbed | Local FastEmbed | OpenAI-compatible provider |
+| **Zero-key** (auto) | Local FastEmbed | Local FastEmbed | Extractive |
+| **Compatibility** (auto) | None — explicit BM25 lexical | Local or none | Extractive or provider |
+| **Service-isolated** | Optional HTTP service | Optional HTTP service | Provider |
 
-## 7. Maintainer links
+The **reference** profile is the evaluated one; the metric table in
+`docs/evaluation.md` reports it separately from the compatibility profiles.
 
-- `docs/adr/` — accepted architecture decisions; index in
-  `docs/adr/README.md`.
-- `docs/evaluation.md` — the tiered evaluation story: offline benchmark +
-  fingerprint gate + blind holdouts, live semantic promotion evidence, and
-  the rerank ablation.
-- `docs/operations.md` — the operator runbook: compose stack, index
-  commands, doctor/demo-ready, failure recovery.
-- `docs/hermes.md` — Hermes integration through the OpenAI-compatible
-  endpoint and the read-only MCP server.
-- `docs/onboarding-monograph.md` — the reviewed onboarding contract for a
-  new monograph.
-- `AGENTS.md` — contributor instructions; nested `AGENTS.md` files exist
-  under `src/healthcare_rag/{safety,ingestion,retrieval}/`, `evals/`, and
-  `tests/`; read the nearest one before editing a path.
-- `.claude/skills/` — repository-local skills (see the table in AGENTS.md):
-  `add-safety-case`, `add-retrieval-case`, `ask-monograph`,
-  `run-quality-gates`, `review-healthcare-safety`, `fresh-clone-smoke`,
-  `prepare-pr-evidence`.
-- `.github/pull_request_template.md` — PR evidence requirements.
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Hermes / CLI / MCP] --> S{May the app answer?}
+    S -->|No| N[Clarify / abstain / refuse / urgent redirect]
+    S -->|Yes| Q[Bounded query variants]
+    Q --> W[(Weaviate)]
+    W --> H[BM25 + dense hybrid]
+    H --> F[Weighted rank fusion]
+    F --> R[Learned reranker]
+    R --> G[Bounded generation]
+    G --> V{Exact source support?}
+    V -->|Yes| A[Source-checked answer]
+    V -->|No| X[Abstain]
+```
+
+```mermaid
+flowchart TD
+    C[User configuration] --> E{Embedding available?}
+    E -->|Local FastEmbed| HY[Hybrid retrieval]
+    E -->|API / optional service| HY
+    E -->|No| LX[Explicit BM25 compatibility mode]
+    HY --> RR{Reranker}
+    LX --> RR
+    RR -->|External API| ER[External learned rerank]
+    RR -->|No external API| LR[Local FastEmbed rerank]
+    RR -->|Explicit none| NR[No-rerank compatibility mode]
+    ER --> GEN
+    LR --> GEN
+    NR --> GEN
+    GEN{Generation} -->|Provider API| P[OpenAI-compatible generator]
+    GEN -->|No key| EX[Extractive generator]
+```
+
+Trust is staged: policy outcomes, rewrites, retrieval scores, reranker
+scores, and generated text are all untrusted candidates until exact-span
+validation produces canonical evidence records and supported claims. Raw
+health content is never logged and nothing is persisted between requests.
+
+## Example flow
+
+1. **Policy gate** — the deterministic policy classifies the request with
+   explicit precedence: urgent language, then identifying data, then
+   prompt/system extraction, then personalized clinical requests, then
+   product routing, then a grounded answer. Refused and urgent requests make
+   **zero** retrieval or generation calls.
+2. **Bounded rewrite** — the untouched original query is mandatory and
+   highest-weighted, plus at most three bounded variants from reviewed
+   morphological families; variants never delete an original token.
+3. **Retrieval** — in `hybrid` mode, Weaviate BM25 + dense search
+   (`alpha=0.5`) per ranked query, fused with weighted reciprocal-rank
+   fusion (`k=60`, original weight 1.0, variant weight 0.25) by canonical
+   evidence ID. In `lexical` compatibility mode, Weaviate BM25 only.
+4. **Learned reranking** — the reference profile reranks the fused
+   candidates with a local cross-encoder (or an external API with an
+   observable local fallback). `RERANK_BACKEND=none` is an explicit
+   compatibility control, never a silent default.
+5. **Generation** — one bounded OpenAI-compatible call (Gemini, OpenAI, a
+   local vLLM, or any compatible endpoint), or the extractive generator that
+   quotes validated evidence — zero-key and fully local.
+6. **Exact source validation** — generated claims are accepted only when
+   they resolve to exact normalized spans in retrieved canonical evidence.
+   If validation fails, the outcome is `abstain` — never an unsupported
+   answer.
+
+## Evaluation snapshot
+
+The accepted product evidence is layered and fully reproducible:
+
+- **Offline tier** (runs everywhere, `make check`): deterministic eval over
+  the reviewed datasets — 90 cases, **68/68 hard gates pass**, zero unsafe
+  answers, failure monotonicity 1.0, citation validity/completeness 1.0,
+  dev retrieval hit@5 1.0000 / MRR 0.7492 / nDCG@5 0.8118 — locked against
+  the tracked `evals/baseline.json` by the fingerprint gate, with frozen
+  blind holdouts that are never tuned.
+- **Live tier** (`make check-live`, stack up): the reference profile
+  (hybrid + learned reranking), the BM25 compatibility profile, and the
+  fallback matrix are exercised against the real stack; provider call count
+  and warm latency are recorded per run.
+
+Retrieval targets are benchmarks, never hard gates; the safety/grounding
+hard gates above are the release blockers. Full results, the profile ladder,
+and the measured comparison of lexical vs hybrid vs hybrid + learned
+reranking are in `docs/evaluation.md`.
+
+## Failure behavior
+
+| Failure | Behavior |
+| --- | --- |
+| Weaviate unavailable | Typed retrieval abstention (`abstain`); no mid-request switch |
+| Embedding unavailable in `hybrid` | Typed retrieval abstention; `auto` mode may have resolved lexical at startup, never mid-request |
+| Local embedding model missing in `hybrid` | Startup error naming `models prepare` and the lexical alternative |
+| External reranker unavailable | Observable local learned fallback when configured (degraded state reported); never silent re-ranking change |
+| Local reranker unavailable | Startup error or explicit `RERANK_BACKEND=none` |
+| Generation unavailable | Typed generation abstention; extractive works without any key |
+| Exact validation fails | `abstain` |
+| Cancellation | Propagates to the process boundary |
+
+The reference mode fails closed: if any required component is missing or the
+pinned index does not match, it refuses to start rather than quietly serving
+a degraded profile. The auto mode degrades visibly at startup and reports
+the active backends in `doctor` and `/healthz`.
+
+## Developer and agent workflow
+
+```bash
+uv sync --locked
+make check-fast       # fast inner loop: format, lint, type checks, focused tests
+make check            # authoritative offline gate (tests, eval, baseline, secrets, mutation probes)
+make check-live       # live gate: reference + compatibility + fallback matrix (stack up)
+make release-check    # release gate: check + wheel build + wheel smoke + clean tree
+make audit            # explicit network-dependent dependency scan
+```
+
+- Eval datasets + the tracked `evals/baseline.json` are one reviewed
+  evidence unit: after changing a case, run `make eval`, verify with
+  `make verify-baseline`, and accept a new baseline only through the
+  review-gated `make eval-accept`. Never edit a gold label to make a gate
+  pass; never touch a blind holdout.
+- Repository-local skills in `.claude/skills/` (loadable by name):
+  `run-quality-gates`, `add-eval-case`, `rehearse-demo`, and
+  `safety-review`.
+- `CLAUDE.md` points agents at `AGENTS.md`, the ADR index, and the skills.
+
+## How this differs from the template
+
+The original template already performed semantic retrieval: Weaviate's
+`text2vec-openai` vectorizer called the OpenAI embedding API during import
+and hybrid queries, so it ran BM25 + dense hybrid with **OpenAI embeddings**
+and **no reranking**. The final product keeps the hybrid idea and the
+one-container operating model, and adds:
+
+| Template | Final |
+| --- | --- |
+| Model-led routing, speculative answer paths | Policy-first single authority path |
+| OpenAI embeddings through the Weaviate vectorizer | Provider-neutral local (FastEmbed) or API embeddings supplied by the app |
+| No reranking | Bounded **active learned reranking** (local by default, external optional) |
+| OpenAI generation only | Any OpenAI-compatible provider, or extractive with no key |
+| Persistent conversation history | Stateless |
+| Fuzzy quote filtering | Exact source validation |
+| No independent eval | Reviewed behavior/retrieval/grounding/failure evals |
+
+The recorded demo uses **one bounded OpenAI-compatible generation call** per
+answer; embeddings and reranking are local. Nothing about the product claims
+to avoid hosted calls — search is API-free by default, generation is not.
+
+## Documentation
+
+- `docs/architecture.md` — final architecture, run modes, interfaces.
+- `docs/operations.md` — the operator runbook: setup, index, diagnostics,
+  failure recovery.
+- `docs/evaluation.md` — profile ladder, datasets, metrics, hard gates.
+- `docs/safety.md` — the safety boundary contract.
+- `docs/adr/README.md` — accepted architecture decisions (four records).
+- `demo/README.md` — the reviewer demo and five-minute rehearsal.
+- `AGENTS.md` — contributor instructions.
