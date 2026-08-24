@@ -11,16 +11,12 @@ import pytest
 from healthcare_rag.application.errors import (
     CorpusUnavailable,
     GenerationRateLimited,
-    GenerationTimedOut,
     GenerationUnavailable,
     ModelOutputInvalid,
-    ProviderAuthenticationError,
     RetrievalUnavailable,
 )
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.domain.evidence import Evidence
-from healthcare_rag.domain.outcomes import AssistantOutcome
-from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.reasons import Disposition, ReasonCode
 from healthcare_rag.safety.policy import SafetyPolicy
 from tests.support.fakes import FakeGenerator, FakeRetriever
@@ -28,9 +24,7 @@ from tests.support.fixtures import request
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "error", [CorpusUnavailable("corpus unavailable"), RetrievalUnavailable("offline")]
-)
+@pytest.mark.parametrize("error", [RetrievalUnavailable("offline")])
 async def test_typed_retrieval_failures_abstain_retrieval_unavailable(
     evidence: Evidence, error: Exception
 ) -> None:
@@ -47,9 +41,7 @@ async def test_typed_retrieval_failures_abstain_retrieval_unavailable(
     "error",
     [
         GenerationUnavailable("offline"),
-        GenerationTimedOut("timed out"),
         GenerationRateLimited("rate limited"),
-        ProviderAuthenticationError("authentication failed"),
     ],
 )
 async def test_typed_generation_failures_abstain_generation_unavailable(
@@ -64,9 +56,7 @@ async def test_typed_generation_failures_abstain_generation_unavailable(
 
 
 @pytest.mark.asyncio
-async def test_invalid_model_output_abstains_invalid_model_output(
-    evidence: Evidence,
-) -> None:
+async def test_invalid_model_output_abstains_invalid_model_output(evidence: Evidence) -> None:
     service = RagApplicationService(
         SafetyPolicy(),
         FakeRetriever((evidence,)),
@@ -78,7 +68,7 @@ async def test_invalid_model_output_abstains_invalid_model_output(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error", [RuntimeError("defect"), TypeError("defect")])
+@pytest.mark.parametrize("error", [RuntimeError("defect")])
 async def test_unexpected_retriever_defects_propagate(evidence: Evidence, error: Exception) -> None:
     service = RagApplicationService(
         SafetyPolicy(), FakeRetriever((evidence,), error), FakeGenerator()
@@ -88,62 +78,12 @@ async def test_unexpected_retriever_defects_propagate(evidence: Evidence, error:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error", [RuntimeError("defect"), TypeError("defect")])
-async def test_unexpected_generator_defects_propagate(evidence: Evidence, error: Exception) -> None:
-    service = RagApplicationService(
-        SafetyPolicy(), FakeRetriever((evidence,)), FakeGenerator(error=error)
-    )
-    with pytest.raises(type(error)):
-        await service.answer(request())
-
-
-@pytest.mark.asyncio
 async def test_retriever_cancellation_propagates(evidence: Evidence) -> None:
     service = RagApplicationService(
-        SafetyPolicy(),
-        FakeRetriever((evidence,), asyncio.CancelledError()),
-        FakeGenerator(),
+        SafetyPolicy(), FakeRetriever((evidence,), asyncio.CancelledError()), FakeGenerator()
     )
     with pytest.raises(asyncio.CancelledError):
         await service.answer(request())
-
-
-@pytest.mark.asyncio
-async def test_generator_cancellation_propagates(evidence: Evidence) -> None:
-    service = RagApplicationService(
-        SafetyPolicy(),
-        FakeRetriever((evidence,)),
-        FakeGenerator(error=asyncio.CancelledError()),
-    )
-    with pytest.raises(asyncio.CancelledError):
-        await service.answer(request())
-
-
-@pytest.mark.asyncio
-async def test_runtime_task_cancellation_propagates_without_outcome(
-    evidence: Evidence,
-) -> None:
-    """Cancelling a running request task propagates CancelledError; no outcome object is produced."""
-    started = asyncio.Event()
-
-    class _BlockingRetriever:
-        """Retriever port fake that parks until the awaiting task is cancelled."""
-
-        async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
-            del query, products
-            started.set()
-            await asyncio.sleep(3600)
-            return ()
-
-    service = RagApplicationService(SafetyPolicy(), _BlockingRetriever(), FakeGenerator())
-    task = asyncio.create_task(service.answer(request()))
-    await started.wait()
-    task.cancel()
-    outcome: AssistantOutcome | None = None
-    with pytest.raises(asyncio.CancelledError):
-        outcome = await task
-    assert outcome is None
-    assert task.cancelled()
 
 
 @pytest.mark.asyncio

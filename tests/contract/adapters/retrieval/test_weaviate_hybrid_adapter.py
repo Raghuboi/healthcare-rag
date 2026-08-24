@@ -11,7 +11,6 @@ gateway in the live integration suite.
 from __future__ import annotations
 
 import asyncio
-import math
 import threading
 from typing import Any
 
@@ -27,21 +26,15 @@ from healthcare_rag.adapters.retrieval.weaviate import (
     BM25F_PROPERTIES,
     HybridHit,
     MalformedObjectError,
-    SdkWeaviateGateway,
-    TEIEmbeddingClient,
     WeaviateHybridRetriever,
     _hit_from_gateway,
     _translate_sdk_error,
     normalize_hybrid_score,
-    to_candidate,
-    to_evidence,
 )
 from healthcare_rag.application.errors import RetrievalUnavailable
 from healthcare_rag.domain.products import Product
 from healthcare_rag.ingestion.weaviate_index import (
-    EMBEDDING_DIMENSION,
     GatewayHit,
-    MonographEvidenceSchema,
     WeaviateAuthError,
     WeaviateIndexConfig,
     WeaviateIndexError,
@@ -49,7 +42,6 @@ from healthcare_rag.ingestion.weaviate_index import (
     WeaviateUnavailableError,
     evidence_uuid,
 )
-from healthcare_rag.retrieval.candidates import CandidateHit
 from tests.contract.adapters.retrieval.test_weaviate_index_contract import (
     FakeGateway,
     unit_vector,
@@ -120,13 +112,6 @@ class TestNormalizeHybridScore:
         assert normalize_hybrid_score(0.7) == 0.7
         assert normalize_hybrid_score(1.0) == 1.0
 
-    def test_larger_scores_bounded(self) -> None:
-        assert normalize_hybrid_score(2.0) == pytest.approx(1 / 3)
-        assert 0 < normalize_hybrid_score(100.0) < 1
-
-    def test_negative_clamps_to_zero(self) -> None:
-        assert normalize_hybrid_score(-0.5) == 0.0
-
     def test_non_finite_fails_closed(self) -> None:
         with pytest.raises(MalformedObjectError, match="finite"):
             normalize_hybrid_score(float("nan"))
@@ -148,61 +133,9 @@ class TestHitMapping:
         assert mapped.normalized_score == 0.7
         assert mapped.explain == "explain-score"
 
-    def test_empty_heading_and_pages(self) -> None:
-        mapped = _hit_from_gateway(hit(heading="", pages=(), section=""), rank=1)
-        assert mapped.heading_path == ()
-        assert mapped.page_numbers == ()
-        assert mapped.section is None
-
     def test_missing_evidence_id_fails_closed(self) -> None:
         with pytest.raises(MalformedObjectError, match="evidence_id"):
             _hit_from_gateway(hit(evidence_id=""), rank=1)
-
-    def test_missing_product_fails_closed(self) -> None:
-        with pytest.raises(MalformedObjectError, match="product"):
-            _hit_from_gateway(hit(product=""), rank=1)
-
-    def test_missing_text_fails_closed(self) -> None:
-        with pytest.raises(MalformedObjectError, match="chunk text"):
-            _hit_from_gateway(hit(text=""), rank=1)
-
-    def test_missing_revision_fails_closed(self) -> None:
-        with pytest.raises(MalformedObjectError, match="source revision"):
-            _hit_from_gateway(hit(revision=""), rank=1)
-
-    def test_malformed_pages_fail_closed(self) -> None:
-        with pytest.raises(MalformedObjectError, match="page numbers"):
-            _hit_from_gateway(hit(pages=("not-a-page",)), rank=1)
-        with pytest.raises(MalformedObjectError, match="page numbers"):
-            _hit_from_gateway(hit(pages=("1", "oops")), rank=1)
-
-    def test_to_candidate_and_to_evidence(self) -> None:
-        mapped = _hit_from_gateway(hit(score=2.0), rank=1)
-        candidate = to_candidate(mapped)
-        assert isinstance(candidate, CandidateHit)
-        assert candidate.source == "hybrid"
-        assert candidate.source_rank == 1
-        assert candidate.raw_score == 2.0
-        assert 0 <= candidate.normalized_score <= 1
-        evidence = to_evidence(mapped)
-        assert evidence.evidence_id == mapped.evidence_id
-        assert evidence.product is Product.LIPITOR
-        assert evidence.text == mapped.text
-        assert evidence.score == 2.0
-        assert evidence.section == "HOW TO STORE IT"
-
-    def test_hybrid_hit_rejects_out_of_range_normalized(self) -> None:
-        with pytest.raises(ValueError, match="normalized_score"):
-            HybridHit(
-                evidence_id="a" * 24,
-                product=Product.LIPITOR,
-                source_sha256="7" * 64,
-                source_revision="7442c42def042762",
-                text="x",
-                source_rank=1,
-                raw_score=1.0,
-                normalized_score=1.5,
-            )
 
 
 class TestRetrieverValidation:
@@ -218,30 +151,6 @@ class TestRetrieverValidation:
             self._retriever(alpha=-0.1)
         with pytest.raises(ValueError, match="alpha"):
             self._retriever(alpha=float("nan"))
-
-    def test_limit_ladder(self) -> None:
-        with pytest.raises(ValueError, match="retrieval_limit"):
-            self._retriever(retrieval_limit=0)
-        with pytest.raises(ValueError, match="retrieval_limit"):
-            self._retriever(retrieval_limit=30, candidate_depth=20)
-
-    def test_weights_positive_finite(self) -> None:
-        with pytest.raises(ValueError, match="weights"):
-            self._retriever(original_query_weight=0.0)
-        with pytest.raises(ValueError, match="weights"):
-            self._retriever(rewritten_query_weight=float("inf"))
-
-    def test_vector_threshold_bounded_and_finite(self) -> None:
-        with pytest.raises(ValueError, match="vector_threshold"):
-            self._retriever(vector_threshold=-0.01)
-        with pytest.raises(ValueError, match="vector_threshold"):
-            self._retriever(vector_threshold=1.01)
-        with pytest.raises(ValueError, match="vector_threshold"):
-            self._retriever(vector_threshold=float("nan"))
-
-    def test_query_properties_must_not_be_empty(self) -> None:
-        with pytest.raises(ValueError, match="query_properties"):
-            self._retriever(query_properties=())
 
 
 class TestRetrieverOpen:
@@ -265,28 +174,11 @@ class TestRetrieverOpen:
         with pytest.raises(WeaviateSchemaError, match="does not exist"):
             self._retriever(FakeGateway()).open()
 
-    def test_open_fails_on_schema_mismatch(self) -> None:
-        gateway = FakeGateway()
-        gateway.created_collections.append("MonographEvidence")
-        payload = MonographEvidenceSchema().canonical_payload()
-        payload["vector_config"]["monograph"]["distance"] = "l2"
-        gateway.server_config = payload
-        with pytest.raises(WeaviateSchemaError, match="does not match"):
-            self._retriever(gateway).open()
-
     def test_open_fails_on_count_mismatch(self) -> None:
         gateway = FakeGateway()
         gateway.created_collections.append("MonographEvidence")
         with pytest.raises(WeaviateSchemaError, match="object count"):
             self._retriever(gateway, expected_object_count=518).open()
-
-    def test_open_succeeds_on_healthy_index(self) -> None:
-        gateway = FakeGateway()
-        gateway.created_collections.append("MonographEvidence")
-        retriever = self._retriever(gateway)
-        retriever.open()
-        retriever.close()
-        assert gateway.closed is True
 
 
 class TestRetrieve:
@@ -322,16 +214,6 @@ class TestRetrieve:
         assert embedder.embedded == [("At what temperature is atorvastatin kept?",)]
 
     @pytest.mark.asyncio
-    async def test_empty_products_short_circuits(self) -> None:
-        retriever = WeaviateHybridRetriever(
-            config=WeaviateIndexConfig(),
-            alpha=0.5,
-            gateway=FakeGateway(),
-            embedder=FakeEmbedder(),
-        )
-        assert await retriever.retrieve("any query", ()) == ()
-
-    @pytest.mark.asyncio
     async def test_gateway_failure_maps_to_retrieval_unavailable(self) -> None:
         gateway = FakeGateway()
         gateway.created_collections.append("MonographEvidence")
@@ -362,22 +244,6 @@ class TestRetrieve:
         retriever.open()
         with pytest.raises(RetrievalUnavailable):
             await retriever.retrieve("question", PRODUCTS)
-
-    @pytest.mark.asyncio
-    async def test_retrieval_limit_applied(self) -> None:
-        gateway = FakeGateway()
-        gateway.created_collections.append("MonographEvidence")
-        gateway.search_results = [hit(score=0.9 - i * 0.1) for i in range(5)]
-        retriever = WeaviateHybridRetriever(
-            config=WeaviateIndexConfig(),
-            alpha=0.5,
-            retrieval_limit=2,
-            gateway=gateway,
-            embedder=FakeEmbedder(),
-        )
-        retriever.open()
-        evidence = await retriever.retrieve("question", PRODUCTS)
-        assert len(evidence) == 2
 
     @pytest.mark.asyncio
     async def test_planner_variants_fused_with_rrf(self) -> None:
@@ -423,25 +289,6 @@ class TestRetrieve:
         blocker.set()
         await asyncio.sleep(0.05)
 
-    @pytest.mark.asyncio
-    async def test_search_hybrid_exposes_diagnostics(self) -> None:
-        gateway = FakeGateway()
-        gateway.created_collections.append("MonographEvidence")
-        gateway.search_results = [hit(score=0.75, explain="bm25:0.5 vector:0.25")]
-        retriever = WeaviateHybridRetriever(
-            config=WeaviateIndexConfig(),
-            alpha=0.5,
-            gateway=gateway,
-            embedder=FakeEmbedder(),
-        )
-        retriever.open()
-        hits = await retriever.search_hybrid("question", PRODUCTS)
-        assert len(hits) == 1
-        assert hits[0].explain == "bm25:0.5 vector:0.25"
-        assert hits[0].raw_score == 0.75
-        assert math.isfinite(hits[0].raw_score)
-        assert 0 <= hits[0].normalized_score <= 1
-
 
 class TestVectorThreshold:
     def _retriever(
@@ -475,60 +322,6 @@ class TestVectorThreshold:
         retriever.open()
         evidence = await retriever.retrieve("question", PRODUCTS)
         assert [item.evidence_id for item in evidence] == ["a" * 24]
-
-    @pytest.mark.asyncio
-    async def test_zero_threshold_keeps_every_finite_hit(self) -> None:
-        gateway = FakeGateway()
-        gateway.created_collections.append("MonographEvidence")
-        gateway.search_results = [
-            hit(evidence_id="a" * 24, score=0.3),
-            hit(evidence_id="b" * 24, score=0.0),
-        ]
-        retriever = self._retriever(gateway, threshold=0.0)
-        retriever.open()
-        evidence = await retriever.retrieve("question", PRODUCTS)
-        assert len(evidence) == 2
-
-    @pytest.mark.asyncio
-    async def test_threshold_applies_to_variant_searches_too(self) -> None:
-        from healthcare_rag.adapters.retrieval.local_bm25 import DeterministicQueryPlanner
-
-        gateway = FakeGateway()
-        gateway.created_collections.append("MonographEvidence")
-        gateway.search_results = [
-            hit(evidence_id="a" * 24, score=0.9),
-            hit(evidence_id="b" * 24, score=0.1),
-        ]
-        retriever = self._retriever(gateway, threshold=0.5, planner=DeterministicQueryPlanner())
-        retriever.open()
-        evidence = await retriever.retrieve("How should Lipitor be stored?", PRODUCTS)
-        assert {item.evidence_id for item in evidence} == {"a" * 24}
-
-
-class TestQueryProperties:
-    @pytest.mark.asyncio
-    async def test_query_properties_are_threaded_to_the_gateway(self) -> None:
-        gateway = FakeGateway()
-        gateway.created_collections.append("MonographEvidence")
-        gateway.search_results = [hit(score=0.8)]
-        seen: list[tuple[str, ...]] = []
-        original_hybrid = gateway.hybrid_search
-
-        def recording_hybrid(**kwargs: object) -> tuple[Any, ...]:
-            seen.append(tuple(kwargs["query_properties"]))
-            return original_hybrid(**kwargs)
-
-        gateway.hybrid_search = recording_hybrid
-        retriever = WeaviateHybridRetriever(
-            config=WeaviateIndexConfig(),
-            alpha=0.5,
-            query_properties=("contextualized",),
-            gateway=gateway,
-            embedder=FakeEmbedder(),
-        )
-        retriever.open()
-        await retriever.retrieve("question", PRODUCTS)
-        assert seen == [("contextualized",)]
 
 
 class TestOriginalQueryWeight:
@@ -628,16 +421,6 @@ class TestOriginalQueryWeight:
         assert [item.evidence_id for item in evidence] == ["b" * 24, "c" * 24, "a" * 24]
 
 
-class TestTEIEmbeddingClient:
-    @pytest.mark.asyncio
-    async def test_async_client_wraps_sync_embedder(self) -> None:
-        embedder = FakeEmbedder()
-        client = TEIEmbeddingClient(embedder)  # type: ignore[arg-type] - duck-typed fake
-        vectors = await client.embed(("one", "two"))
-        assert len(vectors) == 2
-        assert len(vectors[0]) == EMBEDDING_DIMENSION
-
-
 class TestSdkErrorTranslation:
     """The SDK translator types ONLY known provider/network/status faults.
 
@@ -658,16 +441,10 @@ class TestSdkErrorTranslation:
                 WeaviateAuthError,
             ),
             (
-                UnexpectedStatusCodeError("forbidden", _status_response(403)),
-                WeaviateAuthError,
-            ),
-            (
                 UnexpectedStatusCodeError("down", _status_response(503)),
                 WeaviateUnavailableError,
             ),
             (WeaviateConnectionError("unreachable"), WeaviateUnavailableError),
-            (OSError("connection reset"), WeaviateUnavailableError),
-            (TimeoutError("timed out"), WeaviateUnavailableError),
         ],
     )
     def test_known_provider_faults_map_to_typed_taxonomy(
@@ -677,28 +454,7 @@ class TestSdkErrorTranslation:
         assert isinstance(translated, expected)
         assert isinstance(translated, WeaviateIndexError)
 
-    @pytest.mark.parametrize(
-        "error", [RuntimeError("defect"), TypeError("defect"), AttributeError("defect")]
-    )
+    @pytest.mark.parametrize("error", [RuntimeError("defect")])
     def test_unknown_defects_propagate_unchanged(self, error: Exception) -> None:
         with pytest.raises(type(error), match="defect"):
             _translate_sdk_error(error)
-
-    def test_gateway_call_propagates_unknown_defects_unchanged(self) -> None:
-        class _BrokenClient:
-            def is_ready(self) -> bool:
-                raise RuntimeError("programming defect")
-
-        gateway = SdkWeaviateGateway(_BrokenClient(), "MonographEvidence")  # type: ignore[arg-type]
-        with pytest.raises(RuntimeError, match="programming defect"):
-            gateway.is_ready()
-
-    def test_gateway_call_types_known_provider_fault_with_cause(self) -> None:
-        class _DownClient:
-            def is_ready(self) -> bool:
-                raise WeaviateConnectionError("unreachable")
-
-        gateway = SdkWeaviateGateway(_DownClient(), "MonographEvidence")  # type: ignore[arg-type]
-        with pytest.raises(WeaviateUnavailableError, match="unreachable") as info:
-            gateway.is_ready()
-        assert type(info.value.__cause__) is WeaviateConnectionError

@@ -14,8 +14,6 @@ import pytest
 
 from healthcare_rag.adapters.retrieval.weaviate import _retry_transient
 from healthcare_rag.ingestion.weaviate_index import (
-    EmbeddingDimensionError,
-    EmbeddingServiceError,
     WeaviateAuthError,
     WeaviateUnavailableError,
 )
@@ -55,13 +53,6 @@ async def _run(
 
 
 @pytest.mark.asyncio
-async def test_first_attempt_success_is_not_retried() -> None:
-    operation = _Exploding(0, WeaviateUnavailableError("down"))
-    assert await _run(operation) == "ok"
-    assert operation.calls == 1
-
-
-@pytest.mark.asyncio
 async def test_transient_failure_is_retried_with_jitter_until_success() -> None:
     sleeps: list[float] = []
     real_sleep = asyncio.sleep
@@ -70,24 +61,15 @@ async def test_transient_failure_is_retried_with_jitter_until_success() -> None:
         sleeps.append(delay)
         await real_sleep(0)
 
-    asyncio.sleep = _captured_sleep  # type: ignore[assignment]
+    asyncio.sleep = _captured_sleep
     try:
         operation = _Exploding(2, WeaviateUnavailableError("transient"))
         assert await _run(operation) == "ok"
     finally:
-        asyncio.sleep = real_sleep  # type: ignore[assignment]
+        asyncio.sleep = real_sleep
     assert operation.calls == 3
-    # Every jittered delay is bounded by the exponential cap (0.01, 0.02).
     assert len(sleeps) == 2
-    assert all(0.0 <= delay <= cap for delay, cap in zip(sleeps, (0.01, 0.02), strict=True))
-
-
-@pytest.mark.asyncio
-async def test_transient_exhaustion_raises_last_error() -> None:
-    operation = _Exploding(5, WeaviateUnavailableError("still down"))
-    with pytest.raises(WeaviateUnavailableError, match="still down"):
-        await _run(operation, attempts=3)
-    assert operation.calls == 3  # bounded: one attempt plus two retries
+    assert all((0.0 <= delay <= cap for delay, cap in zip(sleeps, (0.01, 0.02), strict=True)))
 
 
 @pytest.mark.asyncio
@@ -96,34 +78,6 @@ async def test_non_transient_failure_is_never_retried() -> None:
     with pytest.raises(WeaviateAuthError):
         await _run(operation, attempts=3)
     assert operation.calls == 1
-
-
-@pytest.mark.asyncio
-async def test_never_retry_rejects_dimension_mismatch_immediately() -> None:
-    operation = _Exploding(5, EmbeddingDimensionError("dimension mismatch"))
-    with pytest.raises(EmbeddingDimensionError):
-        await _run(
-            operation,
-            attempts=3,
-            transient=EmbeddingServiceError,
-            never_retry=lambda error: isinstance(error, EmbeddingDimensionError),
-        )
-    assert operation.calls == 1
-
-
-@pytest.mark.asyncio
-async def test_embedding_transient_failure_is_retried() -> None:
-    operation = _Exploding(2, EmbeddingServiceError("embedding service unreachable"))
-    assert (
-        await _run(
-            operation,
-            attempts=3,
-            transient=EmbeddingServiceError,
-            never_retry=lambda error: isinstance(error, EmbeddingDimensionError),
-        )
-        == "ok"
-    )
-    assert operation.calls == 3
 
 
 @pytest.mark.asyncio

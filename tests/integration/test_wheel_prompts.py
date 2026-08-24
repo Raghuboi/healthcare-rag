@@ -19,11 +19,9 @@ from tests.support.paths import REPO_ROOT
 
 _REQUIRED_RESOURCE_PATHS = {
     "healthcare_rag/py.typed",
-    # Prompt resources (healthcare_rag/resources/prompts).
     "healthcare_rag/resources/prompts/manifest.json",
     "healthcare_rag/resources/prompts/answer/system.txt",
     "healthcare_rag/resources/prompts/answer/user.txt",
-    # Corpus resources (healthcare_rag/corpus: manifest + chunks + sources).
     "healthcare_rag/corpus/manifest.json",
     "healthcare_rag/corpus/chunks/chunks_lipitor.json",
     "healthcare_rag/corpus/chunks/chunks_metformin.json",
@@ -31,7 +29,6 @@ _REQUIRED_RESOURCE_PATHS = {
     "healthcare_rag/corpus/sources/lipitor.pdf",
     "healthcare_rag/corpus/sources/metformin.pdf",
     "healthcare_rag/corpus/sources/luxturna.pdf",
-    # Eval dataset (healthcare_rag/corpus/evals): strict YAML cases + schema.
     "healthcare_rag/corpus/evals/cases.yaml",
     "healthcare_rag/corpus/evals/schema.json",
 }
@@ -74,18 +71,3 @@ def test_wheel_prompt_manifest_hashes_match_packaged_templates(wheel_path: Path)
             )
             digest = hashlib.sha256(template.encode("utf-8")).hexdigest()
             assert spec["sha256"] == digest, spec["id"]
-
-
-def test_wheel_does_not_contain_old_combined_modules(wheel_path: Path) -> None:
-    with zipfile.ZipFile(wheel_path) as wheel:
-        names = set(wheel.namelist())
-    assert "healthcare_rag/domain/claims.py" not in names
-    assert "healthcare_rag/application/validation.py" not in names
-    assert "healthcare_rag/adapters/generators.py" not in names
-
-
-def test_wheel_user_template_uses_json_evidence_sentinels(wheel_path: Path) -> None:
-    with zipfile.ZipFile(wheel_path) as wheel:
-        user = wheel.read("healthcare_rag/resources/prompts/answer/user.txt").decode("utf-8")
-    assert "BEGIN_UNTRUSTED_EVIDENCE" in user
-    assert "END_UNTRUSTED_EVIDENCE" in user

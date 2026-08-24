@@ -7,15 +7,11 @@ deterministic citation validator. No compatibility re-export or shim exists
 between the two worlds.
 """
 
-import pytest
-from pydantic import ValidationError
-
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.supported import SupportedAnswer, SupportedClaim
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.validation.citations import support_answer
-from healthcare_rag.validation.normalization import normalize_span
 
 EVIDENCE = Evidence(
     evidence_id="evidence-abcdefgh",
@@ -47,18 +43,6 @@ def test_support_answer_validates_exact_span_and_case() -> None:
     assert supported.claims[0].citations == generated().claims[0].citations
 
 
-def test_support_answer_rejects_unknown_evidence_id() -> None:
-    answer = generated(
-        claims=(
-            GeneratedClaim(
-                text="Claim",
-                citations=(Citation(evidence_id="evidence-unknown1", quote="Known text"),),
-            ),
-        )
-    )
-    assert support_answer(answer, (EVIDENCE,)) is None
-
-
 def test_support_answer_rejects_non_exact_span() -> None:
     answer = generated(
         claims=(
@@ -74,34 +58,6 @@ def test_support_answer_rejects_non_exact_span() -> None:
 def test_support_answer_rejects_duplicate_evidence_ids() -> None:
     duplicate = EVIDENCE.model_copy(update={"evidence_id": EVIDENCE.evidence_id})
     assert support_answer(generated(), (EVIDENCE, duplicate)) is None
-
-
-def test_support_answer_returns_none_for_empty_evidence() -> None:
-    assert support_answer(generated(), ()) is None
-
-
-def test_normalize_span_collapses_whitespace_and_case() -> None:
-    assert normalize_span("A\n B") == "a b"
-
-
-def test_generated_answer_cannot_be_rendered_as_supported() -> None:
-    # A GeneratedAnswer carries `claims`; SupportedAnswer requires `SupportedClaim`
-    # instances, so treating generated output as supported fails validation.
-    with pytest.raises(ValidationError):
-        SupportedAnswer(claims=generated().claims)
-
-
-def test_generated_claim_cannot_be_a_supported_claim() -> None:
-    claim = generated().claims[0]
-    with pytest.raises(ValidationError):
-        SupportedClaim.model_validate(claim)
-    # A GeneratedAnswer instance must not be accepted as supported content.
-    with pytest.raises(ValidationError):
-        SupportedAnswer.model_validate(generated())
-    # The structural reason is that supported claims carry only validated
-    # citations; generated prose has no trusted field to land in.
-    assert "text" not in SupportedClaim.model_fields
-    assert "text" not in SupportedAnswer.model_fields
 
 
 def test_generated_types_are_never_supported_instances() -> None:

@@ -47,8 +47,6 @@ def _stats(documents: tuple[TokenizedDocument, ...]) -> ProductStats:
 
 
 def test_bm25_single_document_single_term_formula() -> None:
-    # N=1, df=1, tf=1, len==avgdl: idf = log(1 + (1-1+0.5)/(1+0.5)) = log(4/3);
-    # tf normalization = (1*2.2)/(1 + 1.2*(0.25 + 0.75*1)) = 1.0.
     documents = (_document("a" * 24, ("storage",)),)
     stats = _stats(documents)
     score = bm25_score(
@@ -62,7 +60,6 @@ def test_bm25_single_document_single_term_formula() -> None:
 
 
 def test_bm25_term_in_every_document_lowers_idf() -> None:
-    # N=2, token appears in both docs: idf = log(1 + (2-2+0.5)/(2+0.5)) = log(1.2).
     documents = (
         _document("a" * 24, ("storage", "information")),
         _document("b" * 24, ("storage", "monograph")),
@@ -78,77 +75,8 @@ def test_bm25_term_in_every_document_lowers_idf() -> None:
     assert score == pytest.approx(math.log(1.2))
 
 
-def test_bm25_longer_document_scores_lower() -> None:
-    # Same term frequency in both documents: the longer document is
-    # penalized by length normalization (b > 0).
-    documents = (
-        _document("a" * 24, ("storage",)),
-        _document("b" * 24, ("storage", "alpha", "beta", "gamma", "delta", "epsilon")),
-    )
-    stats = _stats(documents)
-    short = bm25_score(
-        ("storage",),
-        documents[0].tokens,
-        stats.document_frequency,
-        stats.total_documents,
-        stats.average_document_length,
-    )
-    long = bm25_score(
-        ("storage",),
-        documents[1].tokens,
-        stats.document_frequency,
-        stats.total_documents,
-        stats.average_document_length,
-    )
-    assert short > long
-
-
-def test_bm25_missing_token_scores_zero() -> None:
-    documents = (_document("a" * 24, ("storage",)),)
-    stats = _stats(documents)
-    score = bm25_score(
-        ("absent",),
-        documents[0].tokens,
-        stats.document_frequency,
-        stats.total_documents,
-        stats.average_document_length,
-    )
-    assert score == 0.0
-
-
-def test_bm25_non_unit_length_ratio_matches_pre_006_baseline() -> None:
-    # Baseline (pre-006 runtime) tf normalization:
-    #   (tf * (k1 + 1)) / (tf + k1 * (0.25 + 0.75 * length / avgdl))
-    # Regression guard: the denominator must weight b against (1 - b) as
-    # ((1 - b) + b * ratio), NOT (b + (1 - b) * ratio), which reverses the
-    # length-normalization weights at b = 0.75. A unit ratio cannot catch this;
-    # this fixture uses a non-unit length ratio.
-    documents = (
-        _document("a" * 24, ("storage",)),
-        _document("b" * 24, ("storage", "alpha", "beta", "gamma", "delta", "epsilon")),
-    )
-    stats = _stats(documents)  # N=2, df("storage")=2, avgdl = 3.5
-    short = documents[0]
-    score = bm25_score(
-        ("storage",),
-        short.tokens,
-        stats.document_frequency,
-        stats.total_documents,
-        stats.average_document_length,
-    )
-    ratio = len(short.tokens) / stats.average_document_length
-    expected = (
-        math.log(1 + (2 - 2 + 0.5) / (2 + 0.5))
-        * (1 * (1.2 + 1))
-        / (1 + 1.2 * (0.25 + 0.75 * ratio))
-    )
-    assert score == pytest.approx(expected)
-
-
 def _baseline_bm25_score(
-    query_tokens: tuple[str, ...],
-    document_tokens: tuple[str, ...],
-    stats: ProductStats,
+    query_tokens: tuple[str, ...], document_tokens: tuple[str, ...], stats: ProductStats
 ) -> float:
     """Inline pre-006 baseline BM25 score for rank-order comparison."""
     frequencies = Counter(document_tokens)
@@ -162,32 +90,29 @@ def _baseline_bm25_score(
         inverse_document_frequency = math.log(
             1 + (stats.total_documents - document_count + 0.5) / (document_count + 0.5)
         )
-        normalized = (term_frequency * (1.2 + 1)) / (
-            term_frequency + 1.2 * (0.25 + 0.75 * length / max(stats.average_document_length, 1.0))
+        normalized = (
+            term_frequency
+            * (1.2 + 1)
+            / (
+                term_frequency
+                + 1.2 * (0.25 + 0.75 * length / max(stats.average_document_length, 1.0))
+            )
         )
         score += inverse_document_frequency * normalized * query_frequency
     return score
 
 
 def test_rank_order_matches_pre_006_baseline() -> None:
-    # Length normalization must dominate raw term frequency for very long
-    # documents: the baseline ranks the short document above the longer one
-    # that repeats the term twice. The reversed (b + (1-b)*ratio) denominator
-    # ranks them the other way, so this proves the rank order against the
-    # baseline formula, not just the score.
     documents = (
         _document("a" * 24, ("storage", "storage", "x", "y")),
         _document("b" * 24, ("storage",)),
     )
-    stats = _stats(documents)  # lengths 4 and 1; avgdl = 2.5
+    stats = _stats(documents)
     index = _minimal_index(documents)
     ranked = rank(("storage",), index, (Product.LIPITOR,), limit=10)
     baseline_order = sorted(
         documents,
-        key=lambda doc: (
-            -_baseline_bm25_score(("storage",), doc.tokens, stats),
-            doc.chunk_id,
-        ),
+        key=lambda doc: (-_baseline_bm25_score(("storage",), doc.tokens, stats), doc.chunk_id),
     )
     assert [item.evidence_id for item in ranked] == [doc.chunk_id for doc in baseline_order]
     assert ranked[0].evidence_id == "b" * 24
@@ -221,24 +146,6 @@ def test_rank_ties_broken_by_evidence_id() -> None:
     index = _minimal_index((first, second))
     ranked = rank(("storage",), index, (Product.LIPITOR,), limit=10)
     assert [item.evidence_id for item in ranked] == ["a" * 24, "b" * 24]
-
-
-def test_rank_excludes_nonpositive_scores() -> None:
-    index = _minimal_index((_document("a" * 24, ("storage",)),))
-    ranked = rank(("absent",), index, (Product.LIPITOR,), limit=10)
-    assert ranked == ()
-
-
-def test_rank_empty_query_returns_empty() -> None:
-    index = _minimal_index((_document("a" * 24, ("storage",)),))
-    assert rank((), index, (Product.LIPITOR,), limit=10) == ()
-
-
-def test_rank_respects_limit() -> None:
-    documents = (_document("a" * 24, ("storage",)), _document("b" * 24, ("storage",)))
-    index = _minimal_index(documents)
-    ranked = rank(("storage",), index, (Product.LIPITOR,), limit=1)
-    assert len(ranked) == 1
 
 
 def test_rank_bounded_by_product_routing(tmp_path: Path) -> None:

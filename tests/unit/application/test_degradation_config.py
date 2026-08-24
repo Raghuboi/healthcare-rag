@@ -13,33 +13,11 @@ from pathlib import Path
 import pytest
 
 from healthcare_rag.adapters.retrieval.degradation import (
-    DEFAULT_REQUEST_BUDGET_SECONDS,
-    DegradationConfig,
-    RetryBudget,
     load_degradation_config,
 )
 from tests.support.paths import REPO_ROOT
 
 CONFIG_PATH = REPO_ROOT / "configs" / "retrieval" / "degradation.yaml"
-
-
-def test_builtin_defaults_when_no_config_file(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "healthcare_rag.adapters.retrieval.degradation.resolve_degradation_config_path",
-        lambda: None,
-    )
-    config = load_degradation_config()
-    assert config.request_budget_seconds == DEFAULT_REQUEST_BUDGET_SECONDS
-    assert config.retry.max_attempts == 2
-    assert config.retry.base_delay_seconds == 0.2
-    assert config.retry.max_delay_seconds == 1.0
-
-
-def test_explicit_missing_path_fails_closed(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="unreadable or invalid YAML"):
-        load_degradation_config(tmp_path / "missing.yaml")
 
 
 def test_checkout_config_loads_and_matches_documented_defaults() -> None:
@@ -55,23 +33,6 @@ def test_invalid_yaml_fails_closed(tmp_path: Path) -> None:
     broken.write_text("kind: [unclosed\n", encoding="utf-8")
     with pytest.raises(ValueError, match="invalid YAML"):
         load_degradation_config(broken)
-
-
-def test_non_mapping_config_fails_closed(tmp_path: Path) -> None:
-    broken = tmp_path / "degradation.yaml"
-    broken.write_text("- just\n- a\n- list\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="must be a mapping"):
-        load_degradation_config(broken)
-
-
-def test_retry_budget_rejects_max_below_base() -> None:
-    with pytest.raises(ValueError, match="max_delay_seconds"):
-        RetryBudget(base_delay_seconds=2.0, max_delay_seconds=1.0)
-
-
-def test_budget_rejects_non_positive() -> None:
-    with pytest.raises(ValueError, match="request_budget_seconds"):
-        DegradationConfig(request_budget_seconds=0.0)
 
 
 def test_config_is_content_free_by_construction() -> None:

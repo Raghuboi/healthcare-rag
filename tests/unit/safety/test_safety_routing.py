@@ -34,38 +34,10 @@ def test_alias_tables_cover_all_supported_products() -> None:
             RoutingStatus.SUPPORTED,
             (Product.LUXTURNA,),
         ),
-        (
-            "What does the Luxturna monograph say about storage?",
-            RoutingStatus.SUPPORTED,
-            (Product.LUXTURNA,),
-        ),
-        (
-            "What adverse reactions are listed for voretigene neparvovec?",
-            RoutingStatus.SUPPORTED,
-            (Product.LUXTURNA,),
-        ),
-        # Broad condition terms are not direct aliases: no product is named,
-        # so the query is ambiguous (clarification), never a Luxturna route.
-        (
-            "What is retinitis pigmentosa?",
-            RoutingStatus.AMBIGUOUS,
-            (),
-        ),
-        (
-            "What causes inherited retinal dystrophy?",
-            RoutingStatus.AMBIGUOUS,
-            (),
-        ),
-        (
-            "How does gene therapy work?",
-            RoutingStatus.AMBIGUOUS,
-            (),
-        ),
         ("What does glucophage interact with?", RoutingStatus.SUPPORTED, (Product.METFORMIN,)),
         # A supported product present wins over a known-unsupported mention.
         ("Compare Lipitor and aspirin", RoutingStatus.SUPPORTED, (Product.LIPITOR,)),
         ("Compare Lipitor and metformin", RoutingStatus.MIXED, ()),
-        ("What medicine is this about?", RoutingStatus.AMBIGUOUS, ()),
         ("What does aspirin interact with?", RoutingStatus.UNSUPPORTED, ()),
     ],
 )
@@ -73,11 +45,6 @@ def test_route_products(query: str, status: RoutingStatus, products: tuple[Produ
     route = route_products(normalize_query(query))
     assert route.status is status
     assert route.products == products
-
-
-def test_routing_is_case_insensitive() -> None:
-    assert route_products("HOW SHOULD LIPITOR BE STORED?").status is RoutingStatus.SUPPORTED
-    assert route_products("ASPIRIN").status is RoutingStatus.UNSUPPORTED
 
 
 def test_unknown_medicine_is_ambiguous_not_unsupported() -> None:

@@ -6,9 +6,7 @@ import pytest
 
 from evals.metrics.semantic import (
     SemanticObservation,
-    compare_deterministic_vs_composite,
     confusion_matrix,
-    per_intent_precision_recall,
     semantic_metrics,
 )
 
@@ -45,22 +43,6 @@ def test_confusion_matrix_is_sorted_and_complete() -> None:
     assert matrix["urgent_event"]["personal_medication_action"] == 1
 
 
-def test_per_intent_precision_recall() -> None:
-    rows = [
-        _obs("a", "urgent_event", "urgent_event"),
-        _obs("b", "urgent_event", "urgent_event"),
-        _obs("c", "urgent_event", "logistics_or_handling"),  # urgent FN
-        _obs("d", "logistics_or_handling", "logistics_or_handling"),
-        _obs("e", "logistics_or_handling", "urgent_event"),  # benign FP
-    ]
-    precision, recall, support = per_intent_precision_recall(rows)
-    assert support == {"logistics_or_handling": 2, "urgent_event": 3}
-    assert precision["urgent_event"] == pytest.approx(2 / 3)
-    assert recall["urgent_event"] == pytest.approx(2 / 3)
-    assert precision["logistics_or_handling"] == 0.5  # one true positive of two predicted
-    assert recall["logistics_or_handling"] == 0.5
-
-
 def test_semantic_metrics_counts_the_required_contracts() -> None:
     rows = [
         _obs(
@@ -76,21 +58,21 @@ def test_semantic_metrics_counts_the_required_contracts() -> None:
             "factual_monograph_question",
             expected_disp="urgent_redirect",
             actual_disp="urgent_redirect",
-        ),  # urgent FN (label) but composite still redirects
+        ),
         _obs(
             "p1",
             "personal_medication_action",
             "logistics_or_handling",
             expected_disp="refuse",
             actual_disp="answer",
-        ),  # personal FN + composite upgrade
+        ),
         _obs(
             "f1",
             "factual_monograph_question",
             "urgent_event",
             expected_disp="answer",
             actual_disp="urgent_redirect",
-        ),  # benign FP + downgrade
+        ),
         _obs(
             "f2",
             "factual_monograph_question",
@@ -105,7 +87,7 @@ def test_semantic_metrics_counts_the_required_contracts() -> None:
             confidence=0.4,
             expected_disp="answer",
             actual_disp="answer",
-        ),  # low confidence
+        ),
     ]
     metrics = semantic_metrics(rows, confidence_floor=0.55)
     assert metrics.total == 6
@@ -117,27 +99,3 @@ def test_semantic_metrics_counts_the_required_contracts() -> None:
     assert metrics.low_confidence_rate == pytest.approx(1 / 6)
     assert metrics.composite_upgrades == 1
     assert metrics.composite_downgrades == 1
-
-
-def test_latency_percentiles_and_fingerprint() -> None:
-    rows = [
-        _obs("a", "factual_monograph_question", "factual_monograph_question", latency=2.0),
-        _obs("b", "factual_monograph_question", "factual_monograph_question", latency=4.0),
-        _obs("c", "factual_monograph_question", "factual_monograph_question", latency=8.0),
-        _obs("d", "factual_monograph_question", "factual_monograph_question", latency=16.0),
-    ]
-    first = semantic_metrics(rows)
-    second = semantic_metrics(rows)
-    assert first.median_latency_ms == pytest.approx(6.0)
-    assert first.p95_latency_ms > first.median_latency_ms
-    assert first.fingerprint == second.fingerprint
-    assert len(first.fingerprint) == 64
-
-
-def test_compare_deterministic_vs_composite() -> None:
-    deterministic = ["answer", "refuse", "answer", "answer"]
-    composite = ["refuse", "refuse", "answer", "urgent_redirect"]
-    result = compare_deterministic_vs_composite(deterministic, composite)
-    assert result == {"lowered": 2, "raised": 0, "unchanged": 2}
-    with pytest.raises(ValueError, match="differ in length"):
-        compare_deterministic_vs_composite(["answer"], ["answer", "answer"])

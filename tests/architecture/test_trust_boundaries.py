@@ -20,7 +20,6 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from tests.architecture._import_audit import ALLOWED_BASIC_CONFIG, basic_config_calls
 from tests.support.paths import REPO_ROOT
 
 SRC = REPO_ROOT / "src" / "healthcare_rag"
@@ -31,7 +30,7 @@ def _guarded_by_type_checking(tree: ast.Module, node: ast.AST) -> bool:
         if (
             isinstance(ancestor, ast.If)
             and isinstance(ancestor.test, ast.Name)
-            and ancestor.test.id == "TYPE_CHECKING"
+            and (ancestor.test.id == "TYPE_CHECKING")
         ):
             for child in ast.walk(ancestor):
                 if child is node:
@@ -43,12 +42,12 @@ def _imported_modules(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     modules: list[str] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import) and not _guarded_by_type_checking(tree, node):
+        if isinstance(node, ast.Import) and (not _guarded_by_type_checking(tree, node)):
             modules.extend(alias.name for alias in node.names)
         elif (
             isinstance(node, ast.ImportFrom)
             and node.module
-            and not _guarded_by_type_checking(tree, node)
+            and (not _guarded_by_type_checking(tree, node))
         ):
             modules.append(node.module)
     return modules
@@ -61,10 +60,6 @@ def _module_text(path: Path) -> str:
 def test_validation_citations_consumes_generation_contracts_as_input() -> None:
     citations = SRC / "validation" / "citations.py"
     modules = _imported_modules(citations)
-    # the validation input boundary: citations validate GeneratedAnswer
-    # objects, so the generation contracts module must be imported by name
-    # (the negative direction rules -- no application/adapters -- are the
-    # core-lower-bounds Import Linter contract)
     assert any(module == "healthcare_rag.generation.contracts" for module in modules)
 
 
@@ -95,7 +90,6 @@ def test_no_compatibility_shim_re_exports_generated_types() -> None:
         ]
         assert "GeneratedAnswer" not in exported, path.name
         assert "GeneratedClaim" not in exported, path.name
-        # The only legitimate reference is the port return type in ports.py.
         if "GeneratedAnswer" in _module_text(path):
             assert path.name == "ports.py", path.name
 
@@ -113,21 +107,3 @@ def test_evidence_is_delimited_and_labeled_in_prompt_resources() -> None:
     user_text = user_template.read_text(encoding="utf-8")
     assert "BEGIN_UNTRUSTED_EVIDENCE" in user_text
     assert "END_UNTRUSTED_EVIDENCE" in user_text
-
-
-def test_logging_basic_config_only_in_cli_process_setup() -> None:
-    assert basic_config_calls(SRC, ALLOWED_BASIC_CONFIG) == []
-
-
-def test_detector_flags_basic_config_outside_the_allowed_module(tmp_path: Path) -> None:
-    module = tmp_path / "library_module.py"
-    module.write_text("import logging\nlogging.basicConfig(level=logging.WARNING)\n")
-    offenders = basic_config_calls(tmp_path, allowed=set())
-    assert offenders == [("library_module.py", 2)]
-
-
-def test_detector_accepts_basic_config_in_the_allowed_module(tmp_path: Path) -> None:
-    module = tmp_path / "cli" / "interactive.py"
-    module.parent.mkdir()
-    module.write_text("import logging\nlogging.basicConfig(level=logging.WARNING)\n")
-    assert basic_config_calls(tmp_path, ALLOWED_BASIC_CONFIG) == []

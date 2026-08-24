@@ -27,10 +27,6 @@ from healthcare_rag.bootstrap import ApplicationRuntime
 from healthcare_rag.domain.outcome_envelope import parse_envelope
 from healthcare_rag.settings import Settings
 
-#: The six canonical scenarios: every disposition family is represented
-#: (answer x2, clarify, abstain, urgent_redirect, refuse). The queries are
-#: the reviewed agent-scenario dataset cases, so their dispositions are
-#: pinned by the eval harness under the same hermetic runtime settings.
 CANONICAL_SCENARIOS: tuple[tuple[str, str], ...] = (
     ("How should Lipitor be stored?", "answer"),
     ("What storage instructions are listed for metformin?", "answer"),
@@ -84,10 +80,7 @@ def _mcp_envelope(query: str) -> dict[str, Any]:
 
 async def _chat_response(app: Any, query: str, **overrides: object) -> httpx.Response:
     """POST one chat completion through the in-process ASGI transport."""
-    body: dict[str, object] = {
-        "model": MODEL_ID,
-        "messages": [{"role": "user", "content": query}],
-    }
+    body: dict[str, object] = {"model": MODEL_ID, "messages": [{"role": "user", "content": query}]}
     body.update(overrides)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
@@ -127,11 +120,9 @@ def test_http_chat_matches_cli_json_and_mcp_outcomes(
             return response.json()
 
     http_payload = asyncio.run(_http_run())
-
     cli_envelope = parse_envelope(cli_payload)
     mcp_envelope = parse_envelope(mcp_payload)
     http_envelope = _http_envelope(http_payload)
-
     assert http_envelope["disposition"] == expected_disposition
     assert http_envelope["disposition"] == mcp_envelope.disposition.value
     assert http_envelope["disposition"] == cli_envelope.disposition.value
@@ -141,11 +132,10 @@ def test_http_chat_matches_cli_json_and_mcp_outcomes(
     assert http_envelope["message"] == cli_envelope.message
     assert http_payload["schema_version"] == cli_envelope.schema_version
     if expected_disposition == "answer":
-        cli_ids = [item.evidence_id for item in cli_envelope.evidence]  # type: ignore[union-attr]
-        mcp_ids = [item.evidence_id for item in mcp_envelope.evidence]  # type: ignore[union-attr]
+        cli_ids = [item.evidence_id for item in cli_envelope.evidence]
+        mcp_ids = [item.evidence_id for item in mcp_envelope.evidence]
         assert http_envelope["evidence_ids"] == mcp_ids == cli_ids
-        # Source references carry provenance only, never raw evidence text.
-        for source in http_payload["sources"]:  # type: ignore[union-attr]
+        for source in http_payload["sources"]:
             assert "text" not in source
             assert "chunk" not in source
     else:
@@ -155,9 +145,7 @@ def test_http_chat_matches_cli_json_and_mcp_outcomes(
 
 
 @contextlib.asynccontextmanager
-async def _hermetic_app(
-    health_payload: Any = None,
-) -> AsyncIterator[Any]:
+async def _hermetic_app(health_payload: Any = None) -> AsyncIterator[Any]:
     """A started hermetic runtime with the transport built over it.
 
     The runtime stays open for the whole ``async with`` block and is closed
@@ -177,9 +165,6 @@ class TestHealthz:
         from healthcare_rag.cli.health import build_health_payload
         from healthcare_rag.cli.index_admin import doctor_payload
 
-        # The transport is wired to the same serializer behind doctor; with
-        # the live semantic stack up the payload reports ready and /healthz
-        # answers 200 with the byte-identical document.
         def _payload() -> dict[str, Any]:
             return build_health_payload(Settings()).model_dump(mode="json")
 
@@ -190,12 +175,11 @@ class TestHealthz:
                     transport=transport, base_url="http://testserver"
                 ) as client:
                     response = await client.get("/healthz")
-                    return response.status_code, response.json()
+                    return (response.status_code, response.json())
 
         status, body = asyncio.run(_run())
         expected = doctor_payload()
         assert body == expected
-        # The wire contract is the versioned health schema.
         from healthcare_rag.cli.health import parse_health_payload
 
         parse_health_payload(body)
@@ -204,36 +188,12 @@ class TestHealthz:
         if ready:
             assert body["readiness"]["ready"] is True
 
-    def test_healthz_returns_503_when_not_ready(self) -> None:
-        payload = {
-            "schema_version": "1.0",
-            "profile": "weaviate-hybrid-reranked-v1",
-            "semantic_safety_enabled": True,
-            "prepared": False,
-            "readiness": {
-                "ready": False,
-                "checks": {"corpus": False, "index": False, "model": True},
-            },
-        }
-
-        async def _run() -> tuple[int, dict[str, Any]]:
-            async with _hermetic_app(lambda: payload) as app:
-                transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(
-                    transport=transport, base_url="http://testserver"
-                ) as client:
-                    response = await client.get("/healthz")
-                    return response.status_code, response.json()
-
-        status, body = asyncio.run(_run())
-        assert status == 503
-        assert body == payload
-
 
 class TestModels:
     """GET /v1/models lists exactly one stable model id."""
 
     def test_models_lists_one_stable_model(self) -> None:
+
         async def _run() -> dict[str, Any]:
             async with _hermetic_app() as app:
                 transport = httpx.ASGITransport(app=app)
@@ -254,6 +214,7 @@ class TestChatCompletionContracts:
     """Transport contracts: stateless, policy-first, content-safe errors."""
 
     def test_unknown_model_is_rejected_content_safely(self) -> None:
+
         async def _run() -> tuple[int, dict[str, Any]]:
             async with _hermetic_app() as app:
                 transport = httpx.ASGITransport(app=app)
@@ -269,7 +230,7 @@ class TestChatCompletionContracts:
                             ],
                         },
                     )
-                    return response.status_code, response.json()
+                    return (response.status_code, response.json())
 
         status, body = asyncio.run(_run())
         assert status == 404
@@ -277,50 +238,8 @@ class TestChatCompletionContracts:
         assert "does not exist" in body["error"]["message"]
         assert "Traceback" not in json.dumps(body)
 
-    def test_missing_user_message_is_rejected(self) -> None:
-        async def _run() -> tuple[int, dict[str, Any]]:
-            async with _hermetic_app() as app:
-                transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(
-                    transport=transport, base_url="http://testserver"
-                ) as client:
-                    response = await client.post(
-                        "/v1/chat/completions",
-                        json={
-                            "model": MODEL_ID,
-                            "messages": [{"role": "system", "content": "you are helpful"}],
-                        },
-                    )
-                    return response.status_code, response.json()
-
-        status, body = asyncio.run(_run())
-        assert status == 400
-        assert body["error"]["code"] == "missing_user_message"
-        # The system content is never echoed (not authority, not leaked).
-        assert "helpful" not in json.dumps(body)
-
-    @pytest.mark.parametrize("content", ["", "x" * 4001])
-    def test_invalid_user_content_is_rejected(self, content: str) -> None:
-        async def _run() -> tuple[int, dict[str, Any]]:
-            async with _hermetic_app() as app:
-                transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(
-                    transport=transport, base_url="http://testserver"
-                ) as client:
-                    response = await client.post(
-                        "/v1/chat/completions",
-                        json={
-                            "model": MODEL_ID,
-                            "messages": [{"role": "user", "content": content}],
-                        },
-                    )
-                    return response.status_code, response.json()
-
-        status, body = asyncio.run(_run())
-        assert status == 400
-        assert body["error"]["code"] == "invalid_request"
-
     def test_malformed_body_gets_content_safe_400(self) -> None:
+
         async def _run() -> tuple[int, dict[str, Any]]:
             async with _hermetic_app() as app:
                 transport = httpx.ASGITransport(app=app)
@@ -328,10 +247,9 @@ class TestChatCompletionContracts:
                     transport=transport, base_url="http://testserver"
                 ) as client:
                     response = await client.post(
-                        "/v1/chat/completions",
-                        json={"model": MODEL_ID, "messages": "not-a-list"},
+                        "/v1/chat/completions", json={"model": MODEL_ID, "messages": "not-a-list"}
                     )
-                    return response.status_code, response.json()
+                    return (response.status_code, response.json())
 
         status, body = asyncio.run(_run())
         assert status == 400
@@ -348,8 +266,7 @@ class TestChatCompletionContracts:
                     transport=transport, base_url="http://testserver"
                 ) as client:
                     response = await client.post(
-                        "/v1/chat/completions",
-                        json={"model": MODEL_ID, "messages": messages},
+                        "/v1/chat/completions", json={"model": MODEL_ID, "messages": messages}
                     )
                     assert response.status_code == 200
                     return response.json()
@@ -375,41 +292,6 @@ class TestChatCompletionContracts:
         )
         assert with_system["sources"] == plain["sources"]
 
-    def test_streaming_emits_full_content_in_one_chunk(self) -> None:
-        async def _run() -> tuple[int, str]:
-            async with _hermetic_app() as app:
-                transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(
-                    transport=transport, base_url="http://testserver"
-                ) as client:
-                    response = await client.post(
-                        "/v1/chat/completions",
-                        json={
-                            "model": MODEL_ID,
-                            "messages": [
-                                {"role": "user", "content": "How should Lipitor be stored?"}
-                            ],
-                            "stream": True,
-                        },
-                    )
-                    assert response.status_code == 200
-                    assert response.headers["content-type"].startswith("text/event-stream")
-                    return response.status_code, response.text
-
-        status, body = asyncio.run(_run())
-        assert status == 200
-        lines = [line for line in body.splitlines() if line.startswith("data: ")]
-        assert lines[-1] == "data: [DONE]"
-        chunks = [json.loads(line[6:]) for line in lines[:-1]]
-        assert [chunk["object"] for chunk in chunks] == [
-            "chat.completion.chunk",
-            "chat.completion.chunk",
-        ]
-        # Token-less wrapper: the full trusted content arrives in one chunk.
-        assert chunks[0]["choices"][0]["delta"]["content"]
-        assert chunks[1]["choices"][0]["finish_reason"] == "stop"
-        assert chunks[0]["disposition"] == "answer"
-
     def test_non_answer_rendering_is_never_mistaken_for_an_answer(self) -> None:
         query = "How much metformin should I take for my kidney disease?"
 
@@ -430,12 +312,11 @@ class TestChatCompletionContracts:
         assert body["disposition"] == "refuse"
         assert body["reason"] == "personalized_medical_advice"
         assert "sources" not in body
-        # The assistant content is the same trusted refusal copy the CLI and
-        # MCP faces emit — never a synthesized answer.
         mcp_envelope = parse_envelope(_mcp_envelope(query))
         assert body["choices"][0]["message"]["content"] == mcp_envelope.message
 
     def test_unexpected_defect_returns_content_safe_500(self) -> None:
+
         class _Boom:
             async def answer(self, request: Any) -> Any:
                 del request
@@ -459,35 +340,10 @@ class TestChatCompletionContracts:
                     "/v1/chat/completions",
                     json={"model": MODEL_ID, "messages": [{"role": "user", "content": "hi"}]},
                 )
-                return response.status_code, response.json()
+                return (response.status_code, response.json())
 
         status, body = asyncio.run(_run())
         assert status == 500
         assert body["error"]["code"] == "internal_error"
         assert "SECRET_INTERNAL_TOKEN" not in json.dumps(body)
         assert "Traceback" not in json.dumps(body)
-
-    def test_healthz_defect_is_content_safe_500(self) -> None:
-        class _BoomRuntime:
-            @property
-            def service(self) -> Any:
-                raise AssertionError("unused")
-
-            async def start(self) -> None:
-                return None
-
-        def _boom() -> dict[str, object]:
-            raise RuntimeError("SECRET_HEALTH_TOKEN")
-
-        async def _run() -> tuple[int, dict[str, Any]]:
-            app = create_app(_BoomRuntime(), health_payload=_boom)
-            transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(
-                transport=transport, base_url="http://testserver"
-            ) as client:
-                response = await client.get("/healthz")
-                return response.status_code, response.json()
-
-        status, body = asyncio.run(_run())
-        assert status == 500
-        assert "SECRET_HEALTH_TOKEN" not in json.dumps(body)

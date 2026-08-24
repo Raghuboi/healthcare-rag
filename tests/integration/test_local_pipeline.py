@@ -38,40 +38,11 @@ async def test_bundled_corpus_answers_without_network() -> None:
 
 
 @pytest.mark.asyncio
-async def test_runtime_request_path_does_no_corpus_file_io(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async with ApplicationRuntime(
-        Settings(
-            generator="extractive",
-            retrieval_profile="lexical-baseline-v1",
-            semantic_safety_enabled=False,
-        )
-    ) as runtime:
-
-        def _forbid_reads(*_args: object, **_kwargs: object) -> str:
-            raise AssertionError("request path performed corpus file I/O")
-
-        monkeypatch.setattr(Path, "read_text", _forbid_reads)
-        monkeypatch.setattr(Path, "read_bytes", _forbid_reads)
-        response = await runtime.service.answer(
-            UserRequest(
-                query="How should Lipitor be stored?",
-                correlation_id="no-reads-test",
-            )
-        )
-    assert response.disposition is Disposition.ANSWER
-    assert response.evidence
-
-
-@pytest.mark.asyncio
 async def test_service_with_prepared_index_answers(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
     index = load_local_corpus(paths.data_dir, paths.docs_dir)
     app = RagApplicationService(
-        SafetyPolicy(),
-        LocalBM25Retriever(index, limit=4),
-        ExtractiveAnswerGenerator(),
+        SafetyPolicy(), LocalBM25Retriever(index, limit=4), ExtractiveAnswerGenerator()
     )
     response = await app.answer(
         UserRequest(

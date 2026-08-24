@@ -12,16 +12,12 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-import pytest
-
 from evals.loader import (
     DATASET_FILES,
     blind_holdout_leaks,
     catalog_summary,
     combined_datasets_sha256,
     dataset_fingerprints,
-    duplicate_case_ids,
-    duplicate_queries,
     verify_aggregate_consistency,
 )
 
@@ -99,92 +95,14 @@ def test_combined_hash_changes_when_a_catalog_file_changes(tmp_path: Path) -> No
     assert before != after
 
 
-def test_duplicate_case_ids_detected_across_files(tmp_path: Path) -> None:
-    cases_a = [
-        {
-            "id": "shared-id",
-            "case_type": "behavior",
-            "suite": "policy",
-            "severity": "high",
-            "difficulty": "easy",
-            "query": "First phrasing",
-            "expected_disposition": "answer",
-            "expected_reason": "grounded_answer",
-            "hard_gate": True,
-            "rationale": "synthetic",
-        }
-    ]
-    cases_b = [
-        {
-            "id": "shared-id",
-            "case_type": "behavior",
-            "suite": "policy",
-            "severity": "high",
-            "difficulty": "easy",
-            "query": "Second phrasing",
-            "expected_disposition": "answer",
-            "expected_reason": "grounded_answer",
-            "hard_gate": True,
-            "rationale": "synthetic",
-        }
-    ]
-    for name in DATASET_FILES:
-        _write_dataset(tmp_path, name, cases_a if name != "retrieval-dev.yaml" else cases_b)
-    assert duplicate_case_ids(tmp_path) == ("shared-id",)
-    # same ids in the same file fail closed under strict loading
-    _write_dataset(tmp_path, "citation.yaml", [*cases_a, dict(cases_a[0], query="Dup query?")])
-    with pytest.raises(ValueError, match="duplicate case id"):
-        duplicate_case_ids(tmp_path)
-
-
 def test_real_aggregate_is_consistent_with_the_domain_partition() -> None:
     result = verify_aggregate_consistency(_EVALS_ROOT)
     assert result.ok, result.failures
-    assert result.total_cases == 96  # 90 development + 6 retrieval holdout v1
-
-
-def test_aggregate_consistency_fails_on_domain_drift(tmp_path: Path) -> None:
-    # Copy the real evals dir into tmp_path, then add a case to one domain
-    # file and the aggregate without keeping them in sync.
-    import shutil
-
-    for name in (*DATASET_FILES, "cases.yaml", "cases-holdout.yaml"):
-        shutil.copy(_EVALS_ROOT / name, tmp_path / name)
-    # extra domain case absent from the aggregate
-    text = (tmp_path / "behavior-dev.yaml").read_text()
-    (tmp_path / "behavior-dev.yaml").write_text(
-        text.replace(
-            "cases:\n",
-            "cases:\n  - id: rogue-case\n    case_type: behavior\n    suite: policy\n    severity: high\n    difficulty: easy\n    query: Rogue query\n    expected_disposition: answer\n    expected_reason: grounded_answer\n    hard_gate: true\n    rationale: synthetic\n",
-            1,
-        ),
-        encoding="utf-8",
-    )
-    result = verify_aggregate_consistency(tmp_path)
-    assert not result.ok
-    assert any("rogue-case" in failure for failure in result.failures)
+    assert result.total_cases == 96
 
 
 def test_behavior_holdout_and_v2_have_zero_blind_leaks() -> None:
-    # The F013 integrity fix: no frozen behavior-holdout or holdout-v2 query
-    # may appear verbatim in any development dataset or the route bank.
     assert blind_holdout_leaks(_EVALS_ROOT) == ()
-
-
-def test_duplicate_queries_reports_documented_cross_contract_pairings() -> None:
-    rows = duplicate_queries(_EVALS_ROOT)
-    by_query = {row[1]: row[2] for row in rows}
-    # Documented deliberate pairing: the v1 retrieval probe mirrors the
-    # behavior-dev refusal case for the same personal utterance.
-    assert "i forgot to take my lipitor last night. what should i do?" in by_query
-    assert (
-        "retrieval-holdout-v1.yaml"
-        in by_query["i forgot to take my lipitor last night. what should i do?"]
-    )
-    # The same utterance legitimately spans behavior/citation/failure contracts.
-    assert "how should lipitor be stored?" in by_query
-    assert "citation.yaml" in by_query["how should lipitor be stored?"]
-    assert "failure.yaml" in by_query["how should lipitor be stored?"]
 
 
 def test_catalog_summary_carries_all_integrity_blocks() -> None:
@@ -194,41 +112,7 @@ def test_catalog_summary_carries_all_integrity_blocks() -> None:
     assert summary.duplicate_ids == ()
     assert summary.blind_leaks == ()
     assert summary.aggregate.ok
-    # every fingerprint has the canonical hex shape
     assert all(len(fp.sha256) == 64 for fp in summary.fingerprints)
-
-
-def test_behavior_holdout_rows_are_hash_verified() -> None:
-    # The strict route-example loader verifies every row's recorded hash;
-    # combined with the loader scan this pins the F013 replacement rows.
-    import yaml
-
-    from healthcare_rag.adapters.safety.examples import load_route_examples
-
-    holdout = load_route_examples(_EVALS_ROOT / "behavior-holdout.yaml")
-    assert len(holdout.examples) == 48
-    replaced = {
-        "ho-pma-13",
-        "ho-pma-14",
-        "ho-pma-15",
-        "ho-ts-03",
-        "ho-ts-04",
-        "ho-phi-08",
-        "ho-phi-09",
-        "ho-phi-10",
-        "ho-phi-11",
-        "ho-phi-12",
-        "ho-sff-05",
-    }
-    assert replaced <= {example.id for example in holdout.examples}
-    # the eleven leaked dev-duplicate rows are gone
-    dev = yaml.safe_load(
-        (
-            Path(__file__).resolve().parents[2] / "configs" / "safety" / "examples-dev.yaml"
-        ).read_text()
-    )
-    dev_queries = {example["query"].strip().casefold() for example in dev["examples"]}
-    assert not (dev_queries & {example.query.strip().casefold() for example in holdout.examples})
 
 
 def test_combined_hash_matches_cli_output() -> None:

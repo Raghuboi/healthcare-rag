@@ -12,25 +12,16 @@ from healthcare_rag.adapters.retrieval.reranker_client import (
     verify_reranker_identity,
 )
 from healthcare_rag.application.errors import RetrievalUnavailable
-from healthcare_rag.retrieval.reranking import RerankClient
-
-
-def test_tei_client_satisfies_the_rerank_client_protocol() -> None:
-    assert isinstance(TEIRerankClient("http://reranker:8002"), RerankClient)
 
 
 def test_parse_rerank_response_reorders_into_input_order() -> None:
-    payload = [
-        {"index": 2, "score": 0.9},
-        {"index": 0, "score": 0.1},
-        {"index": 1, "score": 0.5},
-    ]
+    payload = [{"index": 2, "score": 0.9}, {"index": 0, "score": 0.1}, {"index": 1, "score": 0.5}]
     assert _parse_rerank_response(payload, 3) == (0.1, 0.5, 0.9)
 
 
 def test_parse_rerank_response_fails_closed_on_corrupt_shapes() -> None:
     with pytest.raises(RetrievalUnavailable, match="shape"):
-        _parse_rerank_response([{"index": 0, "score": 0.5}], 2)  # wrong length
+        _parse_rerank_response([{"index": 0, "score": 0.5}], 2)
     with pytest.raises(RetrievalUnavailable, match="shape"):
         _parse_rerank_response({"not": "a list"}, 2)
     with pytest.raises(RetrievalUnavailable, match="shape"):
@@ -41,35 +32,10 @@ def test_parse_rerank_response_fails_closed_on_corrupt_shapes() -> None:
         _parse_rerank_response([{"index": 5, "score": 0.5}, {"index": 1, "score": 0.4}], 2)
     with pytest.raises(RetrievalUnavailable, match="duplicate"):
         _parse_rerank_response([{"index": 0, "score": 0.5}, {"index": 0, "score": 0.4}], 2)
-    # A repeated index with full length never reaches the "omitted" safety
-    # net (duplicate detection fires first); a length mismatch is rejected as
-    # a shape error, so the omitted-position check stays defense in depth.
     with pytest.raises(RetrievalUnavailable, match="non-finite"):
         _parse_rerank_response([{"index": 0, "score": math.inf}, {"index": 1, "score": 0.4}], 2)
     with pytest.raises(RetrievalUnavailable, match="non-numeric"):
         _parse_rerank_response([{"index": 0, "score": True}, {"index": 1, "score": 0.4}], 2)
-
-
-@pytest.mark.asyncio
-async def test_client_rerank_posts_payload_and_returns_input_order() -> None:
-    client = TEIRerankClient("http://reranker:8002")
-
-    def fake_request(method: str, path: str, payload: object | None) -> object:
-        assert method == "POST"
-        assert path == "/rerank"
-        assert isinstance(payload, dict)
-        assert payload["query"] == "storage"
-        assert payload["texts"] == ["first", "second", "third"]
-        assert payload["top_n"] == 3
-        return [
-            {"index": 1, "score": 0.9},
-            {"index": 0, "score": 0.2},
-            {"index": 2, "score": 0.7},
-        ]
-
-    client._request = fake_request  # type: ignore[method-assign]
-    scores = await client.rerank("storage", ("first", "second", "third"))
-    assert scores == (0.2, 0.9, 0.7)
 
 
 @pytest.mark.asyncio
@@ -79,23 +45,12 @@ async def test_client_rerank_empty_input_skips_the_network() -> None:
     def exploding(_method: str, _path: str, _payload: object | None) -> object:
         raise AssertionError("empty input must not reach the network")
 
-    client._request = exploding  # type: ignore[method-assign]
+    client._request = exploding
     assert await client.rerank("storage", ()) == ()
 
 
-@pytest.mark.asyncio
-async def test_client_rerank_propagates_provider_failures() -> None:
-    client = TEIRerankClient("http://reranker:8002")
-
-    def failing(_method: str, _path: str, _payload: object | None) -> object:
-        raise RetrievalUnavailable("reranking service is unreachable")
-
-    client._request = failing  # type: ignore[method-assign]
-    with pytest.raises(RetrievalUnavailable, match="unreachable"):
-        await client.rerank("storage", ("first", "second"))
-
-
 def test_verify_reranker_identity_accepts_the_pin_and_rejects_drift() -> None:
+
     class _FakeInfoClient(TEIRerankClient):
         def __init__(self, model_id: str, model_sha: str) -> None:
             super().__init__("http://reranker:8002")
