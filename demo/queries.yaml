@@ -11,7 +11,7 @@
 #   baseline - the untouched template through the adapter branch
 #              (demo/baseline-openai-adapter); optional
 version: 1
-model: healthcare-rag-monograph-v1
+model: healthcare-rag-v1
 endpoint_defaults:
   final: "http://127.0.0.1:8102/v1"
   baseline: "http://127.0.0.1:8101/v1"

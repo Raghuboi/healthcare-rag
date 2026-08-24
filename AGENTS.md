@@ -78,8 +78,8 @@ uv run healthcare-rag "What adverse reactions are listed for Lipitor?"
 
 `make check` runs every static, test, and eval gate above; it is hermetic
 and offline after sync. Wheel build/smoke run only in `make release-check`;
-`make audit` is the only network-dependent gate. OpenAI generation is
-opt-in (`uv sync --locked --group generation-openai`); the default sync,
+`make audit` is the only network-dependent gate. OpenAI-compatible generation
+is opt-in (`uv sync --locked --group generation-openai`); the default sync,
 CLI, eval, and wheel smoke run fully without the SDK.
 
 ## Repository skills
@@ -118,7 +118,7 @@ below exist in the repository.
 
 Maintainer approval required for: `make audit` (online); wheel builds,
 fresh-clone smokes, installs outside the checkout; corpus regeneration or
-destructive migrations; optional OpenAI runs (`GENERATOR=openai ...`);
+destructive migrations; optional OpenAI-compatible generation runs;
 `make eval-accept` (baseline changes); any edit to a blind holdout or the
 corpus manifest.
 

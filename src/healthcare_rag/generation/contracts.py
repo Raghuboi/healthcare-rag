@@ -25,9 +25,9 @@ from healthcare_rag.domain.supported import (
     MAX_CLAIMS_PER_ANSWER,
 )
 
-#: Version of the structured output schema the prompts declare; the OpenAI
-#: adapter refuses to run against prompt resources that declare a different
-#: output schema version.
+#: Version of the structured output schema the prompts declare; the
+#: OpenAI-compatible adapter refuses to run against prompt resources that
+#: declare a different output schema version.
 OUTPUT_SCHEMA_VERSION = 1
 
 #: Maximum length of an untrusted generated claim ``text`` in characters.

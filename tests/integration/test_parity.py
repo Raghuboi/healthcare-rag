@@ -195,7 +195,30 @@ async def _hermetic_app(health_payload: Any = None) -> AsyncIterator[Any]:
 
 
 class TestModels:
-    """GET /v1/models lists exactly one stable model id."""
+    """GET /v1/models lists exactly the one public app model id."""
+
+    async def _models(self) -> dict[str, Any]:
+        async with _hermetic_app() as app:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://testserver"
+            ) as client:
+                response = await client.get("/v1/models")
+                assert response.status_code == 200
+                return response.json()
+
+    def test_models_lists_exactly_the_public_app_model(self) -> None:
+        body = asyncio.run(self._models())
+        assert body["object"] == "list"
+        data = body["data"]
+        assert len(data) == 1
+        assert data[0]["id"] == "healthcare-rag-v1"
+        assert data[0]["object"] == "model"
+        assert data[0]["owned_by"] == "healthcare-rag"
+
+    def test_public_model_id_is_the_exact_wire_contract(self) -> None:
+        """The transport constant is the mandatory public identifier."""
+        assert MODEL_ID == "healthcare-rag-v1"
 
 
 class TestChatCompletionContracts:
@@ -274,11 +297,29 @@ class TestChatCompletionContracts:
 
         return create_app(_Runtime(), health_payload=lambda: {"ready": True}), retriever
 
-    def test_unknown_model_is_rejected_content_safely(self) -> None:
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "gpt-4",
+            "gpt-4o-mini",
+            "healthcare-rag-monograph-v1",
+            "healthcare-rag-template-v0",
+            "some-other-model",
+        ],
+        ids=[
+            "gpt-4",
+            "gpt-4o-mini-provider-id",
+            "legacy-public-id",
+            "baseline-template-id",
+            "unrelated-id",
+        ],
+    )
+    def test_unknown_model_is_rejected_content_safely(self, model: str) -> None:
+        """Only the public app model id is accepted; everything else is a 404."""
         status, body = asyncio.run(
             self._post(
                 {
-                    "model": "gpt-4",
+                    "model": model,
                     "messages": [{"role": "user", "content": "How should Lipitor be stored?"}],
                 }
             )
@@ -286,6 +327,22 @@ class TestChatCompletionContracts:
         assert status == 404
         assert body["error"]["code"] == "model_not_found"
         assert "Traceback" not in json.dumps(body)
+
+    def test_model_defaults_to_the_public_app_model(self) -> None:
+        """A request without ``model`` is accepted (curl convenience)."""
+        status, body = asyncio.run(
+            self._post({"messages": [{"role": "user", "content": "How should Lipitor be stored?"}]})
+        )
+        assert status == 200
+        assert body["model"] == MODEL_ID
+
+    def test_accepted_model_is_echoed_in_the_completion_object(self) -> None:
+        """The response echoes the public app model id, never a provider id."""
+        status, body = asyncio.run(
+            self._post({"model": MODEL_ID, "messages": [{"role": "user", "content": "hi"}]})
+        )
+        assert status == 200
+        assert body["model"] == "healthcare-rag-v1"
 
     def test_system_message_is_ignored_as_authority(self) -> None:
         """A conflicting system prompt never changes the trusted outcome."""

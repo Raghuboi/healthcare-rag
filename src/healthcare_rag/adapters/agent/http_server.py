@@ -52,10 +52,13 @@ from healthcare_rag.domain.requests import ConversationTurn, UserRequest
 
 logger = logging.getLogger("healthcare_rag.adapters.agent.http")
 
-#: The single stable model id served by this transport. It names the
+#: The single stable public model id served by this transport. It names the
 #: monograph-grounded assistant (the application runtime behind it), not a
-#: provider checkpoint; there is deliberately exactly one id.
-MODEL_ID = "healthcare-rag-monograph-v1"
+#: provider checkpoint; there is deliberately exactly one id. This is the
+#: app-facing identity accepted by ``/v1/chat/completions`` and listed by
+#: ``/v1/models`` — it is distinct from the configured provider generation
+#: model (``GENERATION_MODEL``), which never appears on this wire.
+MODEL_ID = "healthcare-rag-v1"
 
 #: Prior user/assistant messages consumed per request (each role, at most).
 #: Older messages are dropped, so a client can send a long transcript and

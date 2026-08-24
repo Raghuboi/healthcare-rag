@@ -472,8 +472,14 @@ def _run_models(rest: list[str]) -> None:
         if name in {"embedding", "reranker", "generation"}
     }
     if args.format == "json":
+        models["app"] = {
+            "status": "ok",
+            "detail": "public-model",
+            "model_id": payload.model_id,
+        }
         print(json.dumps(models, indent=2, sort_keys=True))
     else:
+        print(f"app: {payload.model_id}")
         for name, status in models.items():
             print(f"{name}: {status['status']} ({status['detail']})")
     raise SystemExit(0)

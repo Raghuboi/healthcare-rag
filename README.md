@@ -42,8 +42,13 @@ Or expose the same authority through the loopback OpenAI-compatible transport:
 
 ```bash
 uv run healthcare-rag serve --host 127.0.0.1 --port 8102
-curl -s http://127.0.0.1:8102/v1/chat/completions   -H 'Content-Type: application/json'   -d '{"model":"healthcare-rag-monograph-v1","messages":[{"role":"user","content":"How should Lipitor be stored?"}]}'
+curl -s http://127.0.0.1:8102/v1/chat/completions   -H 'Content-Type: application/json'   -d '{"model":"healthcare-rag-v1","messages":[{"role":"user","content":"How should Lipitor be stored?"}]}'
 ```
+
+`healthcare-rag-v1` is the app's public model id: `/v1/models` lists it and
+`/v1/chat/completions` accepts it (any other id is rejected with
+`model_not_found`). The optional `GENERATION_MODEL` is a separate, provider-side
+id sent to the configured OpenAI-compatible endpoint — never a wire identity.
 
 The read-only MCP interface is available as `uv run healthcare-rag-mcp`.
 

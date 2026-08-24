@@ -221,12 +221,50 @@ def test_doctor_json_privacy(
     assert code == 0
     assert err == ""
     payload = json.loads(out)
-    assert payload["schema_version"] == "2.0"
+    assert payload["schema_version"] == "2.1"
+    assert payload["model_id"] == "healthcare-rag-v1"
     assert payload["app_mode"] == "auto"
     assert payload["ready"] is True
     assert payload["document_count"] == EXPECTED_TOTAL
     assert payload["checks"]["corpus"]["object_count"] == EXPECTED_TOTAL
     assert "synthetic" not in out
+
+
+def test_doctor_surfaces_public_model_separately_from_provider_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The public app model id is never conflated with GENERATION_MODEL."""
+    _set_synthetic_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("GENERATION_API_KEY", "test-key")
+    monkeypatch.setenv("GENERATION_MODEL", "provider-model-xyz")
+    code, out, err = _run_cli(["doctor", "--format", "json"], monkeypatch, capsys)
+    assert code == 0
+    assert err == ""
+    payload = json.loads(out)
+    # Public app model id (wire identity) ...
+    assert payload["model_id"] == "healthcare-rag-v1"
+    # ... and the configured provider-side model stay separate.
+    assert payload["checks"]["generation"]["status"] == "ok"
+    assert payload["checks"]["generation"]["detail"] == "provider"
+    assert payload["checks"]["generation"]["model_id"] == "provider-model-xyz"
+    assert payload["plan"]["generation"] == "provider"
+    assert payload["model_id"] != payload["checks"]["generation"]["model_id"]
+
+
+def test_models_status_surfaces_the_public_app_model_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``models`` reports the public app model id alongside dependency checks."""
+    _set_synthetic_env(tmp_path, monkeypatch)
+    code, out, err = _run_cli(["models", "--format", "json"], monkeypatch, capsys)
+    assert code == 0
+    assert err == ""
+    payload = json.loads(out)
+    assert payload["app"] == {
+        "status": "ok",
+        "detail": "public-model",
+        "model_id": "healthcare-rag-v1",
+    }
 
 
 def test_ask_one_shot_outcomes(

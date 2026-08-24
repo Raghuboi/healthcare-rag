@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import TypeAdapter
 
+from healthcare_rag.adapters.agent.http_server import MODEL_ID
 from healthcare_rag.adapters.retrieval.flashrank import flashrank_available
 from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
 from healthcare_rag.adapters.retrieval.reranker_client import HttpRerankClient
@@ -45,7 +46,12 @@ class HealthCheck(StrictModel):
 class HealthPayload(StrictModel):
     """Stable doctor/healthz payload with no queries, evidence, or secrets."""
 
-    schema_version: Literal["2.0"] = "2.0"
+    schema_version: Literal["2.1"] = "2.1"
+    #: The public app model id served by ``/v1/models`` and accepted by
+    #: ``/v1/chat/completions``; it names the application, never a provider
+    #: checkpoint. Provider model identities stay under ``checks.*.model_id``
+    #: (embedding, reranker, generation) so the two are never conflated.
+    model_id: str
     app_mode: Literal["auto", "reference"]
     ready: bool
     answer_ready: bool
@@ -161,6 +167,7 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         checks["corpus"] = HealthCheck(status="unavailable", detail="corpus-invalid")
         return HealthPayload(
             app_mode=settings.app_mode,
+            model_id=MODEL_ID,
             ready=False,
             answer_ready=False,
             plan=None,
@@ -181,6 +188,8 @@ def build_health_payload(settings: Settings) -> HealthPayload:
     checks["generation"] = HealthCheck(
         status="ok" if provider else "degraded",
         detail="provider" if provider else "extractive",
+        # The configured provider-side model (GENERATION_MODEL), kept
+        # separate from the public app model id (HealthPayload.model_id).
         model_id=settings.generation_model if provider else None,
     )
     probe = CapabilityProbe(
@@ -207,6 +216,7 @@ def build_health_payload(settings: Settings) -> HealthPayload:
     except CapabilityResolutionError as error:
         return HealthPayload(
             app_mode=settings.app_mode,
+            model_id=MODEL_ID,
             ready=False,
             answer_ready=False,
             plan=None,
@@ -218,6 +228,7 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         )
     return HealthPayload(
         app_mode=settings.app_mode,
+        model_id=MODEL_ID,
         ready=True,
         answer_ready=sparse_ready,
         plan=plan,
@@ -244,6 +255,7 @@ def render_human(payload: HealthPayload) -> str:
     )
     lines = [
         f"mode: {payload.app_mode}",
+        f"model: {payload.model_id}",
         f"ready: {str(payload.ready).lower()}",
         f"answer_ready: {str(payload.answer_ready).lower()}",
         f"plan: {plan_text}",

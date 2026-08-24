@@ -78,7 +78,7 @@ BASELINE_URL=http://127.0.0.1:8101/v1   uv run python demo/rehearse.py --cli-par
 ```
 
 The baseline leg is factual-only and informational. Never synthesize a baseline
-answer if its inherited stack or required OpenAI credentials are unavailable;
+answer if its inherited stack or required provider credentials are unavailable;
 the adapter must return a typed 503 and the rehearsal must fail rather than
 skip.
 
@@ -87,7 +87,7 @@ skip.
 Use either:
 
 - the OpenAI-compatible endpoint `http://127.0.0.1:8102/v1`, model
-  `healthcare-rag-monograph-v1`; or
+  `healthcare-rag-v1`; or
 - the read-only `healthcare-rag-mcp` tools `ask_monograph` and `health`.
 
 Use a clean Hermes profile with memory disabled. Display disposition, reason,

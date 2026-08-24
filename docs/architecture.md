@@ -89,7 +89,9 @@ provider/reranker SDK timeout < retrieval or generation stage < request total
 
 - CLI: `healthcare-rag ask|doctor|index|serve|eval|models`.
 - HTTP: loopback `/livez`, `/healthz`, `/v1/models`, and
-  `/v1/chat/completions`; one response per request, no conversation state.
+  `/v1/chat/completions`; the transport serves exactly the public model id
+  `healthcare-rag-v1` and rejects every other id; one response per request,
+  no conversation state.
 - MCP: exactly `ask_monograph` and `health`; no write resources or prompts.
 
 Every interface serializes the same typed outcome. Hermes and other clients are

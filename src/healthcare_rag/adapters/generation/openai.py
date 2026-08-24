@@ -1,4 +1,4 @@
-"""OpenAI structured-output answer generator (opt-in).
+"""OpenAI-compatible structured-output answer generator (opt-in).
 
 Builds its messages from the versioned prompt resources in
 ``healthcare_rag/resources/prompts`` (rendered deterministically, with

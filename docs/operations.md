@@ -36,6 +36,7 @@ uv run healthcare-rag serve --host 127.0.0.1 --port 8102
 | `EMBEDDING_BASE_URL` | loopback `8001` | optional pinned embedding endpoint |
 | `RERANKER_BASE_URL` | unset | optional generic HTTP reranker; local FlashRank is the auto fallback |
 | `GENERATION_API_KEY` / `GENERATION_BASE_URL` | unset | optional OpenAI-compatible generation |
+| `GENERATION_MODEL` | `gpt-4o-mini` | provider-side model id sent to the compatible endpoint; distinct from the public app model id `healthcare-rag-v1` |
 | `FLASHRANK_CACHE_DIR` | provider default; `.env.example` uses `.cache/models/flashrank` | local reranker cache |
 | `HTTP_HOST` / `HTTP_PORT` | `127.0.0.1` / `8102` | application transport |
 
@@ -77,10 +78,14 @@ curl -fsS http://127.0.0.1:8102/healthz
 curl -fsS http://127.0.0.1:8102/v1/models
 ```
 
-The health schema reports `app_mode`, `ready`, `answer_ready`, the immutable
+The health schema (version 2.1) reports `app_mode`, the public model id
+`model_id` (`healthcare-rag-v1`), `ready`, `answer_ready`, the immutable
 capability plan, degraded stages/reasons, corpus fingerprint/count, and
-content-free checks for index, embedding, reranking, and generation. It never
-contains a query, prompt, evidence text, provider output, key, or traceback.
+content-free checks for index, embedding, reranking, and generation. The
+`checks.*.model_id` fields are dependency/provider identities (for example
+`checks.generation.model_id` is the configured `GENERATION_MODEL`) — never
+the public app model. It never contains a query, prompt, evidence text,
+provider output, key, or traceback.
 
 `ready=true` means the configured runtime can start. `answer_ready=true` means
 factual retrieval is currently available; safety short-circuits remain usable
