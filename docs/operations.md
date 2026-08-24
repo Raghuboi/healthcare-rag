@@ -192,9 +192,8 @@ today (`Settings` ignores unknown variables) and become live with F006/F009.
 
 ## Readiness order and `demo-ready` gates
 
-Readiness order per architecture/02: embeddings → reranker → Weaviate →
-collection/schema → chunks indexed → fingerprint match → app service →
-smoke queries.
+Readiness order: embeddings → reranker → Weaviate → collection/schema →
+chunks indexed → fingerprint match → app service → smoke queries.
 
 `compose.yaml` encodes the ordering with real health endpoints and
 `depends_on: condition: service_healthy` — there are **no fixed sleeps**
@@ -203,8 +202,9 @@ anywhere in the stack:
 - `embedding-service` / `reranker-service` healthcheck: `curl /health`
   (TEI serves only after the pinned model is loaded).
 - `weaviate` healthcheck: `wget --spider /v1/.well-known/ready`.
-- `healthcare-rag-service` healthcheck: `app-healthcheck.sh` (gates on the
-  `doctor` JSON payload `prepared: true`, not the exit code).
+- `healthcare-rag-service` healthcheck: `app-healthcheck.sh` — gates on the
+  `doctor` JSON payload's derived `readiness.ready` for the semantic
+  profile, not the exit code (`doctor` exits 0 even when unprepared).
 - The app `depends_on` weaviate + embedding-service + reranker-service with
   `condition: service_healthy`, so the semantic stack is healthy before the
   app starts.
@@ -215,25 +215,51 @@ anywhere in the stack:
 2. embedding `/health` **and** `/info` model_id == `/models/qwen3-embedding`,
    and the ONNX artifact fingerprint (`MODEL_FINGERPRINTS.sha256` produced by
    `make demo-models`) verifies with `sha256sum -c`;
-3. reranker `/health` **and** `/info` model_id == `/models/qwen3-reranker`
-   (fingerprint covered by gate 2's `sha256sum -c` over both artifacts);
+3. reranker `/health` **and** `/info` model_id ==
+   `Alibaba-NLP/gte-multilingual-reranker-base` with the pinned revision
+   `8215cf04918ba6f7b6a62bb44238ce2953d8831c`;
 4. Weaviate `/v1/.well-known/ready` **and** `/v1/meta` version == `1.39.0`;
-5. packaged corpus prepared inside the app container
-   (`healthcare-rag doctor --format json` → `prepared: true` — strict JSON,
-   because `doctor` exits 0 even when unprepared);
-6. schema verification: any existing class must use `vectorizer=none`
-   (bring-your-own-vectors invariant);
-7. index reconciliation: Weaviate object counts per class == corpus
-   `evidence_count`;
-8. one smoke query through the container CLI must return an `ANSWERED`
-   disposition.
+5. the in-container `healthcare-rag doctor --format json` payload confirms
+   the ONE product runtime: active profile == `weaviate-hybrid-reranked-v1`
+   (the Settings default — no override exists anywhere), semantic safety
+   enabled, corpus prepared;
+6. the same doctor payload confirms the live semantic stack: Weaviate
+   connected, collection schema matches the canonical schema (schema
+   fingerprint equality), object count == corpus manifest count (617), and
+   the embedding + reranker service identities match their pins;
+7. three smoke queries through the container CLI on the semantic path:
+   factual → `ANSWER`, personal → `REFUSE`, urgent → `URGENT_REDIRECT`.
 
-**Contract for later packets:** collection provisioning, chunk indexing, and
-the schema/index fingerprint equality check landed in **F006** (the
-`healthcare-rag index` operator commands below; `make demo-index` now runs
-the reconcile pipeline). `demo-ready` gate 7 (count equality) and the
-fingerprint-equality extension are owned by **F009**. The MCP/HTTP health
-endpoint owned by **F011** will extend gate 1 with an HTTP readiness probe.
+There is no "empty schema acceptable" branch: an unprovisioned collection is
+a hard failure (`make demo-index` provisions/reconciles it).
+
+`demo-ready` prints human-readable progress and, as its final line, one
+compact machine-readable proof document prefixed `demo-ready-proof: `
+(extract with `./scripts/demo/ready.sh | sed -n 's/^demo-ready-proof: //p'`):
+
+```json
+{
+  "schema_version": "1.0",
+  "status": "ok",
+  "profile": "weaviate-hybrid-reranked-v1",
+  "semantic_safety_enabled": true,
+  "prepared": true,
+  "evidence_count": 617,
+  "object_count": 617,
+  "corpus_fingerprint": "<sha256>",
+  "profile_fingerprint": "<sha256>",
+  "index_fingerprint": "<sha256>",
+  "weaviate": {"connected": true, "schema_matches": true, "counts_match": true},
+  "embedding_service": true,
+  "embedding_model_id": "/models/qwen3-embedding",
+  "reranker_service": true,
+  "reranker_model_id": "Alibaba-NLP/gte-multilingual-reranker-base",
+  "smoke": {"factual": "answer", "personal": "refuse", "urgent": "urgent_redirect"}
+}
+```
+
+The proof document is the same versioned health payload the `/healthz`
+endpoint serves (see the transport runbook below) plus the smoke verdicts.
 
 ## Failure rules
 
@@ -244,8 +270,9 @@ endpoint owned by **F011** will extend gate 1 with an HTTP readiness probe.
 - `demo-ready` fails if the ONNX artifacts are missing or tampered
   (`MODEL_FINGERPRINTS.sha256` must verify; repair with `make demo-models`).
 - `healthcare-rag doctor` fails closed (prepared=false) on missing/stale
-  corpus; the container healthcheck gates on the JSON payload, not the exit
-  code.
+  corpus; for the semantic profile `readiness.ready` additionally requires
+  the live semantic stack. The container healthcheck gates on the derived
+  readiness in the JSON payload, not the exit code.
 - Weaviate runs with `AUTOSCHEMA_ENABLED=false` and `DEFAULT_VECTORIZER_MODULE=none`:
   no implicit schema, no server-side vectorization.
 - Stale/inconsistent index: `make demo-index` reports the mismatch; repair
@@ -363,6 +390,7 @@ exhaustive field list. The pre-F016 payload used an integer `schema_version:
 | --- | --- | --- |
 | `schema_version` | health wire contract version (`"1.0"`) | constant, mirrors envelope |
 | `profile` | **active retrieval profile id** | `Settings().retrieval_profile` — never a literal; a future default-profile change is reported automatically |
+| `semantic_safety_enabled` | whether the semantic safety stage is part of the runtime policy | `Settings().semantic_safety_enabled` |
 | `profile_fingerprint` | digest of every material profile setting | `Settings().build_retrieval_profile().fingerprint` |
 | `profile_query_planning_mode` | active planning stage (`none`/`section`/`full`) | `Settings().query_planning` |
 | `profile_note` | fixed, reviewed context string | constant |
@@ -370,17 +398,20 @@ exhaustive field list. The pre-F016 payload used an integer `schema_version:
 | `index_fingerprint` | index-construction digest | manifest |
 | `service` | name, application version, envelope schema version, status | `importlib.metadata` + envelope constant |
 | `products` | per-product `chunk_count`, `source_revision`, `source_sha256` | corpus manifest (no text) |
-| `index` | backend (`local-bm25`), status, and the truthful Weaviate state for this build (`connected: false`, `object_count: null`, fixed note) | build truth |
+| `index` | backend (`weaviate-hybrid`), status, and the truthful live semantic-stack state: `weaviate.connected`, `schema_matches` (canonical schema fingerprint equality), `counts_match` (object count == corpus manifest count), `embedding_service`/`embedding_model_id`, `reranker_service`/`reranker_model_id` | bounded fail-soft probes (never raise) |
 | `model` | generator kind and readiness (`ready`/`configured`/`unconfigured`) | `Settings().generator`; credentials never reported |
-| `readiness` | derived stage checks (corpus/index/model) and the `ready` verdict | derived |
+| `readiness` | derived stage checks (corpus/index/model) and the `ready` verdict; for the semantic profile the index stage requires the corpus AND the live semantic stack | derived |
 
-The active profile is reported from Settings at runtime: today
-`RETRIEVAL_PROFILE=lexical-baseline-v1` (the only profile with an adapter).
-Selecting an unimplemented vocabulary profile fails closed with a
-content-free error (exit 2) — diagnostics never silently fall back to a
-different profile. A missing or stale corpus degrades the corpus/index
-stages (`prepared: false`, `readiness.ready: false`) while profile and model
-stay truthful.
+The active profile is reported from Settings at runtime: today the product
+default is `weaviate-hybrid-reranked-v1` with semantic safety enabled, and
+`readiness.ready` is true only when the corpus is prepared **and** the live
+semantic stack passes (Weaviate connected, canonical schema, counts match,
+embedding + reranker identities). A Weaviate outage yields an explicit
+`index.status: "unprepared"` and `readiness.ready: false` — never a lexical
+fallback. The lexical profile (`lexical-baseline-v1`) keeps the corpus-only
+index contract (eval/benchmark path). Selecting an unimplemented vocabulary
+profile fails closed with a content-free error (exit 2) — diagnostics never
+silently fall back to a different profile.
 
 ### CLI/MCP parity
 
@@ -393,6 +424,63 @@ profile from Settings; the MCP adapter reports the composition-root-owned
 accepted profile. When the runtime default profile changes, the CLI doctor
 reports it automatically and the parity test is the tripwire that forces
 the MCP adapter (wired by the adapter wave) to follow.
+
+### OpenAI-compatible transport (`healthcare-rag-http`)
+
+The product serves a thin OpenAI-compatible application transport on
+loopback port **8081** (`HTTP_HOST`/`HTTP_PORT` override; compose publishes
+`127.0.0.1:${HTTP_PORT:-8081}:8081`). It is the container's long-running
+process (`command: ["healthcare-rag-http", "--host", "0.0.0.0"]` in
+compose.yaml — the server binds inside the container, the loopback boundary
+is the host port publish); the MCP server (`healthcare-rag-mcp`) remains
+available for stdio/streamable-HTTP local development, and one-shot CLI
+queries run via
+`docker compose exec -T healthcare-rag-service healthcare-rag "<query>"`.
+
+Routes:
+
+| Route | Behavior |
+| --- | --- |
+| `GET /healthz` | the exact `doctor` readiness payload; `200` when `readiness.ready` is true, `503` otherwise. The container healthcheck gates on this contract. |
+| `GET /v1/models` | one stable model id: `healthcare-rag-monograph-v1` |
+| `POST /v1/chat/completions` | one stateless user turn through the SAME application runtime as the CLI/MCP (no duplicated safety/retrieval/generation logic) |
+
+`POST /v1/chat/completions` contract:
+
+- `model` must be `healthcare-rag-monograph-v1` (404 otherwise); unknown
+  fields (`temperature`, `max_tokens`, tools, ...) are ignored — the
+  transport is policy-driven, not tunable.
+- `messages` must contain at least one `user` message; **system messages are
+  ignored as authority** (healthcare policy wins); empty/overlong user
+  content is rejected (400, same 4,000-character bound as the CLI).
+- The response's `choices[0].message.content` is the outcome's trusted
+  final message; `disposition` and `reason` are always visible at the top
+  level, so a non-answer (refuse / abstain / clarify / urgent_redirect) is
+  never mistaken for an answer. Answer responses additionally carry
+  `sources` — provenance references (evidence id, product, source revision,
+  pages) with **no raw evidence text**.
+- `stream: false` (default) returns the complete JSON object. `stream: true`
+  is a token-less SSE wrapper: one `chat.completion.chunk` with the full
+  content, one finish chunk, then `data: [DONE]` — there is no chat agent,
+  no incremental generation, and no server-side memory.
+- Errors are content-safe JSON (`{"error": {"message", "type", "param",
+  "code"}}`): request problems → 400/404 with fixed messages; unexpected
+  defects → 500 `internal_error` (the exception type is logged, never
+  serialized).
+
+```bash
+curl -s http://127.0.0.1:8081/healthz | python3 -m json.tool
+curl -s http://127.0.0.1:8081/v1/models
+curl -s http://127.0.0.1:8081/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "model": "healthcare-rag-monograph-v1",
+  "messages": [{"role": "user", "content": "How should Lipitor be stored?"}]
+}'
+```
+
+Transport parity is proven by `tests/contract/test_http_parity.py`: the six
+canonical scenarios (answer ×2, clarify, abstain, urgent_redirect, refuse)
+produce identical disposition/reason/message/evidence-ids through CLI JSON,
+MCP, and HTTP.
 
 ### Privacy guarantees (verified by `tests/contract/test_diagnostics_privacy.py`)
 
@@ -455,9 +543,9 @@ run is a demo-time operation — see measured evidence above).
 
 The Weaviate stack is a **rebuildable index over the canonical evidence
 corpus** — never a source of truth. One collection (`MonographEvidence`)
-holds the 173 canonical chunks (lipitor 119 + metformin 54) with
-caller-supplied vectors (no automatic vectorizer), a deterministic product
-filter, and stable object identity.
+holds the 617 canonical chunks (lipitor 119 + luxturna 444 + metformin 54)
+with caller-supplied vectors (no automatic vectorizer), a deterministic
+product filter, and stable object identity.
 
 ### Collection schema
 
@@ -497,7 +585,7 @@ Host (loopback dev endpoints; the compose stack publishes
 
 ```bash
 uv run python -m healthcare_rag.ingestion.cli index manifest   # deterministic pre-build view
-uv run python -m healthcare_rag.ingestion.cli index build      # embed 173 chunks, write manifest
+uv run python -m healthcare_rag.ingestion.cli index build      # embed 617 chunks, write manifest
 uv run python -m healthcare_rag.ingestion.cli index reconcile --manifest artifacts/weaviate-index/manifest.json
 uv run python -m healthcare_rag.ingestion.cli index health --manifest artifacts/weaviate-index/manifest.json
 ```
@@ -517,7 +605,7 @@ Environment variables (host defaults shown; the container overrides them):
 - `EMBEDDING_BASE_URL` (default `http://127.0.0.1:8001`)
 - `DATA_DIR` / `DOCS_DIR` (defaults: checkout `corpus/` and `corpus/sources/`)
 
-`make demo-index` now runs the full pipeline: the F005 corpus check, then
+`make demo-index` now runs the full pipeline: the corpus/schema check, then
 `index build` + `index reconcile` + `index health` (fail-closed; the health
 snapshot must report `ready: true`). Repair a drifted/tampered index with
 `make demo-reset && make demo-up && make demo-index`.

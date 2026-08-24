@@ -66,6 +66,7 @@ class _FakeSettings:
     data_dir = Path("/nonexistent-data")
     docs_dir = Path("/nonexistent-docs")
     retrieval_profile = "semantic-profile-v9"
+    semantic_safety_enabled = False
     query_planning = "full"
     generator = "extractive"
     openai_api_key = None
@@ -94,7 +95,7 @@ def test_doctor_payload_is_the_versioned_health_schema(
     monkeypatch.setattr(
         health_module,
         "_probe_weaviate",
-        lambda settings: WeaviateInfo(
+        lambda settings, expected_count=None: WeaviateInfo(
             connected=False,
             object_count=None,
             note="weaviate unreachable (see docs/operations.md)",
@@ -112,8 +113,15 @@ def test_doctor_payload_is_the_versioned_health_schema(
     assert envelope.index.weaviate.object_count is None
     assert envelope.model.kind == "extractive"
     assert envelope.model.status == "ready"
-    assert envelope.readiness.ready is True
+    # Semantic-profile readiness requires the live semantic stack: with the
+    # Weaviate probe reporting disconnected, the index stage (and therefore
+    # the derived ready verdict) is explicitly unprepared — never a lexical
+    # fallback, never a silent "ready".
+    assert envelope.semantic_safety_enabled is True
+    assert envelope.readiness.ready is False
     assert envelope.readiness.checks.corpus is True
+    assert envelope.readiness.checks.index is False
+    assert envelope.readiness.checks.model is True
     assert set(envelope.products) == {"lipitor", "luxturna", "metformin"}
     lipitor = envelope.products["lipitor"]
     assert lipitor.chunk_count == 119
