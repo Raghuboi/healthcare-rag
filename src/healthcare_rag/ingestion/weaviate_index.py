@@ -6,13 +6,19 @@ contracts:
 
 - the single ``MonographEvidence`` collection (caller-supplied vectors,
   named vector ``monograph``, no automatic vectorizer);
-- the index manifest: corpus and index fingerprints, ordered evidence IDs,
-  schema hash, pinned embedding identity (Qwen3-Embedding-0.6B ONNX,
-  dim 1024, observed pooling, normalization), embedding instruction (none),
-  and the vector checksum — every field deterministic and verifiable;
-- idempotent reconcile: schema create/validate, upsert by UUIDv5, explicit
-  prune of objects whose evidence IDs are not in the manifest, and count +
-  vector-checksum verification that exits nonzero on any mismatch;
+- the typed index manifest, which records the build ``mode`` explicitly:
+  ``hybrid`` manifests pin the embedding identity (Qwen3-Embedding-0.6B
+  ONNX, dim 1024, observed pooling, normalization), the embedding
+  instruction (none), and the vector checksum — every field deterministic
+  and verifiable — while ``lexical`` manifests carry NO embedding identity
+  and NO vector checksum (the sparse-only Weaviate BM25 index);
+- idempotent reconcile in both modes: schema create/validate, upsert by
+  UUIDv5 (objects carry vectors in hybrid mode, ``vector=None`` in lexical
+  mode), explicit prune of objects whose evidence IDs are not in the
+  manifest, and count + identity verification that exits nonzero on any
+  mismatch — hybrid also verifies the live vector checksum against the
+  manifest, lexical verifies vector absence and canonical property
+  identity instead;
 - the fail-closed typed failure taxonomy (service unavailable, auth/status,
   stale schema, wrong dimension, malformed objects, cancellation).
 
@@ -36,14 +42,13 @@ from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.strict import StrictModel
 from healthcare_rag.ingestion.manifest import (
     ManifestError,
     atomic_write_bytes,
-    json_bytes,
     load_manifest,
     validate_corpus,
 )
@@ -59,6 +64,13 @@ from healthcare_rag.retrieval.fingerprints import (
 COLLECTION_NAME: Literal["MonographEvidence"] = "MonographEvidence"
 VECTOR_NAME: Literal["monograph"] = "monograph"
 SCHEMA_VERSION: Literal["1"] = "1"
+
+#: The two supported index build modes. ``hybrid`` is the strict reference
+#: path (embedding identity + vector checksum pinned in the manifest);
+#: ``lexical`` builds the sparse-only Weaviate BM25 index with no vectors
+#: and no embedding contract. A manifest's mode is immutable and the
+#: reconcile/verify paths dispatch on it — a run never switches modes.
+IndexMode = Literal["lexical", "hybrid"]
 
 # Pinned embedding identity (mirrors the Makefile/operations pins: the ONNX
 # export is derived once from this exact HF revision and served by TEI).
@@ -264,8 +276,12 @@ class WeaviateIndexManifest(StrictModel):
     """Deterministic, verifiable description of one built index.
 
     Every field derives from canonical inputs (corpus records, the schema,
-    the pinned embedding identity, and the produced vectors), so building the
-    same corpus with the same model yields a byte-identical manifest.
+    and — in hybrid mode — the pinned embedding identity and the produced
+    vectors), so building the same corpus in the same mode yields a
+    byte-identical manifest. ``mode`` is explicit and immutable: a
+    ``hybrid`` manifest pins the embedding identity and vector checksum; a
+    ``lexical`` manifest (Weaviate BM25, no vectors) carries neither, and
+    the mode-consistency validator rejects a manifest that mixes the two.
     ``fingerprint`` is the SHA-256 of the manifest's own canonical JSON.
     """
 
@@ -273,14 +289,15 @@ class WeaviateIndexManifest(StrictModel):
     kind: Literal["weaviate-index-manifest"] = "weaviate-index-manifest"
     collection: str = COLLECTION_NAME
     vector_name: str = VECTOR_NAME
+    mode: IndexMode = "hybrid"
     corpus_fingerprint: str = Field(min_length=64, max_length=64)
     index_fingerprint: str = Field(min_length=64, max_length=64)
     schema_hash: str = Field(min_length=64, max_length=64)
     evidence_ids: tuple[str, ...]
     object_count: int = Field(ge=0)
     products: dict[str, int]
-    embedding: EmbeddingManifest
-    vector_checksum: str = Field(min_length=64, max_length=64)
+    embedding: EmbeddingManifest | None = None
+    vector_checksum: str | None = Field(default=None, min_length=64, max_length=64)
 
     @field_validator("products")
     @classmethod
@@ -289,6 +306,26 @@ class WeaviateIndexManifest(StrictModel):
         if any(count < 0 for count in value.values()):
             raise ValueError("per-product counts must be non-negative")
         return value
+
+    @model_validator(mode="after")
+    def _mode_consistent(self) -> WeaviateIndexManifest:
+        """Require the embedding contract to match the declared mode.
+
+        A hybrid index pins its embedding identity and vector checksum; a
+        lexical index (Weaviate BM25) must not claim either. This validator
+        runs at every construction and JSON parse, so a manifest that mixes
+        the contracts fails closed before verification.
+        """
+        if self.mode == "hybrid":
+            if self.embedding is None or self.vector_checksum is None:
+                raise ValueError(
+                    "hybrid index manifests require an embedding identity and vector checksum"
+                )
+        elif self.embedding is not None or self.vector_checksum is not None:
+            raise ValueError(
+                "lexical index manifests must not carry an embedding identity or vector checksum"
+            )
+        return self
 
     def verify_self(self) -> None:
         """Fail closed on an internally inconsistent manifest."""
@@ -304,6 +341,15 @@ class WeaviateIndexManifest(StrictModel):
             raise ManifestMismatchError("index manifest evidence ids are not unique")
         if self.schema_hash != MonographEvidenceSchema().hash:
             raise ManifestMismatchError("index manifest schema hash is stale")
+        if self.mode == "hybrid":
+            if self.embedding is None or self.vector_checksum is None:
+                raise ManifestMismatchError(
+                    "hybrid index manifest lacks its embedding identity or vector checksum"
+                )
+        elif self.embedding is not None or self.vector_checksum is not None:
+            raise ManifestMismatchError(
+                "lexical index manifest carries an embedding identity or vector checksum"
+            )
 
     @property
     def fingerprint(self) -> str:
@@ -520,25 +566,27 @@ def build_manifest(
     corpus_manifest: CorpusManifest,
     schema: MonographEvidenceSchema,
     vectors: Sequence[Sequence[float]],
+    *,
+    mode: IndexMode = "hybrid",
 ) -> WeaviateIndexManifest:
-    """Derive the deterministic index manifest from canonical inputs."""
+    """Derive the deterministic index manifest from canonical inputs.
+
+    ``mode`` selects the embedding contract: ``hybrid`` pins the embedding
+    identity and the vector checksum over ``vectors`` (which must cover
+    every canonical record in order); ``lexical`` records no embedding
+    identity and no vector checksum — the sparse-only BM25 index. The same
+    corpus in the same mode always yields the same manifest bytes.
+    """
     ordered = canonical_record_order(records)
     counts: dict[str, int] = {}
     for record in ordered:
         counts[record.product.value] = counts.get(record.product.value, 0) + 1
-    if len(vectors) != len(ordered):
+    if mode == "hybrid" and len(vectors) != len(ordered):
         raise ManifestMismatchError("vector count disagrees with canonical record count")
-    return WeaviateIndexManifest(
-        schema_version=SCHEMA_VERSION,
-        collection=COLLECTION_NAME,
-        vector_name=VECTOR_NAME,
-        corpus_fingerprint=corpus_manifest.corpus_fingerprint,
-        index_fingerprint=corpus_manifest.index_fingerprint.digest,
-        schema_hash=schema.hash,
-        evidence_ids=tuple(record.chunk_id for record in ordered),
-        object_count=len(ordered),
-        products=counts,
-        embedding=EmbeddingManifest(
+    embedding: EmbeddingManifest | None = None
+    checksum: str | None = None
+    if mode == "hybrid":
+        embedding = EmbeddingManifest(
             identity=EmbeddingModelIdentity(
                 model_id=EMBEDDING_MODEL_ID,
                 model_revision=EMBEDDING_MODEL_REVISION,
@@ -548,14 +596,38 @@ def build_manifest(
             pooling=EMBEDDING_POOLING,
             embedded_field=EMBEDDED_FIELD,
             instruction=EMBEDDING_INSTRUCTION,
-        ),
-        vector_checksum=vector_checksum(vectors),
+        )
+        checksum = vector_checksum(vectors)
+    return WeaviateIndexManifest(
+        schema_version=SCHEMA_VERSION,
+        collection=COLLECTION_NAME,
+        vector_name=VECTOR_NAME,
+        mode=mode,
+        corpus_fingerprint=corpus_manifest.corpus_fingerprint,
+        index_fingerprint=corpus_manifest.index_fingerprint.digest,
+        schema_hash=schema.hash,
+        evidence_ids=tuple(record.chunk_id for record in ordered),
+        object_count=len(ordered),
+        products=counts,
+        embedding=embedding,
+        vector_checksum=checksum,
     )
 
 
 def write_index_manifest(path: Path, manifest: WeaviateIndexManifest) -> None:
-    """Write the manifest atomically in deterministic sorted-key JSON."""
-    atomic_write_bytes(path, json_bytes(manifest))
+    """Write the manifest atomically in deterministic sorted-key JSON.
+
+    ``None`` fields are omitted from the serialized bytes: a lexical
+    manifest (which carries no embedding identity and no vector checksum)
+    never claims an embedding contract on disk, while a hybrid manifest
+    serializes every field (the pre-mode fields plus the explicit
+    ``mode: \"hybrid\"`` marker).
+    """
+    payload = (
+        json.dumps(manifest.model_dump(mode="json", exclude_none=True), indent=2, sort_keys=True)
+        + "\n"
+    ).encode("utf-8")
+    atomic_write_bytes(path, payload)
 
 
 def load_index_manifest(path: Path) -> WeaviateIndexManifest:
@@ -577,13 +649,19 @@ def load_index_manifest(path: Path) -> WeaviateIndexManifest:
 
 
 class ReconcileReport(StrictModel):
-    """Outcome of one idempotent reconcile run (deterministic fields only)."""
+    """Outcome of one idempotent reconcile run (deterministic fields only).
+
+    ``checksum_verified`` is ``None`` for a lexical index: vector-checksum
+    verification does not apply when the index carries no vectors, so the
+    report never claims a checksum was checked (or failed) for a sparse
+    index.
+    """
 
     created_collection: bool
     upserted: int
     pruned: int
     verified_count: int
-    checksum_verified: bool
+    checksum_verified: bool | None = None
     schema_hash: str
     products: dict[str, int]
 
@@ -663,7 +741,12 @@ class WeaviateIndexManager:
         vectors: Sequence[Sequence[float]],
         should_cancel: Callable[[], bool] | None,
     ) -> None:
-        """Idempotent upsert by UUIDv5 in canonical order (batch, cancellable)."""
+        """Idempotent upsert by UUIDv5 in canonical order (batch, cancellable).
+
+        Objects carry their embedding vector in hybrid mode and ``None`` in
+        lexical mode — a lexical index never stores vectors, so the same
+        collection serves sparse-only BM25.
+        """
         ordered = canonical_record_order(records)
         for start in range(0, len(ordered), self._config.batch_size):
             if should_cancel is not None and should_cancel():
@@ -673,7 +756,7 @@ class WeaviateIndexManager:
                 GatewayObject(
                     uuid=evidence_uuid(record.chunk_id),
                     properties=object_properties(record),
-                    vector=tuple(vectors[index]),
+                    vector=(None if manifest.mode == "lexical" else tuple(vectors[index])),
                 )
                 for index, record in enumerate(batch, start=start)
             ]
@@ -698,8 +781,15 @@ class WeaviateIndexManager:
             self._gateway.delete_objects_by_id(to_delete[start : start + 100])
         return len(to_delete)
 
-    def _verify(self, manifest: WeaviateIndexManifest) -> None:
-        """Count + vector-checksum + parity verification; typed failure on mismatch."""
+    def _verify(self, manifest: WeaviateIndexManifest, records: Sequence[ChunkRecord]) -> None:
+        """Count + identity verification; typed failure on any mismatch.
+
+        Hybrid mode also verifies the live vector checksum against the
+        manifest (model-drift detection). Lexical mode verifies the same
+        count, per-product parity, UUID/evidence identity, and uniqueness
+        invariants, plus vector absence (no object may carry a vector) and
+        canonical property identity against the corpus records.
+        """
         count = self._gateway.count_objects()
         if count != manifest.object_count:
             raise ManifestMismatchError(
@@ -708,8 +798,37 @@ class WeaviateIndexManager:
         fetched = self._gateway.fetch_all_objects(include_vectors=True)
         if len(fetched) != manifest.object_count:
             raise ManifestMismatchError("fetched object count disagrees with manifest")
-        by_evidence: dict[str, tuple[float, ...]] = {}
-        counts: dict[str, int] = {}
+        if manifest.mode == "hybrid":
+            by_evidence: dict[str, tuple[float, ...]] = {}
+            counts: dict[str, int] = {}
+            for obj in fetched:
+                evidence_id = str(obj.properties.get("evidence_id", ""))
+                product = str(obj.properties.get("product", ""))
+                if obj.uuid != evidence_uuid(evidence_id):
+                    raise ManifestMismatchError("object UUID does not match its evidence ID")
+                if evidence_id not in manifest.evidence_ids:
+                    raise ManifestMismatchError(
+                        "index contains an evidence ID outside the manifest"
+                    )
+                if evidence_id in by_evidence:
+                    raise ManifestMismatchError("index contains a duplicate evidence ID")
+                if obj.vector is None:
+                    raise ManifestMismatchError("index object carries no vector")
+                by_evidence[evidence_id] = obj.vector
+                counts[product] = counts.get(product, 0) + 1
+            if counts != manifest.products:
+                raise ManifestMismatchError("per-product object counts disagree with manifest")
+            ordered_vectors = tuple(by_evidence[eid] for eid in manifest.evidence_ids)
+            if vector_checksum(ordered_vectors) != manifest.vector_checksum:
+                raise VectorChecksumMismatchError(
+                    "live index vectors do not match the manifest vector checksum; "
+                    "the embedding model or index state has drifted"
+                )
+            return
+        # Lexical mode: no vectors — verify identity, vector absence, and
+        # canonical property identity instead of a vector checksum.
+        by_evidence_props: dict[str, Mapping[str, object]] = {}
+        lexical_counts: dict[str, int] = {}
         for obj in fetched:
             evidence_id = str(obj.properties.get("evidence_id", ""))
             product = str(obj.properties.get("product", ""))
@@ -717,20 +836,20 @@ class WeaviateIndexManager:
                 raise ManifestMismatchError("object UUID does not match its evidence ID")
             if evidence_id not in manifest.evidence_ids:
                 raise ManifestMismatchError("index contains an evidence ID outside the manifest")
-            if evidence_id in by_evidence:
+            if evidence_id in by_evidence_props:
                 raise ManifestMismatchError("index contains a duplicate evidence ID")
-            if obj.vector is None:
-                raise ManifestMismatchError("index object carries no vector")
-            by_evidence[evidence_id] = obj.vector
-            counts[product] = counts.get(product, 0) + 1
-        if counts != manifest.products:
+            if obj.vector is not None:
+                raise ManifestMismatchError("lexical index object carries a vector")
+            by_evidence_props[evidence_id] = obj.properties
+            lexical_counts[product] = lexical_counts.get(product, 0) + 1
+        if lexical_counts != manifest.products:
             raise ManifestMismatchError("per-product object counts disagree with manifest")
-        ordered_vectors = tuple(by_evidence[eid] for eid in manifest.evidence_ids)
-        if vector_checksum(ordered_vectors) != manifest.vector_checksum:
-            raise VectorChecksumMismatchError(
-                "live index vectors do not match the manifest vector checksum; "
-                "the embedding model or index state has drifted"
-            )
+        canonical_properties = {record.chunk_id: object_properties(record) for record in records}
+        for evidence_id in manifest.evidence_ids:
+            if dict(by_evidence_props[evidence_id]) != canonical_properties[evidence_id]:
+                raise ManifestMismatchError(
+                    "index object properties disagree with the canonical corpus"
+                )
 
     def reconcile(
         self,
@@ -743,16 +862,21 @@ class WeaviateIndexManager:
     ) -> ReconcileReport:
         """One idempotent reconcile: schema, upsert, prune, verify.
 
-        The freshly embedded ``vectors`` must match the manifest's pinned
-        vector checksum (model-drift detection) before anything is written.
-        Running reconcile twice against the same manifest is a no-op apart
-        from the idempotent upsert: same UUIDs, same objects, zero prunes,
-        same verification.
+        The mode is read from the manifest and never switches mid-run. In
+        hybrid mode the freshly embedded ``vectors`` must match the
+        manifest's pinned vector checksum (model-drift detection) before
+        anything is written, and the live vectors are re-verified after
+        reconcile. In lexical mode no vectors exist: objects are upserted
+        with ``vector=None`` and verification covers count, identity,
+        vector absence, and canonical property identity. Running reconcile
+        twice against the same manifest is a no-op apart from the
+        idempotent upsert: same UUIDs, same objects, zero prunes, same
+        verification.
         """
         manifest.verify_self()
         if len(records) != manifest.object_count:
             raise ManifestMismatchError("canonical record count disagrees with manifest")
-        if vector_checksum(vectors) != manifest.vector_checksum:
+        if manifest.mode == "hybrid" and vector_checksum(vectors) != manifest.vector_checksum:
             raise VectorChecksumMismatchError(
                 "freshly embedded vectors do not match the manifest checksum; "
                 "re-run 'index build' against the pinned model"
@@ -760,13 +884,13 @@ class WeaviateIndexManager:
         created = self.ensure_schema()
         self._upsert(manifest, records, vectors, should_cancel)
         pruned = self._prune(manifest) if prune else 0
-        self._verify(manifest)
+        self._verify(manifest, records)
         return ReconcileReport(
             created_collection=created,
             upserted=manifest.object_count,
             pruned=pruned,
             verified_count=manifest.object_count,
-            checksum_verified=True,
+            checksum_verified=None if manifest.mode == "lexical" else True,
             schema_hash=manifest.schema_hash,
             products=dict(manifest.products),
         )

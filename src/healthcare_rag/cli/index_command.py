@@ -1,25 +1,40 @@
-"""One-command public index command: load, create-or-reconcile, embed, upsert/prune, verify.
+"""One-command public index command: load, create-or-reconcile, upsert/prune, verify.
 
-``healthcare-rag index`` is the single operator command for the semantic
-Weaviate index (host Python; no app or model containers). One invocation
-performs, in order:
+``healthcare-rag index`` is the single operator command for the Weaviate
+index (host Python; no app or model containers). One invocation performs,
+in order:
 
-1. **load** — the canonical corpus (``DATA_DIR``/``DOCS_DIR`` or the packaged
-   corpus) is loaded and validated; a missing or stale corpus fails closed.
-2. **create-or-reconcile** — the pinned index manifest is resolved: an
-   existing manifest whose corpus fingerprint agrees is reused; a missing,
-   stale, or ``--reset``-forced manifest is rebuilt from a fresh embedding.
-3. **embed-if-capable** — the embedding service (``EMBEDDING_BASE_URL``) is
-   probed for readiness and the pinned model identity; an unreachable or
+1. **mode resolution** — ``--mode auto|lexical|hybrid`` (default ``auto``):
+   ``auto`` runs a bounded embedder probe at startup and selects the
+   ``hybrid`` index when the embedding service is available, otherwise the
+   ``lexical`` index (Weaviate BM25, no vectors, no embedding service) and
+   reports the machine-readable degradation reason; ``lexical`` never
+   contacts an embedding service; ``hybrid`` requires the embedding
+   service and fails closed (exit 1) when it is down or wrong.
+2. **load** — the canonical corpus (``DATA_DIR``/``DOCS_DIR`` or the
+   packaged corpus) is loaded and validated; a missing or stale corpus
+   fails closed.
+3. **create-or-reconcile** — the pinned index manifest is resolved: an
+   existing manifest whose corpus fingerprint AND mode agree with this run
+   is reused; a missing, stale, mode-mismatched, or ``--reset``-forced
+   manifest is rebuilt from the corpus (embedding the corpus first in
+   hybrid mode).
+4. **embed-if-capable** — hybrid mode probes the embedding service
+   (``EMBEDDING_BASE_URL``) for readiness and the pinned model identity and
+   embeds the whole corpus in canonical order; an unreachable or
    wrong-model service fails closed with an actionable message before any
-   write. When capable, the whole corpus is embedded in canonical order.
-4. **upsert-prune** — the Weaviate collection is created if missing (or
+   write. Lexical mode skips this step entirely (no network to the
+   embedding service, no vectors).
+5. **upsert-prune** — the Weaviate collection is created if missing (or
    verified against the canonical schema) and reconciled: idempotent
-   UUIDv5 upsert, then an explicit prune of orphaned or duplicated objects.
-5. **count+identity verify** — reconcile finishes with a strict
+   UUIDv5 upsert (objects carry vectors in hybrid mode, ``vector=None`` in
+   lexical mode), then an explicit prune of orphaned or duplicated objects.
+6. **count+identity verify** — reconcile finishes with a strict
    verification (object count, per-product parity, evidence-ID identity,
-   UUID identity, and the live vector checksum against the manifest); any
-   mismatch is a typed nonzero exit, never partial state.
+   UUID identity; hybrid also verifies the live vector checksum against
+   the manifest, lexical verifies vector absence and canonical property
+   identity); any mismatch is a typed nonzero exit, never partial state.
+   The manifest is written only after this verification passes.
 
 Output is concise text by default (``--format json`` for machines). The
 exit code is 0 only when every step above verified; typed index failures
@@ -48,6 +63,7 @@ from healthcare_rag.ingestion.models import ChunkRecord, CorpusManifest
 from healthcare_rag.ingestion.weaviate_index import (
     EMBEDDING_MODEL_ID,
     EmbeddingServiceError,
+    IndexMode,
     MonographEvidenceSchema,
     TEIEmbedder,
     WeaviateGateway,
@@ -61,6 +77,7 @@ from healthcare_rag.ingestion.weaviate_index import (
     load_index_manifest,
     write_index_manifest,
 )
+from healthcare_rag.retrieval.capabilities import REASON_EMBEDDING_UNHEALTHY
 from healthcare_rag.settings import Settings
 
 logger = logging.getLogger("healthcare_rag.cli")
@@ -68,6 +85,12 @@ logger = logging.getLogger("healthcare_rag.cli")
 #: Default pinned manifest location (repo-relative; the same default the
 #: low-level index operator commands use).
 DEFAULT_MANIFEST_OUTPUT = Path("artifacts/weaviate-index/manifest.json")
+
+#: Bounded startup probe budget for ``--mode auto``: a short timeout and a
+#: single retry (mirrors the fail-soft doctor probe), so an unreachable
+#: embedding service never blocks the lexical fallback for long.
+_AUTO_PROBE_TIMEOUT_SECONDS = 5.0
+_AUTO_PROBE_MAX_RETRIES = 1
 
 
 def _corpus_paths(settings: Settings) -> tuple[Path, Path]:
@@ -98,6 +121,26 @@ def _probe_embedding(embedder: TEIEmbedder, base_url: str) -> str | None:
     return model_id
 
 
+def _probe_embedding_bounded(embedder: TEIEmbedder) -> str | None:
+    """Bounded startup capability probe for ``--mode auto`` (never raises).
+
+    Returns the pinned model id when the embedding service answers with an
+    accepted identity, or ``None`` when the service is unreachable, wrong,
+    or otherwise unavailable — the caller then selects the lexical index.
+    Bounded by design: the caller constructs the embedder with a short
+    timeout and a single retry, so a down service never blocks startup for
+    more than a few seconds.
+    """
+    try:
+        info = embedder.info()
+    except WeaviateIndexError:
+        return None
+    model_id = str(info.get("model_id", "")) or None
+    if model_id not in _EMBEDDING_IDENTITIES:
+        return None
+    return model_id
+
+
 def _resolve_manifest(
     manifest_path: Path,
     corpus_manifest: CorpusManifest,
@@ -105,57 +148,86 @@ def _resolve_manifest(
     schema: MonographEvidenceSchema,
     vectors: Sequence[Sequence[float]],
     *,
+    mode: IndexMode,
     reset: bool,
 ) -> tuple[WeaviateIndexManifest, bool]:
-    """Reuse the pinned manifest or rebuild it (missing, stale, or ``--reset``).
+    """Reuse the pinned manifest or rebuild it (missing, stale, mode-mismatched, or ``--reset``).
 
     Returns ``(manifest, rebuilt)`` where ``rebuilt`` is True when the
     manifest was written in this run. A manifest whose corpus fingerprint
     disagrees with the live corpus is treated as stale and rebuilt, so the
-    repair path never reconciles against the wrong corpus.
+    repair path never reconciles against the wrong corpus; a manifest whose
+    mode disagrees with this run is also rebuilt, so a lexical manifest
+    never silently serves a hybrid run (or vice versa).
     """
     if manifest_path.is_file() and not reset:
         manifest = load_index_manifest(manifest_path)
-        if manifest.corpus_fingerprint == corpus_manifest.corpus_fingerprint:
+        if (
+            manifest.corpus_fingerprint == corpus_manifest.corpus_fingerprint
+            and manifest.mode == mode
+        ):
             return manifest, False
-    return build_manifest(records, corpus_manifest, schema, vectors), True
+    return build_manifest(records, corpus_manifest, schema, vectors, mode=mode), True
 
 
 def run_index(
     *,
+    mode: IndexMode,
+    embedding_available: bool,
     reset: bool,
     manifest_path: Path,
     config: WeaviateIndexConfig,
     data_dir: Path,
     docs_dir: Path,
+    degradation: str | None = None,
     gateway_factory: Callable[[WeaviateIndexConfig], WeaviateGateway] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> dict[str, object]:
     """Run one end-to-end index operation; typed failures raise.
 
+    ``mode`` is the resolved index mode (``lexical`` or ``hybrid``) and
+    ``embedding_available`` the startup embedding-capability decision made
+    by the caller — this operation never switches modes mid-run. Hybrid
+    mode requires ``embedding_available`` AND a live, pinned embedding
+    service (probed and re-verified here); any miss raises
+    :class:`EmbeddingServiceError` before a write. Lexical mode never
+    contacts the embedding service: no probe, no embedding, ``vector=None``
+    objects, and a manifest with no embedding identity or vector checksum.
+
     Every step fails closed: a missing/stale corpus, an unreachable or
     wrong-model embedding service, a checksum/schema/count/identity
     mismatch, or a cancelled run raises a typed
     :class:`healthcare_rag.ingestion.weaviate_index.WeaviateIndexError`
-    before any partial state is reported. Returns the concise result payload
+    before any partial state is reported, and the manifest is written only
+    after the live verification passes. Returns the concise result payload
     (metadata only; no corpus content).
     """
+    if mode == "hybrid" and not embedding_available:
+        raise EmbeddingServiceError(
+            "hybrid index mode requires a verified embedding service; start the "
+            "embedding service or run with --mode lexical"
+        )
     corpus_manifest, records = load_corpus(data_dir, docs_dir)
     embedder = TEIEmbedder(
         config.embedding_base_url,
         max_retries=config.max_retries,
         timeout=config.timeout_seconds,
     )
-    embedding_model_id = _probe_embedding(embedder, config.embedding_base_url)
-    vectors = embed_corpus(
-        records, embedder, batch_size=config.batch_size, should_cancel=should_cancel
-    )
+    if mode == "hybrid":
+        embedding_model_id = _probe_embedding(embedder, config.embedding_base_url)
+        vectors = embed_corpus(
+            records, embedder, batch_size=config.batch_size, should_cancel=should_cancel
+        )
+    else:
+        embedding_model_id = None
+        vectors = ()
     manifest, rebuilt = _resolve_manifest(
         manifest_path,
         corpus_manifest,
         records,
         MonographEvidenceSchema(),
         vectors,
+        mode=mode,
         reset=reset,
     )
     factory = gateway_factory if gateway_factory is not None else build_gateway
@@ -168,11 +240,15 @@ def run_index(
         manager.close()
     if rebuilt:
         # Publish the manifest only after the live collection passed count,
-        # identity, schema, and vector-checksum verification. A failed write
-        # never leaves a manifest claiming a partial index is ready.
+        # identity, schema, and (hybrid) vector-checksum verification. A
+        # failed write never leaves a manifest claiming a partial index is
+        # ready.
         write_index_manifest(manifest_path, manifest)
     return {
         "status": "ok",
+        "mode": mode,
+        "embedding_available": embedding_available,
+        "degradation": degradation,
         "collection": config.collection,
         "created_collection": report.created_collection,
         "upserted": report.upserted,
@@ -195,17 +271,27 @@ def _render(payload: dict[str, object]) -> str:
     raw_products = payload["products"]
     products_by_key = raw_products if isinstance(raw_products, dict) else {}
     products = ", ".join(f"{key}={value}" for key, value in sorted(products_by_key.items()))
+    mode = str(payload["mode"])
+    checksum_line = (
+        f"verified: {payload['verified_count']} checksum_verified: {payload['checksum_verified']}"
+        if mode == "hybrid"
+        else f"verified: {payload['verified_count']} vectors: none"
+    )
     lines = [
-        f"index: {payload['status']} (collection {payload['collection']}, "
+        f"index: {payload['status']} (collection {payload['collection']}, mode={mode}, "
         f"rebuilt_manifest={payload['rebuilt_manifest']}, reset={payload['reset']})",
         f"upserted: {payload['upserted']} pruned: {payload['pruned']}",
-        f"verified: {payload['verified_count']} checksum_verified: {payload['checksum_verified']}",
+        checksum_line,
         f"products: {products}",
         f"corpus_fingerprint: {payload['corpus_fingerprint']}",
         f"index_fingerprint: {payload['index_fingerprint']}",
         f"manifest: {payload['manifest']}",
         f"embedding_model_id: {payload['embedding_model_id']}",
+        f"mode: {mode}",
     ]
+    degradation = payload.get("degradation")
+    if degradation is not None:
+        lines.append(f"degradation: {degradation}")
     return "\n".join(lines)
 
 
@@ -222,8 +308,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="healthcare-rag index",
         description=(
-            "One-command Weaviate index: load, create-or-reconcile, embed, "
-            "upsert/prune, and count+identity verify the canonical corpus."
+            "One-command Weaviate index: load, create-or-reconcile, "
+            "upsert/prune, and count+identity verify the canonical corpus "
+            "in hybrid (semantic) or lexical (BM25) mode."
+        ),
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("auto", "lexical", "hybrid"),
+        default="auto",
+        help=(
+            "index mode: auto (default) probes the embedding service with a "
+            "bounded startup probe and selects hybrid when it is available, "
+            "otherwise lexical; lexical builds the sparse-only BM25 index "
+            "without any embedding service; hybrid requires the embedding "
+            "service and fails closed (exit 1) when it is down or wrong"
         ),
     )
     parser.add_argument(
@@ -286,8 +385,39 @@ def main(argv: Sequence[str] | None = None) -> int:
             else DEFAULT_MANIFEST_OUTPUT
         )
     )
+    if args.mode == "lexical":
+        # Explicit lexical: never contact the embedding service.
+        mode: IndexMode = "lexical"
+        embedding_available = False
+        degradation: str | None = None
+    elif args.mode == "hybrid":
+        # Explicit hybrid: the strict reference path; run_index probes the
+        # service and fails closed (exit 1) when it is down or wrong.
+        mode = "hybrid"
+        embedding_available = True
+        degradation = None
+    else:
+        # Auto: one bounded startup probe decides the mode once — hybrid
+        # when the embedding service is available, otherwise lexical with
+        # the machine-readable degradation reason. No mid-operation switch.
+        probe = TEIEmbedder(
+            config.embedding_base_url,
+            max_retries=_AUTO_PROBE_MAX_RETRIES,
+            timeout=_AUTO_PROBE_TIMEOUT_SECONDS,
+        )
+        if _probe_embedding_bounded(probe) is None:
+            mode = "lexical"
+            embedding_available = False
+            degradation = REASON_EMBEDDING_UNHEALTHY
+        else:
+            mode = "hybrid"
+            embedding_available = True
+            degradation = None
     try:
         payload = run_index(
+            mode=mode,
+            embedding_available=embedding_available,
+            degradation=degradation,
             reset=args.reset,
             manifest_path=manifest_path,
             config=config,
