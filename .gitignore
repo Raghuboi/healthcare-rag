@@ -1,29 +1,40 @@
-*.pyc
-__pycache__/
+# Local configuration and environments
 .env
+.env.*
+!.env.example
 .venv/
 venv/
-build/
-dist/
+
+# Python caches, coverage, builds, and package metadata
+__pycache__/
+*.py[cod]
 *.egg-info/
-scratch/
-*.log
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
 .coverage.*
-.mypy_cache/
-.pytest_cache/
-.ruff_cache/
 htmlcov/
+dist/
+build/
 
-zzscratches/
-
-# Repository-local working directories (generated reports, plans, runs) are
-# never tracked; the compact accepted baseline lives under evals/.
+# Generated runs, reports, model assets, and demo output
 artifacts/
+demo/output/
+evals/reports/
 experiments/
 plans/
+scratch/
 tmp/
+.cache/
+.models/
+.artifacts/
+*.onnx
+*.safetensors
+*.gguf
+*.log
 
-# Detailed eval reports are regenerated locally under artifacts/evals/latest;
-# only the compact accepted baseline (evals/baseline.json) is tracked.
-evals/reports/
+# Editor and OS metadata
+.DS_Store
+.idea/
+.vscode/
