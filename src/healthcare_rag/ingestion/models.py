@@ -1,4 +1,4 @@
-"""Canonical corpus, manifest, and migration-map contracts.
+"""Canonical corpus and manifest contracts.
 
 These models are the only runtime corpus format: legacy row shapes are never
 accepted here. Fields whose source is not available (embedding provenance,
@@ -154,21 +154,3 @@ class CorpusManifest(CanonicalModel):
         if unknown:
             raise ValueError(f"unknown product keys in manifest: {', '.join(unknown)}")
         return self
-
-
-class MigrationMapEntry(CanonicalModel):
-    """One legacy-row to canonical-chunk identity mapping."""
-
-    legacy_row_id: int | None = None
-    old_evidence_id: str = Field(min_length=24, max_length=24)
-    new_chunk_id: str = Field(min_length=24, max_length=24)
-    product: Product
-    source_revision: str = Field(min_length=16, max_length=16)
-
-
-class MigrationMap(CanonicalModel):
-    """Deterministic old-to-new evidence identity map for one product."""
-
-    schema_version: Literal["1"] = SCHEMA_VERSION
-    product: Product
-    entries: tuple[MigrationMapEntry, ...]
