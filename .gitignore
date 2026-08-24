@@ -10,3 +10,8 @@ scratch/
 *.log
 
 zzscratches/
+
+# Generated artifacts accidentally committed onto the adapter branch
+# (final-product eval outputs / coverage db) — local-only evidence lives here.
+.coverage
+artifacts/
