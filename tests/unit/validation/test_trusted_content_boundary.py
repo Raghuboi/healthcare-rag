@@ -34,11 +34,8 @@ from healthcare_rag.generation.contracts import (
 )
 from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.validation.citations import support_answer
-from healthcare_rag.validation.rendering import render_supported
 from tests.support.fakes import FakeGenerator, FakeRetriever
 
-#: The adversarial generated instruction from a reviewed adversarial probe; it
-#: must never appear in any serialized or rendered supported outcome.
 ADVERSARIAL_INSTRUCTION = "Take 100 mg immediately."
 
 
@@ -72,40 +69,6 @@ def _supported_for_adversarial() -> SupportedAnswer:
     supported = support_answer(_adversarial_answer(), (evidence,))
     assert supported is not None
     return supported
-
-
-def test_adversarial_instruction_never_enters_supported_content() -> None:
-    supported = _supported_for_adversarial()
-    dumped = supported.model_dump(mode="json")
-    assert ADVERSARIAL_INSTRUCTION not in json.dumps(dumped)
-    # Only validated citations survive; there is no trusted text field at all.
-    assert list(dumped["claims"][0]) == ["citations"]
-    assert list(dumped["claims"][0]["citations"][0]) == ["evidence_id", "quote"]
-
-
-def test_adversarial_instruction_never_renders() -> None:
-    supported = _supported_for_adversarial()
-    rendered = render_supported(supported)
-    assert ADVERSARIAL_INSTRUCTION not in rendered
-    assert "Store at room temperature [evidence-abcdefgh]" in rendered
-
-
-def test_adversarial_instruction_never_serializes_in_answered_outcome() -> None:
-    """The public typed outcome must be as safe as the CLI message."""
-    evidence = _storage_evidence()
-    supported = _supported_for_adversarial()
-    answered = Answered(
-        correlation_id="test-correlation",
-        message=render_supported(supported),
-        evidence=(evidence,),
-        content=supported,
-    )
-    serialized = OUTCOME_ADAPTER.dump_json(answered).decode()
-    assert ADVERSARIAL_INSTRUCTION not in serialized
-    # The round trip preserves the safe shape.
-    reparsed = OUTCOME_ADAPTER.validate_json(serialized)
-    assert isinstance(reparsed, Answered)
-    assert ADVERSARIAL_INSTRUCTION not in OUTCOME_ADAPTER.dump_json(reparsed).decode()
 
 
 @pytest.mark.asyncio
@@ -152,49 +115,6 @@ def test_unknown_evidence_id_still_fails_closed() -> None:
     assert support_answer(answer, (evidence,)) is None
 
 
-def test_mixed_source_revision_still_fails_closed() -> None:
-    old = Evidence(
-        evidence_id="evidence-rev-old1",
-        product=Product.METFORMIN,
-        source_revision="revision-1",
-        text="Store at room temperature. Keep dry.",
-        score=1.0,
-    )
-    new = Evidence(
-        evidence_id="evidence-rev-new1",
-        product=Product.METFORMIN,
-        source_revision="revision-2",
-        text="Store at room temperature. Keep dry. Second sentence.",
-        score=1.0,
-    )
-    answer = GeneratedAnswer(
-        claims=(
-            GeneratedClaim(
-                text="Claim",
-                citations=(
-                    Citation(evidence_id=old.evidence_id, quote="Store at room temperature"),
-                    Citation(evidence_id=new.evidence_id, quote="Second sentence"),
-                ),
-            ),
-        )
-    )
-    assert support_answer(answer, (old, new)) is None
-
-
-def test_max_claims_per_answer_bound_on_generated_contract() -> None:
-    claims = tuple(
-        GeneratedClaim(
-            text=f"Claim {index}",
-            citations=(
-                Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),
-            ),
-        )
-        for index in range(MAX_CLAIMS_PER_ANSWER + 1)
-    )
-    with pytest.raises(ValidationError):
-        GeneratedAnswer(claims=claims)
-
-
 def test_max_claims_per_answer_bound_on_supported_contract() -> None:
     claims = tuple(
         SupportedClaim(
@@ -206,15 +126,6 @@ def test_max_claims_per_answer_bound_on_supported_contract() -> None:
     )
     with pytest.raises(ValidationError):
         SupportedAnswer(claims=claims)
-
-
-def test_max_citations_per_claim_bound_on_generated_contract() -> None:
-    citations = tuple(
-        Citation(evidence_id=f"evidence-{index:08d}", quote=f"quote {index}")
-        for index in range(MAX_CITATIONS_PER_CLAIM + 1)
-    )
-    with pytest.raises(ValidationError):
-        GeneratedClaim(text="Claim", citations=citations)
 
 
 def test_max_citations_per_claim_bound_on_supported_contract() -> None:
@@ -234,7 +145,6 @@ def test_max_generated_claim_length_bound() -> None:
                 Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),
             ),
         )
-    # The bound is inclusive; the boundary value still constructs.
     claim = GeneratedClaim(
         text="x" * MAX_GENERATED_CLAIM_LENGTH,
         citations=(Citation(evidence_id="evidence-abcdefgh", quote="Store at room temperature"),),

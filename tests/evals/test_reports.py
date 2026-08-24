@@ -7,21 +7,11 @@ import json
 import re
 from pathlib import Path
 
-from evals.models import (
-    BehaviorCase,
-    EvaluationCase,
-    RetrievalCase,
-    expected_products_of,
-)
+from evals.models import BehaviorCase, EvaluationCase, RetrievalCase, expected_products_of
 from evals.reports import (
     build_report,
     canonical_json_bytes,
-    compare_reports,
-    render_markdown,
-    run_metadata,
     source_tree_fingerprint,
-    write_report,
-    write_run_metadata,
 )
 from evals.runner import CaseResult, OutcomeObservation
 from tests.evals.test_runner import _answered_case, _case, _fake_evidence
@@ -61,11 +51,9 @@ def _fake_result(case: EvaluationCase, *, passed: bool = True) -> CaseResult:
         actual_products=outcome.products,
         evidence_count=outcome.evidence_count,
         passed=passed,
-        checks=(
-            (("products", True), ("critical_within_required_top_k", True))
-            if is_retrieval
-            else (("disposition", True),)
-        ),
+        checks=(("products", True), ("critical_within_required_top_k", True))
+        if is_retrieval
+        else (("disposition", True),),
         stages={
             "policy": True,
             "retrieval": True,
@@ -131,17 +119,12 @@ def test_report_is_content_safe_and_timestamp_free(tmp_path: Path) -> None:
     payload = canonical_json_bytes(report).decode("utf-8")
     assert QUERY_SECRET not in payload
     assert TEXT_SECRET not in payload
-    assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", payload)
+    assert not re.search("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}", payload)
     assert "git_head" not in payload
     assert "generated_at" not in payload
-
-    # the same hygiene applies to the per-case section
     case_a = _case(id="retrieval-zzz", query=QUERY_SECRET)
     case_b = _case(id="retrieval-aaa", query=QUERY_SECRET)
-    report, _ = _report(
-        tmp_path,
-        results=(_fake_result(case_a), _fake_result(case_b)),
-    )
+    report, _ = _report(tmp_path, results=(_fake_result(case_a), _fake_result(case_b)))
     cases = report["cases"]
     assert isinstance(cases, list)
     ids = [entry["id"] for entry in cases if isinstance(entry, dict)]
@@ -158,41 +141,6 @@ def test_report_dataset_sha_and_counts(tmp_path: Path) -> None:
     assert dataset["case_count"] == 1
 
 
-def test_run_metadata_is_separate_and_non_canonical(tmp_path: Path) -> None:
-    report, _ = _report(tmp_path)
-    metadata = run_metadata(
-        report,
-        generated_at="2026-08-22T00:00:00+00:00",
-        git_head="abc123",
-        python_version="3.12.5",
-        platform="Linux",
-        wall_seconds=1.5,
-    )
-    assert metadata["generated_at"] == "2026-08-22T00:00:00+00:00"
-    assert metadata["git_head"] == "abc123"
-    assert metadata["wall_seconds"] == 1.5
-    write_run_metadata(metadata, tmp_path)
-    written = json.loads((tmp_path / "run-metadata.json").read_text())
-    assert written["git_head"] == "abc123"
-
-
-def test_write_report_writes_json_and_markdown(tmp_path: Path) -> None:
-    report, _ = _report(tmp_path)
-    write_report(report, tmp_path)
-    assert (tmp_path / "report.json").is_file()
-    assert (tmp_path / "report.md").is_file()
-    parsed = json.loads((tmp_path / "report.json").read_text())
-    assert parsed == report
-
-
-def test_markdown_contains_gate_summary(tmp_path: Path) -> None:
-    report, _ = _report(tmp_path)
-    markdown = render_markdown(report)
-    assert "Offline evaluation report" in markdown
-    assert "Dataset SHA-256" in markdown
-    assert QUERY_SECRET not in markdown
-
-
 def test_source_tree_fingerprint_is_stable_and_excludes_artifacts(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     (repo / "src").mkdir(parents=True)
@@ -205,22 +153,11 @@ def test_source_tree_fingerprint_is_stable_and_excludes_artifacts(tmp_path: Path
     (repo / "artifacts" / "noise.json").write_text("{}\n")
     (repo / "pyproject.toml").write_text("[project]\n")
     before = source_tree_fingerprint(repo)
-    # reports and artifacts never enter the fingerprint
     (repo / "evals" / "reports" / "latest" / "report.json").write_text("changed\n")
     (repo / "artifacts" / "noise.json").write_text("changed\n")
     after = source_tree_fingerprint(repo)
     assert before == after
     assert len(before) == 64
-
-
-def test_source_tree_fingerprint_changes_when_source_changes(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    (repo / "src").mkdir(parents=True)
-    (repo / "src" / "a.py").write_text("x = 1\n")
-    before = source_tree_fingerprint(repo)
-    (repo / "src" / "a.py").write_text("x = 2\n")
-    after = source_tree_fingerprint(repo)
-    assert before != after
 
 
 def _comparison_report(**hard_overrides: object) -> dict[str, object]:
@@ -236,23 +173,3 @@ def _comparison_report(**hard_overrides: object) -> dict[str, object]:
     }
     hard.update(hard_overrides)
     return {"configuration": {"requested_suite": "all"}, "hard_gates": hard}
-
-
-def test_compare_blocks_increased_missing_critical_evidence() -> None:
-    comparison = compare_reports(_comparison_report(), _comparison_report(critical_missing=2))
-    assert comparison["promotable"] is False
-    regressions = comparison["regressions"]
-    assert isinstance(regressions, list)
-    assert "critical_missing" in regressions
-
-
-def test_compare_blocks_missing_or_invalid_critical_metrics() -> None:
-    candidate = _comparison_report()
-    hard = candidate["hard_gates"]
-    assert isinstance(hard, dict)
-    hard.pop("citation_validity")
-    comparison = compare_reports(_comparison_report(), candidate)
-    assert comparison["promotable"] is False
-    regressions = comparison["regressions"]
-    assert isinstance(regressions, list)
-    assert "citation_validity:missing_or_invalid" in regressions

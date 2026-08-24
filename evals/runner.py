@@ -1143,7 +1143,7 @@ async def run_suite(
     ``backend="original"`` forces the original-only BM25 retriever and
     ``backend="planned"`` forces the planned retriever, so ablations can
     compare the two without touching settings. ``backend="semantic"`` builds
-    the primary ``weaviate-hybrid-reranked-v1`` retriever exactly as the
+    the primary ``weaviate-hybrid-v1`` retriever exactly as the
     runtime builds it (fail-closed open against the live stack) and requires
     ``WEAVIATE_INDEX_MANIFEST`` so the run's index identity is pinned; the
     manifest fingerprint is recorded as the run's index fingerprint.
@@ -1197,7 +1197,7 @@ async def run_suite(
             profile = settings.build_retrieval_profile()
             if not isinstance(profile, WeaviateHybridRerankedProfileV1):
                 raise ValueError(
-                    "backend 'semantic' requires retrieval_profile='weaviate-hybrid-reranked-v1'"
+                    "backend 'semantic' requires retrieval_profile='weaviate-hybrid-v1'"
                 )
             if settings.weaviate_index_manifest is None:
                 raise ValueError(

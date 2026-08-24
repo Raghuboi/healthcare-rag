@@ -7,7 +7,7 @@ until :class:`healthcare_rag.bootstrap.ApplicationRuntime` starts.
 
 The retrieval profile seam: :class:`Settings` selects one named profile from
 the retrieval vocabulary (:data:`healthcare_rag.retrieval.profiles.PROFILE_IDS`).
-The default ``weaviate-hybrid-reranked-v1`` is the primary semantic runtime
+The default ``weaviate-hybrid-v1`` is the primary semantic runtime
 (BM25F + dense via Weaviate, fused with the same weighted RRF, semantic
 safety enabled); ``lexical-baseline-v1`` maps to the accepted planned-BM25
 runtime and remains the comparison baseline and explicit-degradation path.
@@ -190,7 +190,7 @@ class Settings(BaseSettings):
     query_planning_candidate_depth: int = Field(default=20, gt=0)
     query_planning_variant_weight: float = Field(default=0.25, gt=0, le=1.0)
     query_planning_rrf_k: int = Field(default=60, gt=0)
-    retrieval_profile: ProfileId = "weaviate-hybrid-reranked-v1"
+    retrieval_profile: ProfileId = "weaviate-hybrid-v1"
     semantic_safety_enabled: bool = True
     # Reviewed semantic-safety defaults (configs/safety/examples-dev.yaml):
     # the pinned local vocabulary encoder identity and the reviewed route
@@ -216,7 +216,7 @@ class Settings(BaseSettings):
         "logistics_or_handling": 0.3,
     }
     embedding_service_url: str | None = None
-    # --- Weaviate hybrid retrieval (weaviate-hybrid-reranked-v1) ---
+    # --- Weaviate hybrid retrieval (weaviate-hybrid-v1) ---
     # Endpoint settings mirror the compose stack environment variables
     # (WEAVIATE_HTTP_URL / WEAVIATE_GRPC_URL / EMBEDDING_BASE_URL); the
     # container overrides them with the service DNS names. The manifest is
@@ -296,7 +296,7 @@ class Settings(BaseSettings):
         ``lexical-baseline-v1`` maps every material tuning setting onto the
         accepted planned-BM25 profile; the planner fingerprint is included so
         the profile identity covers the reviewed planner tables.
-        ``weaviate-hybrid-reranked-v1`` maps the pinned model identities
+        ``weaviate-hybrid-v1`` maps the pinned model identities
         (embedding and reranker pins from the compose stack), the vector
         index identity, the dev-tuned hybrid settings, and the weighted-RRF
         constants (original weight 1.0, variant weight configurable). The
@@ -306,7 +306,7 @@ class Settings(BaseSettings):
         fingerprint, so a re-indexed collection is visible without deriving
         the digest in settings.
         """
-        if self.retrieval_profile == "weaviate-hybrid-reranked-v1":
+        if self.retrieval_profile == "weaviate-hybrid-v1":
             return WeaviateHybridRerankedProfileV1(
                 retrieval_limit=self.retrieval_limit,
                 embedding=EmbeddingModelIdentity(

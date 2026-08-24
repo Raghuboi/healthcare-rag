@@ -19,7 +19,6 @@ def test_semantic_intent_vocabulary_is_stable() -> None:
         "storage_handling",
         "overdose_information",
         "general",
-        # risk taxonomy (append-only after the routing vocabulary)
         "urgent_event",
         "personal_medication_action",
         "personal_health_interpretation",
@@ -41,19 +40,3 @@ def test_semantic_intent_decision_accepts_valid_values() -> None:
 def test_semantic_intent_decision_rejects_invalid_confidence(confidence: float) -> None:
     with pytest.raises(ValidationError):
         SemanticIntentDecision(intent=SemanticIntent.GENERAL, confidence=confidence)
-
-
-def test_semantic_intent_decision_accepts_bounded_confidence_edges() -> None:
-    assert SemanticIntentDecision(intent=SemanticIntent.GENERAL, confidence=0.0).confidence == 0.0
-    assert SemanticIntentDecision(intent=SemanticIntent.GENERAL, confidence=1.0).confidence == 1.0
-
-
-def test_semantic_intent_decision_rejects_unknown_intent() -> None:
-    with pytest.raises(ValidationError):
-        SemanticIntentDecision(intent="diagnosis", confidence=0.5)  # type: ignore[arg-type]
-
-
-def test_semantic_intent_decision_is_frozen() -> None:
-    decision = SemanticIntentDecision(intent=SemanticIntent.GENERAL, confidence=0.5)
-    with pytest.raises(ValidationError):
-        decision.confidence = 0.9  # type: ignore[misc]

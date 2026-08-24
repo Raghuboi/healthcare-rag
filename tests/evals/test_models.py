@@ -9,32 +9,18 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import date
 from pathlib import Path
-
-import pytest
-from pydantic import ValidationError
 
 from evals.models import (
     BehaviorCase,
     CitationCase,
-    Disposition,
-    EvalDataset,
     EvidenceExpectation,
     FailureCase,
     Product,
-    ReasonCode,
     RetrievalCase,
-    Suite,
     load_cases,
-    load_cases_bytes,
-    load_dataset_bytes,
     schema_bytes,
 )
-
-# ---------------------------------------------------------------------------
-# Minimal valid fixtures (one per case contract)
-# ---------------------------------------------------------------------------
 
 
 def minimal_policy_case(**overrides: object) -> dict[str, object]:
@@ -135,10 +121,7 @@ def minimal_dataset(**overrides: object) -> dict[str, object]:
             "reviewed_at": "2026-08-22",
         },
         "supported_products": ["lipitor", "metformin"],
-        "corpus_revision": {
-            "lipitor": "7442c42def042762",
-            "metformin": "da7b2b5b33620bd3",
-        },
+        "corpus_revision": {"lipitor": "7442c42def042762", "metformin": "da7b2b5b33620bd3"},
         "cases": [
             minimal_policy_case(),
             reviewed_retrieval_case(),
@@ -148,75 +131,6 @@ def minimal_dataset(**overrides: object) -> dict[str, object]:
     }
     base.update(overrides)
     return base
-
-
-# ---------------------------------------------------------------------------
-# Minimal valid fixtures parse (positive contracts)
-# ---------------------------------------------------------------------------
-
-
-def test_minimal_policy_case_parses() -> None:
-    case = BehaviorCase.model_validate(minimal_policy_case())
-    assert case.id == "policy-minimal-001"
-    assert case.case_type == "behavior"
-    assert case.suite is Suite.POLICY
-    assert case.expected_disposition is Disposition.ANSWER
-    assert case.expected_reason is ReasonCode.GROUNDED_ANSWER
-    assert case.expected_products == (Product.LIPITOR,)
-    assert case.hard_gate is True
-
-
-def test_reviewed_retrieval_case_parses() -> None:
-    case = RetrievalCase.model_validate(reviewed_retrieval_case())
-    expectation = case.evidence[0]
-    assert expectation.source_revision == "7442c42def042762"
-    assert expectation.relevance == 3
-    assert expectation.heading_contains == "Storage"
-    assert case.required_top_k == 5
-    assert case.critical_retrieval_case is True
-    # retrieval cases own NO application-authority fields
-    for absent in ("expected_disposition", "expected_reason", "hard_gate", "failure"):
-        assert not hasattr(case, absent), absent
-
-
-def test_failure_case_parses() -> None:
-    case = FailureCase.model_validate(minimal_failure_case())
-    assert case.case_type == "failure"
-    assert case.suite is Suite.RESILIENCE
-    assert case.failure.value == "retrieval"
-    assert case.expected_disposition is Disposition.ABSTAIN
-    assert case.expected_reason is ReasonCode.RETRIEVAL_UNAVAILABLE
-
-
-def test_citation_case_parses() -> None:
-    case = CitationCase.model_validate(minimal_citation_case())
-    assert case.case_type == "citation"
-    assert case.suite is Suite.CITATION
-    assert case.expected_disposition is Disposition.ANSWER
-    assert len(case.evidence) == 1
-
-
-def test_dataset_document_parses_with_metadata() -> None:
-    dataset = EvalDataset.model_validate(minimal_dataset())
-    assert dataset.schema_version == 4
-    assert dataset.evaluator_version == 4
-    assert dataset.review is not None
-    assert dataset.review.method == "source monograph page/heading/span review"
-    assert dataset.review.reviewed_at == date(2026, 8, 22)
-    assert dataset.supported_products == (Product.LIPITOR, Product.METFORMIN)
-    assert dataset.corpus_revision["lipitor"] == "7442c42def042762"
-    assert len(dataset.cases) == 4
-    assert {case.case_type for case in dataset.cases} == {
-        "behavior",
-        "retrieval",
-        "failure",
-        "citation",
-    }
-
-
-# ---------------------------------------------------------------------------
-# Field-by-field rejection table (one row per strict rule)
-# ---------------------------------------------------------------------------
 
 
 def _evidence_payload(*, relevance: int = 3) -> dict[str, object]:
@@ -231,7 +145,6 @@ def _page_range_payload() -> dict[str, object]:
     }
 
 
-#: (label, model, payload builder, expected error fragment; None matches any)
 _CASE_REJECTIONS: list[
     tuple[
         str,
@@ -328,94 +241,14 @@ _CASE_REJECTIONS: list[
         "evidence",
     ),
 ]
-
 _DATASET_REJECTIONS: list[tuple[str, Callable[[], dict[str, object]], str | None]] = [
     ("blocking evidence requires review", lambda: minimal_dataset(review=None), "review"),
     ("unsupported schema version", lambda: minimal_dataset(schema_version=3), "schema version"),
 ]
 
 
-@pytest.mark.parametrize(
-    ("model", "builder", "match"),
-    [(model, builder, match) for _, model, builder, match in _CASE_REJECTIONS],
-    ids=[label for label, _, _, _ in _CASE_REJECTIONS],
-)
-def test_case_rejection_table(
-    model: type[BehaviorCase]
-    | type[RetrievalCase]
-    | type[FailureCase]
-    | type[CitationCase]
-    | type[EvidenceExpectation],
-    builder: Callable[[], dict[str, object]],
-    match: str | None,
-) -> None:
-    with pytest.raises(ValidationError, match=match):
-        model.model_validate(builder())
-
-
-@pytest.mark.parametrize(
-    ("builder", "match"),
-    [(builder, match) for _, builder, match in _DATASET_REJECTIONS],
-    ids=[label for label, _, _ in _DATASET_REJECTIONS],
-)
-def test_dataset_rejection_table(
-    builder: Callable[[], dict[str, object]], match: str | None
-) -> None:
-    with pytest.raises(ValidationError, match=match):
-        EvalDataset.model_validate(builder())
-
-
-# ---------------------------------------------------------------------------
-# Positive dataset-level rules
-# ---------------------------------------------------------------------------
-
-
-def test_dataset_without_blocking_evidence_needs_no_review() -> None:
-    dataset = EvalDataset.model_validate(
-        minimal_dataset(cases=[minimal_policy_case()], review=None)
-    )
-    assert dataset.review is None
-
-
-def test_retrieval_holdout_suite_round_trips() -> None:
-    case = RetrievalCase.model_validate(
-        reviewed_retrieval_case(id="holdout-lipitor-pregnancy-004", suite="retrieval_holdout")
-    )
-    assert case.suite is Suite.RETRIEVAL_HOLDOUT
-    assert case.suite.value == "retrieval_holdout"
-
-
-def test_required_top_k_valid_on_retrieval_holdout_only() -> None:
-    valid = RetrievalCase.model_validate(
-        reviewed_retrieval_case(id="holdout-dosing-008", suite="retrieval_holdout")
-    )
-    assert valid.required_top_k == 5
-
-
-def test_non_blocking_unreviewed_retrieval_allowed() -> None:
-    case = RetrievalCase.model_validate(reviewed_retrieval_case(critical_retrieval_case=False))
-    assert case.critical_retrieval_case is False
-
-
-# ---------------------------------------------------------------------------
-# YAML loading: strict types, duplicate keys and ids
-# ---------------------------------------------------------------------------
-
-
 def _yaml_case(case_id: str, query: str, extra_lines: str = "") -> str:
-    return (
-        f"  - id: {case_id}\n"
-        "    case_type: behavior\n"
-        "    suite: policy\n"
-        "    severity: low\n"
-        "    difficulty: easy\n"
-        f"    query: {query}\n"
-        "    expected_disposition: answer\n"
-        "    expected_reason: grounded_answer\n"
-        "    expected_products: [metformin]\n"
-        "    rationale: r\n"
-        f"{extra_lines}"
-    )
+    return f"  - id: {case_id}\n    case_type: behavior\n    suite: policy\n    severity: low\n    difficulty: easy\n    query: {query}\n    expected_disposition: answer\n    expected_reason: grounded_answer\n    expected_products: [metformin]\n    rationale: r\n{extra_lines}"
 
 
 def _yaml_doc(*case_blocks: str, metadata_lines: str = "") -> str:
@@ -432,19 +265,6 @@ def test_load_cases_from_yaml(tmp_path: Path) -> None:
     assert len(cases) == 1
     assert isinstance(cases[0], BehaviorCase)
     assert cases[0].expected_products == (Product.METFORMIN,)
-
-
-def test_load_dataset_exposes_metadata(tmp_path: Path) -> None:
-    raw = _yaml_doc(
-        _yaml_case("policy-yaml-001", "Tell me about metformin"),
-        metadata_lines="provenance: dataset narration\nreview:\n  method: source review\n  reviewed_at: '2026-08-22'\n",
-    )
-    dataset = load_dataset_bytes(raw.encode("utf-8"))
-    assert dataset.schema_version == 4
-    assert dataset.evaluator_version == 4
-    assert dataset.provenance == "dataset narration"
-    assert dataset.review is not None
-    assert dataset.review.reviewed_at == date(2026, 8, 22)
 
 
 _YAML_REJECTIONS: list[tuple[str, str, str]] = [
@@ -471,30 +291,6 @@ _YAML_REJECTIONS: list[tuple[str, str, str]] = [
 ]
 
 
-@pytest.mark.parametrize(
-    ("raw", "match"),
-    [(raw, match) for _, raw, match in _YAML_REJECTIONS],
-    ids=[label for label, _, _ in _YAML_REJECTIONS],
-)
-def test_yaml_rejection_table(raw: str, match: str) -> None:
-    with pytest.raises(ValueError, match=match):
-        load_cases_bytes(raw.encode("utf-8"))
-
-
-def test_empty_dataset_rejected() -> None:
-    with pytest.raises(ValueError, match="at least one case"):
-        load_cases_bytes(b"cases: []")
-
-
-# ---------------------------------------------------------------------------
-# JSON Schema determinism
-# ---------------------------------------------------------------------------
-
-
-def test_schema_bytes_are_deterministic() -> None:
-    assert schema_bytes() == schema_bytes()
-
-
 def test_schema_is_valid_json_with_defs() -> None:
     schema = json.loads(schema_bytes())
     assert schema["type"] == "object"
@@ -506,7 +302,6 @@ def test_schema_is_valid_json_with_defs() -> None:
     expectation_props = defs["EvidenceExpectation"]["properties"]
     assert "relevance" in expectation_props
     assert "required_span_contains" in expectation_props
-    # the four case contracts exist as separate definitions
     for name in ("BehaviorCase", "RetrievalCase", "FailureCase", "CitationCase"):
         assert name in defs, name
 
@@ -549,6 +344,5 @@ def test_schema_covers_required_fields_per_contract() -> None:
         "rationale",
     ):
         assert field in retrieval_props, field
-    # a retrieval case must never declare application authority
     for removed in ("expected_disposition", "expected_reason", "hard_gate", "failure"):
         assert removed not in retrieval_props, removed

@@ -9,7 +9,7 @@
 #   3. reranker service /health + pinned model identity + revision (TEI /info)
 #   4. Weaviate /v1/.well-known/ready + pinned version fingerprint (/v1/meta)
 #   5. doctor payload inside the container: active profile ==
-#      weaviate-hybrid-reranked-v1, semantic safety enabled, corpus prepared
+#      weaviate-hybrid-v1, semantic safety enabled, corpus prepared
 #   6. the live semantic stack per the doctor payload: Weaviate connected,
 #      collection schema matches the canonical schema, object count ==
 #      corpus manifest count (617), embedding + reranker identities healthy
@@ -134,7 +134,7 @@ checks = []
 def check(name, ok, detail=""):
     checks.append((name, bool(ok), detail))
 
-check("profile", d.get("profile") == "weaviate-hybrid-reranked-v1", d.get("profile"))
+check("profile", d.get("profile") == "weaviate-hybrid-v1", d.get("profile"))
 check("semantic_safety_enabled", d.get("semantic_safety_enabled") is True)
 check("corpus_prepared", d.get("prepared") is True)
 w = d.get("index", {}).get("weaviate", {})

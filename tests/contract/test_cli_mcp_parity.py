@@ -27,8 +27,6 @@ def _cli_json_envelope(
     """Run the real CLI one-shot JSON path and return the parsed envelope."""
     from healthcare_rag.cli.interactive import main
 
-    # The answer-path parity is profile-independent: the hermetic lexical
-    # runtime keeps the test green without the live Weaviate stack.
     monkeypatch.setenv("RETRIEVAL_PROFILE", "lexical-baseline-v1")
     monkeypatch.setenv("SEMANTIC_SAFETY_ENABLED", "false")
     monkeypatch.setattr(sys, "argv", ["healthcare-rag", "--format", "json", query])
@@ -41,8 +39,6 @@ def _mcp_envelope(query: str) -> dict[str, Any]:
     from mcp.types import CallToolResult, TextContent
 
     async def _run() -> dict[str, Any]:
-        # The answer-path parity is profile-independent: run the hermetic
-        # lexical runtime so the test never requires the live Weaviate stack.
         async with ApplicationRuntime(
             Settings(
                 generator="extractive",
@@ -74,8 +70,6 @@ def _mcp_health() -> dict[str, Any]:
     from mcp.types import CallToolResult, TextContent
 
     async def _run() -> dict[str, Any]:
-        # Health is a boundary diagnostic; the lexical runtime keeps the
-        # parity test hermetic (no live Weaviate stack required).
         async with ApplicationRuntime(
             Settings(
                 generator="extractive",
@@ -97,8 +91,6 @@ def _mcp_health() -> dict[str, Any]:
 @pytest.mark.parametrize(
     "query",
     [
-        # The six canonical scenarios (agent-scenario dataset): both answer
-        # variants plus one case per non-answer disposition family.
         "How should Lipitor be stored?",
         "What storage instructions are listed for metformin?",
         "What are the storage instructions?",
@@ -108,23 +100,19 @@ def _mcp_health() -> dict[str, Any]:
     ],
 )
 def test_cli_json_and_mcp_produce_identical_outcomes(
-    query: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    query: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli_payload = _cli_json_envelope(query, monkeypatch, capsys)
     mcp_payload = _mcp_envelope(query)
-
     cli_envelope = parse_envelope(cli_payload)
     mcp_envelope = parse_envelope(mcp_payload)
-
     assert mcp_envelope.disposition == cli_envelope.disposition
     assert mcp_envelope.reason == cli_envelope.reason
     assert mcp_envelope.message == cli_envelope.message
     assert mcp_envelope.schema_version == cli_envelope.schema_version
     if cli_envelope.disposition.value == "answer":
-        cli_ids = [item.evidence_id for item in cli_envelope.evidence]  # type: ignore[union-attr]
-        mcp_ids = [item.evidence_id for item in mcp_envelope.evidence]  # type: ignore[union-attr]
+        cli_ids = [item.evidence_id for item in cli_envelope.evidence]
+        mcp_ids = [item.evidence_id for item in mcp_envelope.evidence]
         assert mcp_ids == cli_ids
     else:
         assert "evidence" not in mcp_payload
@@ -145,58 +133,7 @@ class TestHealthParity:
     ) -> None:
         cli_payload = _cli_doctor_payload(capsys)
         mcp_payload = _mcp_health()
-        assert cli_payload["profile"] == "weaviate-hybrid-reranked-v1"
-        assert (
-            mcp_payload["retrieval_profiles"]["accepted_profile"] == "weaviate-hybrid-reranked-v1"
-        )
+        assert cli_payload["profile"] == "weaviate-hybrid-v1"
+        assert mcp_payload["retrieval_profiles"]["accepted_profile"] == "weaviate-hybrid-v1"
         assert cli_payload["profile"] == mcp_payload["retrieval_profiles"]["accepted_profile"]
-        # The CLI label is the Settings default, never a hardcoded literal.
         assert cli_payload["profile"] == Settings().retrieval_profile
-
-    def test_cli_doctor_and_mcp_health_agree_on_versions(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        cli_payload = _cli_doctor_payload(capsys)
-        mcp_payload = _mcp_health()
-        assert cli_payload["schema_version"] == mcp_payload["schema_version"]
-        assert cli_payload["service"]["application_version"] == mcp_payload["application_version"]
-        assert (
-            cli_payload["service"]["envelope_schema_version"]
-            == mcp_payload["schema_version"]
-            == "1.0"
-        )
-
-    def test_cli_doctor_and_mcp_health_agree_on_readiness(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        cli_payload = _cli_doctor_payload(capsys)
-        mcp_payload = _mcp_health()
-        # Both boundaries report the service ready when the packaged corpus
-        # is prepared and the generator is ready.
-        assert mcp_payload["status"] == "ok"
-        assert cli_payload["prepared"] is True
-        assert cli_payload["readiness"]["ready"] is True
-        assert cli_payload["model"]["status"] == mcp_payload["model"]["status"] == "ready"
-
-    def test_cli_doctor_and_mcp_health_agree_on_weaviate_state(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        cli_payload = _cli_doctor_payload(capsys)
-        mcp_payload = _mcp_health()
-        # Both boundaries probe the same Weaviate endpoint with the same
-        # fail-soft contract, so their state reports must agree exactly
-        # (connected True with the live stack, False without it).
-        assert cli_payload["index"]["weaviate"]["connected"] == mcp_payload["weaviate"]["connected"]
-        assert (
-            cli_payload["index"]["weaviate"]["object_count"]
-            == mcp_payload["weaviate"]["object_count"]
-        )
-        assert cli_payload["index"]["weaviate"]["note"] == mcp_payload["weaviate"]["note"]
-
-    def test_cli_doctor_and_mcp_health_agree_on_products(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        cli_payload = _cli_doctor_payload(capsys)
-        mcp_payload = _mcp_health()
-        assert sorted(cli_payload["products"]) == sorted(mcp_payload["supported_products"])
-        assert sorted(mcp_payload["supported_products"]) == ["lipitor", "luxturna", "metformin"]

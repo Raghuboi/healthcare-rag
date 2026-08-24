@@ -10,7 +10,7 @@ Two profiles form the retrieval vocabulary of the product:
   ``retrieval/lexical.py`` primitive defaults), the query-planning
   mode/depth/weight/RRF-k, and the reviewed planner-table digest
   (:func:`planner_sha256`).
-- ``weaviate-hybrid-reranked-v1`` — the primary profile: pinned
+- ``weaviate-hybrid-v1`` — the primary profile: pinned
   embedding/reranker model identities, a pinned vector-index identity,
   Weaviate hybrid ``alpha``, the BM25F property set, the vector threshold,
   the outer weighted-RRF constants over the original and rewritten query
@@ -49,9 +49,9 @@ from healthcare_rag.retrieval.candidates import (
 )
 from healthcare_rag.retrieval.query_planning import planner_sha256
 
-ProfileId = Literal["lexical-baseline-v1", "weaviate-hybrid-reranked-v1"]
+ProfileId = Literal["lexical-baseline-v1", "weaviate-hybrid-v1"]
 
-PROFILE_IDS: tuple[ProfileId, ...] = ("lexical-baseline-v1", "weaviate-hybrid-reranked-v1")
+PROFILE_IDS: tuple[ProfileId, ...] = ("lexical-baseline-v1", "weaviate-hybrid-v1")
 
 PROFILE_SCHEMA_VERSION: Literal[1] = 1
 
@@ -134,7 +134,7 @@ class WeaviateHybridRerankedProfileV1(StrictModel):
     """
 
     schema_version: Literal[1] = PROFILE_SCHEMA_VERSION
-    kind: Literal["weaviate-hybrid-reranked-v1"] = "weaviate-hybrid-reranked-v1"
+    kind: Literal["weaviate-hybrid-v1"] = "weaviate-hybrid-v1"
     embedding: EmbeddingModelIdentity
     reranker: RerankerModelIdentity
     index: VectorIndexIdentity

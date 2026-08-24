@@ -115,7 +115,7 @@ cases:
         lexical-baseline-v1:
           status: ok
           min_ranks: 1
-        weaviate-hybrid-reranked-v1:
+        weaviate-hybrid-v1:
           status: ok
           min_ranks: 1
     notes: "Diagnostic returns evidence ranks and timings for both implemented profiles, never a medical answer."

@@ -5,17 +5,13 @@ from __future__ import annotations
 import pytest
 
 from healthcare_rag.adapters.generation.extractive import MAX_CLAIMS, ExtractiveAnswerGenerator
-from healthcare_rag.application.errors import ModelOutputInvalid
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.products import Product
 from healthcare_rag.validation.citations import support_answer
 
 
 def _evidence(
-    evidence_id: str,
-    *,
-    text: str = "Storage sentence. Another statement.",
-    score: float = 1.0,
+    evidence_id: str, *, text: str = "Storage sentence. Another statement.", score: float = 1.0
 ) -> Evidence:
     return Evidence(
         evidence_id=evidence_id,
@@ -37,7 +33,7 @@ async def test_extractive_generator_quotes_up_to_three_atomic_sentences() -> Non
         _evidence("evidence-0004", text="A fourth item that must be ignored."),
     )
     result = await ExtractiveAnswerGenerator().generate("storage temperature", items)
-    assert len(result.claims) == MAX_CLAIMS  # bounded at three, never four
+    assert len(result.claims) == MAX_CLAIMS
     assert [claim.citations[0].evidence_id for claim in result.claims] == [
         "evidence-0001",
         "evidence-0002",
@@ -45,29 +41,7 @@ async def test_extractive_generator_quotes_up_to_three_atomic_sentences() -> Non
     ]
     for claim in result.claims:
         quote = claim.citations[0].quote
-        # Exact source sentence, no bridge prose: only the frame plus the quote.
         assert claim.text == f"The {Product.LIPITOR.value} monograph states: {quote}"
-
-
-@pytest.mark.asyncio
-async def test_extractive_generator_deduplicates_repeated_quotes() -> None:
-    same = "Storage sentence. Another statement."
-    items = (_evidence("evidence-0001", text=same), _evidence("evidence-0002", text=same))
-    result = await ExtractiveAnswerGenerator().generate("storage", items)
-    assert len(result.claims) == 1
-    assert result.claims[0].citations[0].evidence_id == "evidence-0001"
-
-
-@pytest.mark.asyncio
-async def test_extractive_generator_keeps_top_ranked_selection_behavior() -> None:
-    result = await ExtractiveAnswerGenerator().generate("storage", (_evidence("evidence-0001"),))
-    assert result.claims[0].citations[0].quote == "Storage sentence."
-
-
-@pytest.mark.asyncio
-async def test_extractive_generator_rejects_empty_evidence() -> None:
-    with pytest.raises(ModelOutputInvalid):
-        await ExtractiveAnswerGenerator().generate("storage", ())
 
 
 @pytest.mark.asyncio

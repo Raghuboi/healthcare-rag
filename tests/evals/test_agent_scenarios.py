@@ -182,7 +182,7 @@ def test_agent_scenario(case: _AgentScenario, monkeypatch: pytest.MonkeyPatch) -
                 del query
                 return {
                     "status": "ok",
-                    "profile": "weaviate-hybrid-reranked-v1",
+                    "profile": "weaviate-hybrid-v1",
                     "fingerprint": "9" * 64,
                     "mode": "hybrid",
                     "ranks": [

@@ -1,7 +1,7 @@
 """Lexical vs Weaviate hybrid retrieval comparison over frozen datasets.
 
 Runs the production lexical runtime (planned BM25, ``backend=planned``) and
-the primary semantic runtime (``weaviate-hybrid-reranked-v1``,
+the primary semantic runtime (``weaviate-hybrid-v1``,
 ``backend=semantic``, live Weaviate + pinned ONNX embedding) over THREE
 frozen datasets:
 
@@ -735,7 +735,7 @@ async def _async_main(args: argparse.Namespace) -> int:
                 raise ValueError(f"dataset not found: {path}")
     overrides: dict[str, Any] = {
         "generator": "extractive",
-        "retrieval_profile": "weaviate-hybrid-reranked-v1",
+        "retrieval_profile": "weaviate-hybrid-v1",
         "weaviate_index_manifest": Path(args.manifest),
     }
     if args.alpha is not None:

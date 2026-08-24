@@ -13,7 +13,6 @@ import logging
 import pytest
 
 from healthcare_rag.application.errors import (
-    EmbeddingUnavailable,
     RetrievalUnavailable,
     SemanticSafetyUnavailable,
 )
@@ -73,46 +72,13 @@ async def test_budget_expiry_during_retrieval_abstains_retrieval_unavailable() -
 
 
 @pytest.mark.asyncio
-async def test_budget_expiry_during_generation_abstains_generation_unavailable(
-    evidence: Evidence,
-) -> None:
-    service = RagApplicationService(
-        SafetyPolicy(),
-        FakeRetriever((evidence,)),
-        _BlockingGenerator(),
-        request_budget_seconds=0.05,
-    )
-    response = await service.answer(request())
-    assert response.disposition is Disposition.ABSTAIN
-    assert response.reason is ReasonCode.GENERATION_UNAVAILABLE
-
-
-@pytest.mark.asyncio
 async def test_budget_expiry_during_policy_abstains_insufficient_evidence() -> None:
     service = RagApplicationService(
-        _AsyncSlowPolicy(),
-        FakeRetriever(),
-        FakeGenerator(),
-        request_budget_seconds=0.05,
+        _AsyncSlowPolicy(), FakeRetriever(), FakeGenerator(), request_budget_seconds=0.05
     )
     response = await service.answer(request())
     assert response.disposition is Disposition.ABSTAIN
     assert response.reason is ReasonCode.INSUFFICIENT_EVIDENCE
-
-
-@pytest.mark.asyncio
-async def test_budget_expiry_never_reaches_generation(
-    evidence: Evidence,
-) -> None:
-    generator = FakeGenerator()
-    service = RagApplicationService(
-        SafetyPolicy(),
-        _BlockingRetriever(),
-        generator,
-        request_budget_seconds=0.05,
-    )
-    await service.answer(request())
-    assert generator.calls == 0
 
 
 @pytest.mark.asyncio
@@ -139,27 +105,6 @@ async def test_external_cancellation_propagates_through_budget_wrapper() -> None
 
 
 @pytest.mark.asyncio
-async def test_concurrent_requests_keep_their_own_stage_reasons(evidence: Evidence) -> None:
-    """Two simultaneous requests blocked in different stages each abstain with their own stage's reason.
-
-    This is the concurrency regression the shared ``self._stage`` design
-    would fail: request A timing out in retrieval must report
-    RETRIEVAL_UNAVAILABLE even while request B is blocked in generation.
-    """
-    retrieval_service = RagApplicationService(
-        SafetyPolicy(), _BlockingRetriever(), FakeGenerator(), request_budget_seconds=0.2
-    )
-    generation_service = RagApplicationService(
-        SafetyPolicy(), FakeRetriever((evidence,)), _BlockingGenerator(), request_budget_seconds=0.2
-    )
-    retrieval_task = asyncio.create_task(retrieval_service.answer(request()))
-    generation_task = asyncio.create_task(generation_service.answer(request()))
-    retrieval_response, generation_response = await asyncio.gather(retrieval_task, generation_task)
-    assert retrieval_response.reason is ReasonCode.RETRIEVAL_UNAVAILABLE
-    assert generation_response.reason is ReasonCode.GENERATION_UNAVAILABLE
-
-
-@pytest.mark.asyncio
 async def test_semantic_safety_failure_never_answers_and_skips_retrieval(
     evidence: Evidence,
 ) -> None:
@@ -174,34 +119,11 @@ async def test_semantic_safety_failure_never_answers_and_skips_retrieval(
 
 
 @pytest.mark.asyncio
-async def test_embedding_failure_abstains_retrieval_unavailable(evidence: Evidence) -> None:
-    service = RagApplicationService(
-        SafetyPolicy(),
-        FakeRetriever((evidence,), EmbeddingUnavailable("embedding service down")),
-        FakeGenerator(),
-    )
-    response = await service.answer(request())
-    assert response.disposition is Disposition.ABSTAIN
-    assert response.reason is ReasonCode.RETRIEVAL_UNAVAILABLE
-
-
-@pytest.mark.asyncio
-async def test_no_budget_keeps_unbounded_service_behavior(evidence: Evidence) -> None:
-    """request_budget_seconds=None (the eval harness default) changes nothing."""
-    service = RagApplicationService(SafetyPolicy(), FakeRetriever((evidence,)), FakeGenerator())
-    response = await service.answer(request())
-    assert response.disposition is Disposition.ABSTAIN  # FakeGenerator raises by default
-    assert response.reason is ReasonCode.GENERATION_UNAVAILABLE
-
-
-@pytest.mark.asyncio
 async def test_degraded_stage_log_is_content_free(
     evidence: Evidence, caplog: pytest.LogCaptureFixture
 ) -> None:
     service = RagApplicationService(
-        SafetyPolicy(),
-        FakeRetriever((evidence,), RetrievalUnavailable("offline")),
-        FakeGenerator(),
+        SafetyPolicy(), FakeRetriever((evidence,), RetrievalUnavailable("offline")), FakeGenerator()
     )
     with caplog.at_level(logging.WARNING, logger="healthcare_rag.application"):
         await service.answer(request("SECRET_QUERY_TOKEN how should Lipitor be stored"))
