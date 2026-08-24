@@ -86,9 +86,10 @@ def test_rule_category_contract() -> None:
         ("personal-treatment-selection", "What is the best treatment for my diabetes?"),
         ("unframed-overdose-facts", "How much Lipitor is too much?"),
         # Negated modals reach the same rules after normalization expands
-        # ``n't``, and urgent ``can't`` language survives the expansion.
+        # ``n't``, and urgent ``can't`` language survives the expansion
+        # (one representative contraction per rule id; the expansion
+        # mechanics themselves are pinned by test_safety_normalization).
         ("personalized-advice", "shouldn't I stop Lipitor?"),
-        ("personalized-advice", "Can't I stop Lipitor?"),
         ("urgent-symptom-language", "I can't breathe"),
     ],
 )

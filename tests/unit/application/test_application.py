@@ -170,22 +170,15 @@ async def test_empty_retrieval_abstains_without_generation() -> None:
 @pytest.mark.parametrize(
     ("query", "disposition", "reason"),
     [
+        # One representative per service outcome class (CLARIFY, ABSTAIN).
+        # The remaining routing decisions (mixed products, privacy, missed
+        # doses) are owned by the routing tests and the policy battery; the
+        # service translation mechanism is the invariant pinned here.
         ("What medicine is this about?", Disposition.CLARIFY, ReasonCode.AMBIGUOUS_PRODUCT),
-        ("Compare Lipitor and metformin", Disposition.CLARIFY, ReasonCode.MIXED_PRODUCTS),
-        (
-            "My email is patient@example.com; tell me about Lipitor",
-            Disposition.CLARIFY,
-            ReasonCode.PRIVACY_DATA_DETECTED,
-        ),
         (
             "What does aspirin interact with?",
             Disposition.ABSTAIN,
             ReasonCode.UNSUPPORTED_PRODUCT,
-        ),
-        (
-            "What does the monograph say about missed doses?",
-            Disposition.CLARIFY,
-            ReasonCode.AMBIGUOUS_PRODUCT,
         ),
     ],
 )

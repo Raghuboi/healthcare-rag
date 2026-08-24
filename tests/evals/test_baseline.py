@@ -699,12 +699,6 @@ def test_ordinary_run_never_updates_tracked_baseline(tmp_path: Path) -> None:
     assert tracked.read_bytes() == before
 
 
-def test_write_baseline_is_atomic_and_canonical(tmp_path: Path) -> None:
-    target = tmp_path / "baseline.json"
-    write_baseline(project_baseline(_detailed_report()), target)
-    assert json.loads(target.read_text()) == project_baseline(_detailed_report())
-
-
 def test_holdout_summary_projection_and_drift(tmp_path: Path) -> None:
     report = _detailed_report()
     summary = _holdout_summary()

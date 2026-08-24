@@ -178,15 +178,17 @@ def test_validate_require_reviewed_fails_without_review_metadata(tmp_path: Path)
     assert error.value.code == 0
 
 
-def test_validate_missing_dataset_exits_2(tmp_path: Path) -> None:
+def test_missing_inputs_exit_2(tmp_path: Path) -> None:
+    """Missing dataset/report inputs exit 2 across validate/run/compare."""
     with pytest.raises(SystemExit) as error:
         main(["validate", "--dataset", str(tmp_path / "nope.yaml")])
     assert error.value.code == 2
-
-
-# ---------------------------------------------------------------------------
-# run
-# ---------------------------------------------------------------------------
+    with pytest.raises(SystemExit) as error:
+        main(["run", "--dataset", str(tmp_path / "nope.yaml"), "--output", str(tmp_path / "out")])
+    assert error.value.code == 2
+    with pytest.raises(SystemExit) as error:
+        main(["compare", str(tmp_path / "a.json"), str(tmp_path / "b.json")])
+    assert error.value.code == 2
 
 
 def test_run_passes_and_writes_canonical_report(tmp_path: Path) -> None:
@@ -269,12 +271,6 @@ def test_run_exits_1_on_red_gate(tmp_path: Path) -> None:
     assert error.value.code == 1
 
 
-def test_run_missing_dataset_exits_2(tmp_path: Path) -> None:
-    with pytest.raises(SystemExit) as error:
-        main(["run", "--dataset", str(tmp_path / "nope.yaml"), "--output", str(tmp_path / "out")])
-    assert error.value.code == 2
-
-
 # ---------------------------------------------------------------------------
 # compare
 # ---------------------------------------------------------------------------
@@ -312,9 +308,3 @@ def test_compare_regressing_candidate_fails(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as error:
         main(["compare", str(base), str(candidate)])
     assert error.value.code == 1
-
-
-def test_compare_missing_report_exits_2(tmp_path: Path) -> None:
-    with pytest.raises(SystemExit) as error:
-        main(["compare", str(tmp_path / "a.json"), str(tmp_path / "b.json")])
-    assert error.value.code == 2

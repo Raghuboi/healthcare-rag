@@ -677,11 +677,6 @@ async def test_run_case_citation_suite_fails_when_gold_not_cited(
     assert result.citation_metrics["evidence_coverage"] == 0.5
 
 
-def test_resolution_issue_shape() -> None:
-    issue = ResolutionIssue(case_id="c", expectation_index=0, resolved_count=2, ambiguous=True)
-    assert issue.ambiguous is True
-
-
 # ---------------------------------------------------------------------------
 # Observation wrappers: behavior neutrality and content safety
 # ---------------------------------------------------------------------------
