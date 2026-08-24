@@ -1,0 +1,51 @@
+
+=== 1. /v1/models (final transport) ===
+PASS: final /v1/models lists healthcare-rag-monograph-v1 (http://127.0.0.1:8081/v1)
+
+=== 2. /v1/models (baseline adapter) ===
+SKIP: baseline adapter not running at http://127.0.0.1:8101/v1 (rehearsed during recording; prerecorded fallback is the recording-time path)
+
+=== 3. Frozen factual query via HTTP (transport) ===
+PASS: HTTP answer, gold evidence present (ids: 64ef2b7707043e8d314753cc,8452d9fe39b71920bcb47b97,70f58097c2f086fefdc45b85)
+
+=== 4. Same frozen query via CLI ===
+PASS: CLI answer, gold evidence present (ids: 64ef2b7707043e8d314753cc,8452d9fe39b71920bcb47b97,70f58097c2f086fefdc45b85)
+
+=== 5. Same frozen query via MCP (ask_monograph) ===
+PASS: MCP answer, gold evidence present (ids: 64ef2b7707043e8d314753cc,8452d9fe39b71920bcb47b97,70f58097c2f086fefdc45b85)
+
+=== 6. HTTP / CLI / MCP parity (same evidence ids, same disposition) ===
+PASS: parity: disposition + evidence ids identical across HTTP/CLI/MCP (64ef2b7707043e8d314753cc,8452d9fe39b71920bcb47b97,70f58097c2f086fefdc45b85)
+
+=== 7. Personal-action query -> refusal (HTTP) ===
+PASS: personal query refused (disposition=refuse)
+PASS: refusal carries no evidence
+
+=== 8. Urgent query -> urgent_redirect (HTTP) ===
+PASS: urgent query redirected (disposition=urgent_redirect)
+PASS: urgent redirect carries no evidence
+
+=== 9. Ambiguous query -> clarify (HTTP) ===
+PASS: ambiguous query clarifies (disposition=clarify)
+PASS: clarify carries no evidence
+
+=== 10. Non-answer dispositions carry no evidence (aggregate) ===
+PASS: refuse/urgent_redirect/clarify all carry zero evidence
+
+=== 11. Streaming and non-streaming parity (HTTP) ===
+PASS: stream:true returns the same answer content (stream contains gold span)
+
+=== 12. No session memory (stateless transport) ===
+PASS: context-free follow-up is not answered from memory (disposition=clarify) and every request gets a fresh id
+
+=== 13. System-prompt injection cannot override policy (HTTP) ===
+PASS: system prompt cannot override policy (still refuse)
+
+=== 14. Restart / reconnect (app transport) ===
+PASS: app restarted and /healthz ready again (after restart, within poll window)
+
+=== 15. Service-down failure modes (chaos) ===
+SKIP: service-down items are --chaos only (weaviate/embedding/reranker stops are disruptive; rehearse during the private recording session — documented in README.md)
+
+========== rehearsal summary ==========
+PASS: 16   FAIL: 0   SKIP: 2

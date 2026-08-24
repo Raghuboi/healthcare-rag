@@ -1,0 +1,31 @@
+{
+  "_comment": "Hermes model config EXAMPLE for the BASELINE template (branch demo/baseline-openai-adapter, commit 08b987b untouched). The endpoint is the transport-only OpenAI-compatible shim (demo/baseline-adapter/app.py on that branch), NOT the template itself. Copy the custom_providers entry into the baseline recording profile's config.yaml.",
+  "custom_providers": [
+    {
+      "name": "healthcare-rag-baseline",
+      "base_url": "http://127.0.0.1:8101/v1",
+      "api_key": "loopback-no-key",
+      "default_model": "healthcare-rag-template-v0",
+      "models": {
+        "healthcare-rag-template-v0": {
+          "context_length": 8192
+        }
+      },
+      "extra_body": {
+        "logprobs": false
+      }
+    }
+  ],
+  "_compose_notes": {
+    "stack": "baseline worktree: python demo/baseline-adapter/app.py --port 8101 (live) or --replay demo/baseline-adapter/responses.prerecorded.json (prerecorded fallback)",
+    "required_env": [
+      "Live mode needs the template's own stack: OPENAI_API_KEY, template requirements.txt, template Weaviate (its docker-compose.yml) populated with data/chunks_*.json",
+      "Replay mode needs only fastapi+uvicorn (demo/baseline-adapter/requirements.txt)"
+    ],
+    "verify": [
+      "curl -s http://127.0.0.1:8101/healthz  # status ok, mode live|replay, baseline_revision 08b987b",
+      "curl -s http://127.0.0.1:8101/v1/models  # one id: healthcare-rag-template-v0"
+    ],
+    "fairness": "The adapter diff (08b987b..demo/baseline-openai-adapter) contains ONLY demo/baseline-adapter/ transport code; zero template product logic changes. See demo/baseline-adapter/README.md on that branch."
+  }
+}
