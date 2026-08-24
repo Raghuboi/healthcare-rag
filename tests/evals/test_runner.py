@@ -30,7 +30,6 @@ from evals.runner import (
     OutcomeObservation,
     PolicyObservation,
     RerankObservation,
-    ResolutionIssue,
     ResolvedGold,
     RetrievalObservation,
     ValidationObservation,

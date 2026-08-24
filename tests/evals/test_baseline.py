@@ -21,7 +21,6 @@ from evals.reports import (
     baseline_json_bytes,
     compare_baseline,
     project_baseline,
-    write_baseline,
 )
 from healthcare_rag.retrieval.query_planning import planner_sha256
 
