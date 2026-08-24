@@ -240,5 +240,3 @@ class _StartedFakeRuntime:
 
     async def start(self) -> None:
         return None
-
-

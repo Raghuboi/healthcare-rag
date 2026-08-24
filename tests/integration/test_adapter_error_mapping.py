@@ -5,7 +5,6 @@ typed operational error with the original cause preserved via ``raise ... from``
 Unexpected defects (RuntimeError, TypeError) must propagate untouched.
 """
 
-
 import pytest
 
 pytest.importorskip("openai")  # optional generation-openai group
@@ -212,7 +211,6 @@ async def test_finish_reason_faults_map_to_model_output_invalid(
     assert type(info.value.__cause__) is type(parsed_error)
 
 
-
 def test_missing_corpus_file_maps_to_corpus_unavailable(tmp_path: object) -> None:
     import pathlib
 
@@ -220,6 +218,3 @@ def test_missing_corpus_file_maps_to_corpus_unavailable(tmp_path: object) -> Non
     with pytest.raises(CorpusUnavailable) as info:
         load_local_corpus(data_dir=data_dir, docs_dir=pathlib.Path(str(tmp_path)) / "docs")
     assert isinstance(info.value.__cause__, OSError)
-
-
-

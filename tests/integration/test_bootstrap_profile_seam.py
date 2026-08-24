@@ -168,5 +168,3 @@ async def test_weaviate_manifest_corpus_mismatch_fails_closed(
     with pytest.raises(WeaviateSchemaError, match="disagrees"):
         async with ApplicationRuntime(settings):
             pass
-
-

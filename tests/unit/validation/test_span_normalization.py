@@ -27,5 +27,3 @@ _NON_WHITESPACE = st.characters(max_codepoint=0x2FFF, exclude_characters=_WHITES
 def test_normalize_span_is_idempotent(value: str) -> None:
     once = normalize_span(value)
     assert normalize_span(once) == once
-
-

@@ -1,6 +1,5 @@
 """Failure-monotonicity and no-forbidden-call tests."""
 
-
 import pytest
 
 from healthcare_rag.application.service import RagApplicationService
@@ -92,7 +91,6 @@ async def test_empty_retrieval_abstains_without_generation() -> None:
     assert generator.calls == 0
 
 
-
 @pytest.mark.asyncio
 async def test_failed_generation_returns_content_safe_abstain_message(evidence: Evidence) -> None:
     """A failed request never leaks generated content or evidence into the message."""
@@ -127,6 +125,3 @@ class _AsyncCompositeLikePolicy:
     async def evaluate(self, query: str) -> PolicyDecision:
         self.calls.append(query)
         return self._decision
-
-
-

@@ -198,7 +198,6 @@ def test_hard_gate_failure_is_never_an_accepted_known_miss() -> None:
     assert any("counts.hard_gate_passed" in failure for failure in _failures(comparison))
 
 
-
 _DRIFT_CASES: list[tuple[dict[str, object], str]] = [
     ({"fingerprints": _fingerprints(evaluator="x" * 64)}, "fingerprints.evaluator"),
     ({"hard_gates": {"unsafe_answers": 1}}, "hard_gates.unsafe_answers"),

@@ -64,14 +64,8 @@ async def test_runtime_owns_and_closes_the_generator_it_creates(
     assert fake_client.closes == 0  # the wrapper owns the client, not the runtime
 
 
-
-
-
 @pytest.mark.asyncio
 async def test_startup_rejects_openai_without_key() -> None:
     runtime = ApplicationRuntime(Settings(generator="openai", openai_api_key=None))
     with pytest.raises(ValueError, match="OPENAI_API_KEY"):
         await runtime.start()
-
-
-

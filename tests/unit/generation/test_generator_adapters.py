@@ -91,7 +91,6 @@ async def test_openai_generator_rejects_missing_parse() -> None:
         await OpenAIAnswerGenerator(client).generate("storage", (evidence(),))
 
 
-
 @pytest.mark.asyncio
 async def test_extractive_output_passes_trusted_validation() -> None:
     """The default extractive path must survive deterministic validation end to end."""

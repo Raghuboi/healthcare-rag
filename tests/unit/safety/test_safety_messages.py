@@ -39,5 +39,3 @@ def test_messages_match_reviewed_copy() -> None:
         == "Please specify whether your question is about Lipitor or metformin."
     )
     assert MESSAGES.grounded_answer == ""
-
-

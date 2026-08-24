@@ -314,4 +314,3 @@ class TestSdkErrorTranslation:
         translated = _translate_sdk_error(sdk_error)
         assert isinstance(translated, expected)
         assert isinstance(translated, WeaviateIndexError)
-

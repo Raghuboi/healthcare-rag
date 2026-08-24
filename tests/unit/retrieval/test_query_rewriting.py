@@ -21,7 +21,6 @@ def _rewrite(**overrides: object) -> QueryRewrite:
     return QueryRewrite(**values)
 
 
-
 class _OriginalOnlyRewriter:
     """No-op QueryRewriter stand-in: the untouched original is the only rewrite."""
 
@@ -57,10 +56,6 @@ def test_structured_rewrite_keeps_original_mandatory_and_first() -> None:
         _structured(original="")
     with pytest.raises(ValidationError):
         _structured(original="   ")
-
-
-
-
 
 
 def test_structured_rewrite_rejects_product_change() -> None:

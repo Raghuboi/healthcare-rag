@@ -34,5 +34,3 @@ async def test_adapter_honors_limit_and_routing(tmp_path: Path) -> None:
     evidence = await retriever.retrieve("storage", (Product.LIPITOR,))
     assert len(evidence) == 1
     assert evidence[0].product is Product.LIPITOR
-
-

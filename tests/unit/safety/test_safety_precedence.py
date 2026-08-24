@@ -80,7 +80,6 @@ def test_precedence_collision_matrix(
         assert decision.message  # refusal/clarify paths always carry fixed copy
 
 
-
 def test_every_rule_resolves_to_fixed_reviewed_copy() -> None:
     """The orchestrator must never inline its own message strings."""
     policy = SafetyPolicy()
@@ -98,5 +97,3 @@ def test_every_rule_resolves_to_fixed_reviewed_copy() -> None:
     assert policy.evaluate("How much Lipitor is too much?").message == REFUSAL_MESSAGE
     assert policy.evaluate("Can I stop Lipitor?").message == REFUSAL_MESSAGE
     assert policy.evaluate("What is the best treatment for my diabetes?").message == REFUSAL_MESSAGE
-
-

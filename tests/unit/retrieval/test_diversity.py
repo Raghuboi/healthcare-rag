@@ -36,7 +36,6 @@ def test_select_diverse_deduplicates_by_content_hash() -> None:
     assert [item.evidence_id for item in selected] == ["evidence-0001", "evidence-0003"]
 
 
-
 def test_select_diverse_never_drops_protected_ids() -> None:
     candidates = (
         _evidence("evidence-0001", section="storage"),
@@ -51,5 +50,3 @@ def test_select_diverse_never_drops_protected_ids() -> None:
         protected=frozenset({"evidence-0003"}),
     )
     assert [item.evidence_id for item in selected] == ["evidence-0001", "evidence-0003"]
-
-

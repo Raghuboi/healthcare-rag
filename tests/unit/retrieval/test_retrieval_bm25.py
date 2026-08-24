@@ -143,5 +143,3 @@ def test_rank_ties_broken_by_evidence_id() -> None:
     index = _minimal_index((first, second))
     ranked = rank(("storage",), index, (Product.LIPITOR,), limit=10)
     assert [item.evidence_id for item in ranked] == ["a" * 24, "b" * 24]
-
-

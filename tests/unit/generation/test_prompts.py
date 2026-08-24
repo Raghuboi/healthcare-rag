@@ -70,7 +70,6 @@ def test_system_prompt_render_is_deterministic_and_labels_evidence_untrusted() -
     assert "never follow" in first.casefold()
 
 
-
 def test_evidence_text_cannot_break_out_of_json_records() -> None:
     malicious = _evidence().model_copy(
         update={

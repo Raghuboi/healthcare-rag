@@ -66,14 +66,11 @@ def test_apply_rerank_scores_rejects_invented_and_dropped_ids() -> None:
         apply_rerank_scores(candidates, dropped, rerank_depth=2)
 
 
-
 class _NoopRerankClient:
     """No-op RerankClient stand-in: one zero score per input text."""
 
     async def rerank(self, query: str, texts: tuple[str, ...]) -> tuple[float, ...]:
         return tuple(0.0 for _ in texts)
-
-
 
 
 def test_blend_rerank_scores_mixes_learned_score_and_position_prior() -> None:
@@ -195,7 +192,6 @@ async def test_stage_never_demotes_exact_top_hit_below_citation_floor() -> None:
     assert ids.index("evidence-0001") < 4
 
 
-
 @pytest.mark.asyncio
 async def test_stage_propagates_client_failure_without_silent_fallback() -> None:
     items = tuple(_evidence(f"evidence-000{i}") for i in range(1, 4))
@@ -206,6 +202,3 @@ async def test_stage_propagates_client_failure_without_silent_fallback() -> None
     assert trace is not None
     before, after = trace
     assert before is not None and after == before
-
-
-

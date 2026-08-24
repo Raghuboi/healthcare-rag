@@ -50,6 +50,3 @@ def test_routing_derives_direct_aliases_from_the_catalog(entry: ProductCatalogEn
 def test_known_unsupported_vocabulary_always_routes_unsupported(term: str) -> None:
     """The catalog's abstain list routes unsupported verbatim."""
     assert route_products(normalize_query(term)).status is RoutingStatus.UNSUPPORTED
-
-
-

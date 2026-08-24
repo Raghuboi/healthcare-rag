@@ -53,8 +53,6 @@ async def test_typed_generation_failures_abstain_generation_unavailable(
     assert response.reason is ReasonCode.GENERATION_UNAVAILABLE
 
 
-
-
 @pytest.mark.asyncio
 async def test_retriever_cancellation_propagates(evidence: Evidence) -> None:
     service = RagApplicationService(
@@ -62,5 +60,3 @@ async def test_retriever_cancellation_propagates(evidence: Evidence) -> None:
     )
     with pytest.raises(asyncio.CancelledError):
         await service.answer(request())
-
-

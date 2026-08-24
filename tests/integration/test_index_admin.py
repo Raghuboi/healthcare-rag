@@ -62,7 +62,3 @@ class _FakeSettings:
 
     def build_weaviate_index_config(self) -> object:
         raise AssertionError("unreachable for the fake profile")
-
-
-
-

@@ -76,6 +76,3 @@ def test_doctor_never_leaks_secrets(
     model = parse_health_payload(json.loads(dumped)).model
     assert model.kind == "openai"
     assert model.status == "configured"
-
-
-

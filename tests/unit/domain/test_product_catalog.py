@@ -27,9 +27,6 @@ def test_product_id_is_always_a_direct_alias() -> None:
         assert entry.product_id.value in entry.aliases
 
 
-
-
-
 def test_source_identity_fields_are_complete() -> None:
     for entry in PRODUCT_CATALOG:
         assert entry.source_filename.endswith(".pdf")
@@ -38,7 +35,6 @@ def test_source_identity_fields_are_complete() -> None:
         assert entry.source_revision == entry.source_sha256[:16]
         assert entry.chunk_filename == f"{entry.product_id.value}.json"
         assert entry.chunk_filename.endswith(".json")
-
 
     # Every enum member resolves; the catalog-vs-enum coverage test above
     # proves no member can be left without an entry.

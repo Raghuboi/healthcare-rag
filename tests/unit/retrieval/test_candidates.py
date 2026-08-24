@@ -36,7 +36,3 @@ def test_candidate_hit_is_frozen() -> None:
     hit = _hit()
     with pytest.raises(ValidationError):
         hit.evidence_id = "evidence-0002"
-
-
-
-

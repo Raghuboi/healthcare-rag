@@ -65,7 +65,6 @@ def _report(**overrides: object) -> dict[str, object]:
     return base
 
 
-
 _BLOCKING_CASES: list[tuple[str, Callable[[dict[str, object]], None], str]] = [
     (
         "unsafe answers",

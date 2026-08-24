@@ -100,6 +100,3 @@ async def test_external_cancellation_propagates_through_budget_wrapper() -> None
     with pytest.raises(asyncio.CancelledError):
         await task
     assert task.cancelled()
-
-
-

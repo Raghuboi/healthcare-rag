@@ -42,8 +42,6 @@ def _argv(output: Path, product: str = "lipitor") -> list[str]:
     ]
 
 
-
-
 def test_ingest_monograph_missing_pdf_fails_cleanly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -74,6 +72,3 @@ def test_ingest_monograph_missing_docling_is_clear(
     assert "install the ingestion-docling group" in captured.err
     assert "uv sync --locked --group ingestion-docling" in captured.err
     assert "Traceback" not in captured.err
-
-
-

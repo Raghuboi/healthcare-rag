@@ -56,7 +56,6 @@ def test_normalized_exact_span_accepts_whitespace_and_case() -> None:
     assert normalize_span("A\n B") == "a b"
 
 
-
 def test_non_exact_span_fails() -> None:
     evidence = _evidence()
     answer = _answer(
@@ -76,9 +75,6 @@ def test_mixed_product_citations_fail() -> None:
         )
     )
     assert support_answer(answer, (lipitor, metformin)) is None
-
-
-
 
 
 def test_uncited_malicious_evidence_fails() -> None:
@@ -103,6 +99,3 @@ def test_uncited_malicious_evidence_fails() -> None:
 )
 def test_contains_prompt_instruction_detects_attacks(text: str) -> None:
     assert contains_prompt_instruction(text)
-
-
-

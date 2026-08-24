@@ -78,5 +78,3 @@ async def test_non_transient_failure_is_never_retried() -> None:
     with pytest.raises(WeaviateAuthError):
         await _run(operation, attempts=3)
     assert operation.calls == 1
-
-

@@ -17,8 +17,6 @@ def test_parse_rerank_response_reorders_into_input_order() -> None:
     assert _parse_rerank_response(payload, 3) == (0.1, 0.5, 0.9)
 
 
-
-
 def test_verify_reranker_identity_accepts_the_pin_and_rejects_drift() -> None:
 
     class _FakeInfoClient(TEIRerankClient):

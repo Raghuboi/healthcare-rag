@@ -17,7 +17,6 @@ from healthcare_rag.retrieval.profiles import (
 _REVISION = "a" * 40
 
 
-
 def test_lexical_profile_fingerprint_is_deterministic_and_sensitive() -> None:
     base = LexicalBaselineProfileV1()
     assert base.fingerprint == base.fingerprint
@@ -74,8 +73,6 @@ def test_weaviate_profile_carries_no_reranker_identity() -> None:
         assert knob not in dumped
 
 
-
-
 def test_weaviate_profile_fingerprint_is_deterministic_and_sensitive() -> None:
     profile = _weaviate_profile()
     assert profile.fingerprint == profile.fingerprint
@@ -91,11 +88,8 @@ def test_weaviate_profile_fingerprint_is_deterministic_and_sensitive() -> None:
     assert identity_changed.fingerprint != profile.fingerprint
 
 
-
 class _NoopEmbeddingClient:
     """No-op EmbeddingClient stand-in: one zero vector per input text."""
 
     async def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
         return tuple((0.0, 0.0, 0.0) for _ in texts)
-
-

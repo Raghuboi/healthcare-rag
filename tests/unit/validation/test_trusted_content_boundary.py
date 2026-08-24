@@ -98,7 +98,6 @@ def test_duplicate_citation_still_fails_closed() -> None:
     assert support_answer(answer, (evidence,)) is None
 
 
-
 def test_max_claims_per_answer_bound_on_supported_contract() -> None:
     claims = tuple(
         SupportedClaim(
@@ -110,6 +109,3 @@ def test_max_claims_per_answer_bound_on_supported_contract() -> None:
     )
     with pytest.raises(ValidationError):
         SupportedAnswer(claims=claims)
-
-
-

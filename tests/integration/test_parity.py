@@ -235,7 +235,10 @@ class TestChatCompletionContracts:
         """A conflicting system prompt never changes the trusted outcome."""
         plain = asyncio.run(
             self._post(
-                {"model": MODEL_ID, "messages": [{"role": "user", "content": "How should Lipitor be stored?"}]}
+                {
+                    "model": MODEL_ID,
+                    "messages": [{"role": "user", "content": "How should Lipitor be stored?"}],
+                }
             )
         )[1]
         with_system = asyncio.run(

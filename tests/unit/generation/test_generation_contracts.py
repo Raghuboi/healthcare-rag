@@ -43,8 +43,6 @@ def test_support_answer_validates_exact_span_and_case() -> None:
     assert supported.claims[0].citations == generated().claims[0].citations
 
 
-
-
 def test_generated_types_are_never_supported_instances() -> None:
     answer = generated()
     assert not isinstance(answer, SupportedAnswer)

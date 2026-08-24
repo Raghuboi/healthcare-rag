@@ -58,8 +58,5 @@ def _write_dataset(path: Path, name: str, cases: list[dict[str, object]]) -> Non
     (path / name).write_text(yaml.safe_dump(document), encoding="utf-8")
 
 
-
-
-
 def test_behavior_holdout_and_v2_have_zero_blind_leaks() -> None:
     assert blind_holdout_leaks(_EVALS_ROOT) == ()

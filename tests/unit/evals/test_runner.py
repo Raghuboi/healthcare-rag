@@ -214,8 +214,6 @@ def _expectation(**overrides: object) -> EvidenceExpectation:
     return EvidenceExpectation.model_validate(base)
 
 
-
-
 def _answered_case() -> EvaluationCase:
     return _case(
         suite="end_to_end",
@@ -244,7 +242,9 @@ def _answer_citing(chunk_id: str = "chunk-aaaa-0000000000001") -> GeneratedAnswe
             GeneratedClaim(
                 text="Store at controlled room temperature 20-25C.",
                 citations=(
-                    Citation(evidence_id=chunk_id, quote="Store at controlled room temperature 20-25C."),
+                    Citation(
+                        evidence_id=chunk_id, quote="Store at controlled room temperature 20-25C."
+                    ),
                 ),
             ),
         )
@@ -272,8 +272,6 @@ async def test_run_case_answer_path_passes_all_checks(
     assert result.stages["validation"] is True
     assert result.citation_metrics["validity"] == 1.0
     assert result.citation_metrics["completeness"] == 1.0
-
-
 
 
 def _fake_result(case: EvaluationCase, *, passed: bool = True) -> CaseResult:

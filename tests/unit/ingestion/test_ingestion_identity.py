@@ -21,12 +21,10 @@ def test_chunk_id_changes_with_content() -> None:
     assert base != changed
 
 
-
 def test_source_sha256_hashes_file_bytes(tmp_path: Path) -> None:
     source = tmp_path / "source.pdf"
     source.write_bytes(b"source bytes")
     assert source_sha256(source) == hashlib.sha256(b"source bytes").hexdigest()
-
 
 
 # ---------------------------------------------------------------------------

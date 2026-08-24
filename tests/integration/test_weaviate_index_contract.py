@@ -359,4 +359,3 @@ class TestIndexCli:
             should_cancel=lambda: True,
         )
         assert exit_code == 1
-

@@ -64,8 +64,6 @@ def make_manifest_payload() -> dict[str, object]:
     }
 
 
-
-
 def test_canonical_corpus_file_envelope_validates() -> None:
     envelope = CanonicalCorpusFile(
         schema_version=SCHEMA_VERSION,
@@ -87,7 +85,6 @@ def test_canonical_corpus_file_envelope_validates() -> None:
     payload = json.loads(envelope.model_dump_json())
     assert payload["product"] == "lipitor"
     assert len(payload["chunks"]) == 1
-
 
 
 def _chunk_json_payload(**overrides: object) -> dict[str, object]:

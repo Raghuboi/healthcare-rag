@@ -56,7 +56,6 @@ def test_plan_is_byte_deterministic() -> None:
         assert first.variants == second.variants
 
 
-
 def test_product_changing_variant_rejected_via_route_guard() -> None:
 
     def route(query: str) -> str:

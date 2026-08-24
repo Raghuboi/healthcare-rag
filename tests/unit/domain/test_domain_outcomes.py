@@ -1,6 +1,5 @@
 """Final-outcome contract tests: impossible states are unrepresentable."""
 
-
 import pytest
 from pydantic import ValidationError
 
@@ -64,15 +63,11 @@ def test_generated_answer_cannot_be_used_as_supported_content() -> None:
         _answered(content=generated)
 
 
-
-
-
 def test_answered_pins_answer_disposition_and_grounded_reason() -> None:
     with pytest.raises(ValidationError):
         _answered(disposition=Disposition.REFUSE, reason=ReasonCode.GROUNDED_ANSWER)
     with pytest.raises(ValidationError):
         _answered(disposition=Disposition.ANSWER, reason=ReasonCode.INSUFFICIENT_EVIDENCE)
-
 
 
 def _disposition_of(outcome: object) -> str:
@@ -83,5 +78,3 @@ def _disposition_of(outcome: object) -> str:
 def _reason_of(outcome: object) -> str:
     value = outcome.reason
     return value.value if hasattr(value, "value") else str(value)
-
-

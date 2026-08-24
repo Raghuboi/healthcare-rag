@@ -76,7 +76,6 @@ async def test_planned_retriever_returns_canonical_bounded_evidence(tmp_path: Pa
         assert item.source_revision == canonical.source_revision
 
 
-
 @pytest.mark.asyncio
 async def test_blocked_service_calls_planner_and_retriever_zero_times(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)

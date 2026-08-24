@@ -104,7 +104,3 @@ def test_migration_deduplicates_identical_rows(tmp_path: Path) -> None:
     assert entries[0]["new_chunk_id"] == entries[1]["new_chunk_id"]
     assert entries[0]["legacy_row_id"] == 0
     assert entries[1]["legacy_row_id"] == 7
-
-
-
-
