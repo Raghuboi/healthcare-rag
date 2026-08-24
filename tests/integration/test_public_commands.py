@@ -26,6 +26,7 @@ from healthcare_rag.ingestion.weaviate_index import (
     EMBEDDING_DIMENSION,
     EMBEDDING_MODEL_ID,
     MonographEvidenceSchema,
+    TEIEmbedder,
     WeaviateUnavailableError,
 )
 from healthcare_rag.retrieval.fingerprints import evidence_uuid
@@ -146,7 +147,7 @@ def _patch_gateway(monkeypatch: pytest.MonkeyPatch, gateway: FakeGateway) -> Non
     """Swap the injected gateway without rebuilding the corpus/env fakes."""
     monkeypatch.setattr(index_command, "embed_corpus", _fake_embed)
     monkeypatch.setattr(
-        index_command.TEIEmbedder,
+        TEIEmbedder,
         "embed",
         lambda self, texts: tuple(tuple(unit_vector(slot=index)) for index in range(len(texts))),
     )
@@ -170,7 +171,7 @@ def _patch_index_env(
             raise WeaviateUnavailableError("embedding service unreachable")
         return {"model_id": EMBEDDING_MODEL_ID}
 
-    monkeypatch.setattr(index_command.TEIEmbedder, "info", _info)
+    monkeypatch.setattr(TEIEmbedder, "info", _info)
 
 
 def _manifest_path(tmp_path: Path) -> Path:
@@ -234,13 +235,13 @@ def test_serve_delegates_to_http_entry(
     del capsys
     calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
 
-    def _fake_http_main() -> None:
-        calls.append(((), {}))
+    def _fake_http_main(argv: list[str]) -> None:
+        calls.append((tuple(argv), {}))
 
     monkeypatch.setattr("healthcare_rag.cli.http.main", _fake_http_main)
-    monkeypatch.setattr(sys, "argv", ["healthcare-rag", "serve"])
+    monkeypatch.setattr(sys, "argv", ["healthcare-rag", "serve", "--port", "8102"])
     interactive.main()
-    assert len(calls) == 1
+    assert calls == [(("--port", "8102"), {})]
 
 
 def test_index_creates_and_is_idempotent(
@@ -317,7 +318,7 @@ def test_index_failure_exits_nonzero(
     gateway = FakeGateway(drop_upserts=1)
     _patch_gateway(monkeypatch, gateway)
     monkeypatch.setattr(
-        index_command.TEIEmbedder,
+        TEIEmbedder,
         "info",
         lambda self: {"model_id": EMBEDDING_MODEL_ID},
     )
@@ -326,6 +327,7 @@ def test_index_failure_exits_nonzero(
     assert out == ""
     assert "error:" in err
     assert "Traceback" not in err
+    assert not _manifest_path(tmp_path).exists()
 
 
 def test_index_text_output_is_concise_and_content_free(

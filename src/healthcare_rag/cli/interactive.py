@@ -85,7 +85,10 @@ async def _interactive(settings: Settings, output_format: str = "text") -> None:
     """Serve the local prompt loop until EOF or an explicit quit command."""
     async with ApplicationRuntime(settings) as runtime:
         print("Monograph information assistant. Type 'quit' to exit.")
-        print("Supported sources: Lipitor and metformin. No diagnosis or personalized advice.")
+        print(
+            "Supported sources: Lipitor, metformin, and Luxturna. "
+            "No diagnosis or personalized advice."
+        )
         while True:
             try:
                 query = input("\n> ").strip()
@@ -225,7 +228,7 @@ def _dispatch_public(command: str, rest: list[str]) -> None:
     if command == "serve":
         from healthcare_rag.cli.http import main as http_main
 
-        http_main()
+        http_main(rest)
         return
     if command == "ask":
         _ask(rest)

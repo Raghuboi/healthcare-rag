@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+from collections.abc import Sequence
 
 import uvicorn
 
@@ -62,9 +63,9 @@ async def _serve(args: argparse.Namespace) -> None:
         await server.serve()
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     """Run the HTTP transport until interrupted (blocking entry point)."""
-    args = _parser().parse_args()
+    args = _parser().parse_args(argv)
     asyncio.run(_serve(args))
 
 

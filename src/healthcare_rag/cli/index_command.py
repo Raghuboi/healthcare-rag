@@ -118,9 +118,7 @@ def _resolve_manifest(
         manifest = load_index_manifest(manifest_path)
         if manifest.corpus_fingerprint == corpus_manifest.corpus_fingerprint:
             return manifest, False
-    manifest = build_manifest(records, corpus_manifest, schema, vectors)
-    write_index_manifest(manifest_path, manifest)
-    return manifest, True
+    return build_manifest(records, corpus_manifest, schema, vectors), True
 
 
 def run_index(
@@ -168,6 +166,11 @@ def run_index(
         )
     finally:
         manager.close()
+    if rebuilt:
+        # Publish the manifest only after the live collection passed count,
+        # identity, schema, and vector-checksum verification. A failed write
+        # never leaves a manifest claiming a partial index is ready.
+        write_index_manifest(manifest_path, manifest)
     return {
         "status": "ok",
         "collection": config.collection,

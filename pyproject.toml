@@ -48,8 +48,6 @@ healthcare-rag = "healthcare_rag.cli.interactive:main"
 healthcare-rag-http = "healthcare_rag.cli.http:main"
 healthcare-rag-mcp = "healthcare_rag.cli.mcp:main"
 healthcare-rag-eval = "evals.cli:main"
-healthcare-rag-migrate-chunks = "healthcare_rag.ingestion.cli:main"
-healthcare-rag-ingest-monograph = "healthcare_rag.ingestion.ingest_cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/healthcare_rag", "evals"]
