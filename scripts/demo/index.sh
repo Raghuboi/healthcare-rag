@@ -3,9 +3,10 @@
 # and report Weaviate schema state. Fail-closed: any missing/unhealthy
 # service or an unprepared corpus exits nonzero.
 #
-# Contract: real Weaviate schema provisioning + chunk indexing lands in P004
-# (weaviate-schema-indexing); when the adapter exists, this target is replaced
-# by the reconcile command the P004 integration pass wires up.
+# Contract: real Weaviate schema provisioning + chunk indexing live in the
+# `healthcare-rag index` commands (make demo-index runs this script, then
+# index build/reconcile/health). Fail-closed: any missing/unhealthy service
+# or an unprepared corpus exits nonzero.
 set -eu
 
 cd "$(dirname "$0")/../.."
@@ -47,7 +48,7 @@ if curl -fsS "http://127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}/v1/.well-known/ready"
     classes="$(curl -fsS "http://127.0.0.1:${WEAVIATE_HTTP_PORT:-8080}/v1/schema" 2>/dev/null \
         | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(c["class"] for c in (d.get("classes") or [])))' 2>/dev/null || true)"
     if [ -z "$classes" ]; then
-        echo "demo-index: weaviate schema is empty (expected until P004 provisions the collection)"
+        echo "demo-index: weaviate schema is empty (expected until the index CLI provisions the collection)"
     else
         echo "demo-index: weaviate classes present: $classes"
     fi

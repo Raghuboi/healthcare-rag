@@ -1,9 +1,9 @@
 # Operations: Docker Compose demo stack
 
 First-class, one-command, pinned, health-checked product stack for the
-reviewer and Hermes demo. Everything binds to `127.0.0.1`; all images are
-pinned by tag **and** digest; no `:latest` anywhere; model weights are ONNX
-exports (derived artifacts, fingerprinted by sha256) produced once by
+reviewer and demo. Everything binds to `127.0.0.1`; all images are pinned by
+tag **and** digest; no `:latest` anywhere; model weights are ONNX exports
+(derived artifacts, fingerprinted by sha256) produced once by
 `make demo-models` and mounted read-only into the model services — the stack
 never downloads models at runtime.
 
@@ -38,17 +38,16 @@ make demo-reset     # stop and delete named volumes
 make demo-logs      # tail logs
 ```
 
-## Why ONNX exports (`make demo-models`)
+## Model preparation (`make demo-models`)
 
 TEI 1.9.3's ORT backend requires ONNX weights. `Qwen/Qwen3-Embedding-0.6B`
 ships safetensors only, so the embedding service cannot download and serve it
-directly on the pinned image (observed 2026-08-23). The F005 design converts
-the pinned HF revision to ONNX once, on the host, with `optimum-cli` (the
-same tool TEI's docs point to for air-gapped deployments):
+directly on the pinned image. The pinned HF revision is converted to ONNX
+once, on the host, with `optimum-cli` (the same tool TEI's docs point to for
+air-gapped deployments):
 
 ```bash
-make demo-models   # exports into $(MODELS_DIR) (default
-                   # /home/raghuboi/ai-runtimes/onnx-models)
+make demo-models   # exports into $(MODELS_DIR)
 ```
 
 `demo-models` runs:
@@ -85,61 +84,7 @@ sha256sum $MODELS_DIR/qwen3-embedding-0.6b-onnx/model.onnx \
 | `healthcare-rag-service` | `healthcare-rag:0.2.0` (built from `Dockerfile`) | none (exec-only) | the packaged app wheel; query via `docker compose exec -T healthcare-rag-service healthcare-rag "<query>"` |
 | `model-gateway` | `vllm/vllm-openai:v0.27.1` (profile `model-gateway`) | `127.0.0.1:8000` | optional OpenAI-compatible generation endpoint |
 
-All digests were resolved from the registries on 2026-08-23 and are recorded
-in `compose.yaml` / `compose.gpu.yaml`; they are the tested pins.
-
-## Compatibility matrix (F005 spike, 2026-08-23)
-
-| Component | Pin | Verified |
-| --- | --- | --- |
-| Weaviate server | `semitechnologies/weaviate:1.39.0@sha256:7660940e14fabb70429d6cd625600147aef8ed8aa576525baa22b4f00a4556b2` | registry digest resolved; live `/v1/meta` version `1.39.0`; HTTP+gRPC ready |
-| Weaviate client | `weaviate-client==4.23.0` (in `pyproject.toml` + `uv.lock`) | connected to live server 1.39.0 over HTTP **and** gRPC (`is_ready`, `get_meta`, collection list) — client v4 ↔ server 1.39 compatible |
-| Embedding model | `Qwen/Qwen3-Embedding-0.6B` @ `c54f2e6e80b2d7b7de06f51cec4959f6b3e03418` → ONNX export (derived) | revision exists on HF; byte-identical (all 12 files, LFS oids) to current main `97b0c614…` (README-only diff); exported with `optimum[exporters]==1.25.0` + `transformers==4.51.3` + `sentence-transformers<6` (`--task feature-extraction`); served by TEI 1.9.3; `/embed` returns 1024-dim vectors |
-| Reranker model | `Alibaba-NLP/gte-multilingual-reranker-base` @ `8215cf04918ba6f7b6a62bb44238ce2953d8831c` (current main) | served by TEI 1.9.3 (downloaded at first boot); `/rerank` returns finite scores + original indices |
-| Embedding/reranker serving | TEI CPU `ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3@sha256:ad950d30…`; CUDA `1.9.3@sha256:536efce2…` | both digests resolved; CUDA image pulled (8.17 GB) and CPU image live |
-| Model export tool | `optimum[exporters]==1.25.0` + `transformers==4.51.3` + `sentence-transformers<6` via `uvx` (`make demo-models`) | pinned in the Makefile target |
-| MCP SDK | `mcp==2.0.0` (**decision only** — F011 owns the MCP server code and will add it to the lockfile) | PyPI latest 2.0.0, requires-python `>=3.10` (OK on 3.12); not added to `pyproject.toml` in F005 |
-| Python runtime | `python:3.12-slim-bookworm@sha256:a116514e…` | registry digest resolved; image present locally |
-| uv builder | `ghcr.io/astral-sh/uv:0.12.5@sha256:e85be844…` | registry digest resolved; image present locally |
-| vLLM gateway (optional) | `vllm/vllm-openai:v0.27.1@sha256:0a51ea5b…` | registry digest resolved; image not pulled in CI (optional profile) |
-
-### Reranker choice note (Qwen3-Reranker-0.6B)
-
-`Qwen/Qwen3-Reranker-0.6B` is **not** servable by the pinned TEI 1.9.3 image
-from safetensors: TEI issue #643 ("classifier model type is not supported for
-Qwen3") is still open and the support PRs (#835, #886) are not merged
-(verified 2026-08-23). The F005 decision keeps the **operationally supported
-TEI reranker** `gte-multilingual-reranker-base` (a TEI-supported
-cross-encoder, downloaded once at first boot from its pinned revision) and
-keeps **one** pinned serving image family (TEI 1.9.3) for both model services
-so the CPU profile stays correct on reviewer hardware without a second
-heavyweight runtime. The endpoint contract (`query` + `documents` + `top_n`,
-finite scores + original indices) is what the app adapter implements; TEI's
-wire field is `texts` (see below). Qwen3-Reranker evaluation remains open for
-F010's bake-off; if selected there, its serving image and the endpoint
-contract change together and this table must be re-validated.
-
-### TEI endpoint contract note
-
-TEI `/rerank` accepts `{"query": ..., "texts": [...], "top_n": ...}` —
-the field is `texts`, **not** `documents` (verified live: `documents` → 422,
-`texts` → 200). The app-facing contract may keep `documents`; the adapter
-maps it to TEI's `texts`. TEI `/embed` accepts `{"inputs": [...]}`.
-
-### Why these model choices
-
-- **Embedding — Qwen3-Embedding-0.6B on TEI (ONNX)**: the decision-doc
-  primary candidate; public model (not gated), 509M params, CPU-capable,
-  1024 dims; served via ONNX export for TEI 1.9.3 compatibility.
-- **Reranker — gte-multilingual-reranker-base on TEI**: the operationally
-  supported TEI reranker (Qwen3-Reranker is not servable on TEI 1.9.3; see
-  note above). Qwen3-Reranker evaluation remains open for F010's bake-off.
-- The embedding source revision is pinned exactly and the ONNX export is
-  fingerprinted by sha256 (`MODEL_FINGERPRINTS.sha256`) and verified by
-  `demo-ready`; the reranker revision is pinned in compose and verified via
-  TEI `/info` model_sha.
-
-### Image pins
+### Pinned images and model revisions
 
 | Image | Pin |
 | --- | --- |
@@ -155,23 +100,34 @@ Model revisions: embedding source `Qwen/Qwen3-Embedding-0.6B` @
 reranker `Alibaba-NLP/gte-multilingual-reranker-base` @
 `8215cf04918ba6f7b6a62bb44238ce2953d8831c`.
 
+`Qwen/Qwen3-Reranker-0.6B` is **not** servable by the pinned TEI 1.9.3 image
+from safetensors (TEI issue #643, "classifier model type is not supported for
+Qwen3", still open), so the operationally supported TEI reranker
+`gte-multilingual-reranker-base` is used instead — one pinned serving image
+family (TEI 1.9.3) for both model services keeps the CPU profile correct on
+reviewer hardware without a second heavyweight runtime.
+
+TEI `/rerank` accepts `{"query": ..., "texts": [...], "top_n": ...}` — the
+field is `texts`, **not** `documents` (verified live: `documents` → 422,
+`texts` → 200). TEI `/embed` accepts `{"inputs": [...]}`.
+
 ## Configuration
 
 `.env.example` documents every variable; copy to `.env` to override.
 
-- `MODELS_DIR` — host directory holding the ONNX exports (default
-  `/home/raghuboi/ai-runtimes/onnx-models`); mounted read-only into the
-  embedding/reranker services.
+- `MODELS_DIR` — host directory holding the ONNX exports; mounted read-only
+  into the embedding/reranker services.
 - `HF_TOKEN` — only needed for gated models or gated `make demo-models`
   exports (the pinned Qwen3 models are public).
 - `WEAVIATE_HTTP_PORT` / `WEAVIATE_GRPC_PORT` / `EMBEDDING_PORT` /
   `RERANKER_PORT` — loopback host ports (defaults 8080/50051/8001/8002).
 - `MODEL_GATEWAY_MODEL` — gateway model (default `Qwen/Qwen3-0.6B-Instruct`).
 
-The app container receives the documented service seam variables
-(`WEAVIATE_HTTP_URL`, `WEAVIATE_GRPC_URL`, `EMBEDDING_BASE_URL`,
-`RERANKER_BASE_URL`, `RETRIEVAL_PROFILE=lexical-baseline-v1`). They are inert
-today (`Settings` ignores unknown variables) and become live with F006/F009.
+The app container receives the service seam variables (`WEAVIATE_HTTP_URL`,
+`WEAVIATE_GRPC_URL`, `EMBEDDING_BASE_URL`, `RERANKER_BASE_URL`,
+`RETRIEVAL_PROFILE=lexical-baseline-v1`). They are inert today (`Settings`
+ignores unknown variables) and become live when the semantic profile is
+selected.
 
 ## Network and volume design
 
@@ -192,9 +148,8 @@ today (`Settings` ignores unknown variables) and become live with F006/F009.
 
 ## Readiness order and `demo-ready` gates
 
-Readiness order per architecture/02: embeddings → reranker → Weaviate →
-collection/schema → chunks indexed → fingerprint match → app service →
-smoke queries.
+Readiness order: embeddings → reranker → Weaviate → collection/schema →
+chunks indexed → fingerprint match → app service → smoke queries.
 
 `compose.yaml` encodes the ordering with real health endpoints and
 `depends_on: condition: service_healthy` — there are **no fixed sleeps**
@@ -228,12 +183,10 @@ anywhere in the stack:
 8. one smoke query through the container CLI must return an `ANSWERED`
    disposition.
 
-**Contract for later packets:** collection provisioning, chunk indexing, and
-the schema/index fingerprint equality check landed in **F006** (the
-`healthcare-rag index` operator commands below; `make demo-index` now runs
-the reconcile pipeline). `demo-ready` gate 7 (count equality) and the
-fingerprint-equality extension are owned by **F009**. The MCP/HTTP health
-endpoint owned by **F011** will extend gate 1 with an HTTP readiness probe.
+Collection provisioning, chunk indexing, and the schema/index fingerprint
+equality check live in the `healthcare-rag index` operator commands below;
+`make demo-index` runs the full pipeline. The MCP `health()` tool provides
+the same readiness view over the MCP surface.
 
 ## Failure rules
 
@@ -252,66 +205,29 @@ endpoint owned by **F011** will extend gate 1 with an HTTP readiness probe.
   with `make demo-reset && make demo-up && make demo-index`.
 - The TEI services are fully offline (`HF_HUB_OFFLINE=1`, local ONNX mounts):
   no runtime model downloads, no HF token needed. The optional model gateway
-  downloads its model at first boot into the `model-cache` volume
-  (observed ≈10 min on first boot for the old two-model download, 2026-08-23);
-  later starts reach all-healthy in ≈2.5 min.
+  downloads its model at first boot into the `model-cache` volume.
 - Model services run with `--max-batch-tokens 4096` and an 8 GB memory
   limit: the TEI CPU warmup forward pass at 16k batch tokens exceeded 4 GB
   (cgroup OOM, observed during validation) and even spiked past 8 GB at
   16k; 4096 tokens is far above the ~512-token chunks the corpus uses.
 - GPU profile uses the same 4096-token cap (float16 on GPU keeps headroom).
 
-## Measured evidence (F005, 2026-08-23)
+## Performance notes (measured 2026-08-23 on the live stack)
 
-Hardware: AMD/Intel x86_64, 4× NVIDIA (0/1/3 = RTX 3090, 2 = RTX 4090),
-Docker 29.5.2, Compose v2.33.0, Linux 7.0.11-arch1-1.
-
-CPU profile (TEI `cpu-1.9.3`, float32, ONNX embedding + gte reranker) — warm
-service, measured on the live stack:
-
-| Call | min | median | max |
-| --- | --- | --- | --- |
-| `POST /embed` (1 query × batch 4, 1024-dim) | 0.143 s | 0.186 s | 0.268 s |
-| `POST /rerank` (1 query × 12 docs, top_n=6) | 1.802 s | 1.997 s | 2.454 s |
-| app CLI smoke query (container exec) | 0.606 s | 0.678 s | 0.709 s |
-
-Container RAM/CPU (idle-ish, `docker stats`):
-
-| Container | RAM | CPU |
-| --- | --- | --- |
-| weaviate | 33 MiB / 2 GiB | 0.04 % |
-| embedding-service (ONNX) | 4.6 GiB / 8 GiB | 0.09 % |
-| reranker-service (gte) | 475 MiB / 8 GiB | 0.29 % |
-| healthcare-rag-service | 48 MiB / 512 MiB | 0.00 % |
-
-Notes:
+- `POST /embed` (1 query × batch 4, 1024-dim): median 0.186 s.
+- `POST /rerank` (1 query × 12 docs, top_n=6): median ~2.0 s (scales with
+  document count: 0.52 s for 3 docs).
+- App CLI smoke query (container exec): median 0.68 s.
+- Embedding container RSS stays high (4.6 GiB) — the 8 GiB limit is required.
 - The ONNX embedding path is ~4× faster than the earlier safetensors attempt
   (0.19 s vs 0.77 s single call) and loads with **no runtime download**.
-- Rerank latency scales with document count (0.52 s for 3 docs, ~2 s for 12).
-- Embedding container RSS stays high (4.6 GiB) — the 8 GiB limit is required.
-
-GPU profile (TEI CUDA `1.9.3`, float16, safetensors via Candle) — verified on
-GPU 2 (RTX 4090, 2.3 GiB free VRAM at test time) on 2026-08-23:
-
-| Call | Latency | Notes |
-| --- | --- | --- |
-| `POST /embed` (1 query, 1024-dim, fp16) | 0.271 s | cosine sim vs CPU fp32 = 0.999996 (same weights) |
-
-The GPU profile serves the **safetensors** revision (not the ONNX export): the
-TEI CUDA image has no ORT/ONNX backend, so the ONNX artifact used by the CPU
-profile cannot load on GPU (verified 2026-08-23: "Could not start a suitable
-backend"). The CUDA image downloads the pinned safetensors revision once at
-first boot into the `model-cache` volume. Outputs match the CPU profile
-(cosine sim ≥ 0.9999); the only differences are dtype (float16 vs float32)
-and the one-time first-boot download.
-
-Host GPU reality: the four GPUs are occupied by a llama-server tensor-split
-across all devices (free VRAM at spike time: GPU0 114 MiB, GPU1 1158 MiB,
-GPU2 2344 MiB, GPU3 1086 MiB). A single 0.6B fp16 model fits on GPU 2
-(verified above), but two model services cannot both fit concurrently with
-llama-server, so a full `demo-up-gpu` run may need to stop that process first
-on this host. `compose.gpu.yaml` is digest-pinned, config-validated, and uses
-the same model pins and health contract as the CPU profile.
+- GPU profile serves the **safetensors** revision (the TEI CUDA image has no
+  ORT/ONNX backend, so the ONNX artifact cannot load on GPU); outputs match
+  the CPU profile (cosine sim ≥ 0.9999), dtype aside (fp16 vs fp32).
+- Host GPU reality: the four GPUs are occupied by a llama-server tensor-split
+  across all devices; a single 0.6B fp16 model fits on one GPU, but two model
+  services cannot both fit concurrently with llama-server, so a full
+  `demo-up-gpu` run may need to stop that process first on this host.
 
 ## Security stance
 
@@ -325,14 +241,15 @@ the same model pins and health contract as the CPU profile.
   `.env` at runtime if ever needed.
 - `scripts/check_secrets.py` runs in the release gate; no secrets are
   present in compose, Dockerfile, or demo scripts.
-- No raw query/evidence text is logged: the app logs content-free metadata
-  (architecture/02), `demo-ready` prints dispositions and fingerprints only.
+- No raw query/evidence text is logged: the app logs content-free metadata,
+  `demo-ready` prints dispositions and fingerprints only.
 
 ## Diagnostics: doctor, index, service smoke, compare
 
-All diagnostics are read-only, never touch the network, and emit metadata
-only — no raw queries, prompts, evidence text, secrets, provider responses,
-or stack traces ever cross the process boundary.
+All diagnostics are read-only, never touch the network (the one bounded
+exception is the fail-soft Weaviate readiness probe under the semantic
+profile), and emit metadata only — no raw queries, prompts, evidence text,
+secrets, provider responses, or stack traces ever cross the process boundary.
 
 ### Commands
 
@@ -346,17 +263,14 @@ or stack traces ever cross the process boundary.
 
 `index status` and `doctor` share one serializer (`healthcare_rag.cli.health`):
 for the lexical runtime the index state is fully determined by the packaged
-corpus, so there is deliberately no second payload shape. Reranked
-comparison output is a documented extension point of the eval compare
-contract and lands with the reranking adapter (F010 bake-off); nothing in
-the current surface changes when it does.
+corpus, so there is deliberately no second payload shape.
 
 ### Health schema (`schema_version: "1.0"`)
 
 The payload mirrors the final outcome-envelope convention: a string
 `schema_version` (`"1.0"`), strict validation (unknown fields, wrong types,
 and wrong versions are rejected — see `parse_health_payload`), and an
-exhaustive field list. The pre-F016 payload used an integer `schema_version:
+exhaustive field list. An earlier payload used an integer `schema_version:
 1`; nothing consumed it, and it is replaced by the versioned string.
 
 | Field | Meaning | Source |
@@ -370,17 +284,18 @@ exhaustive field list. The pre-F016 payload used an integer `schema_version:
 | `index_fingerprint` | index-construction digest | manifest |
 | `service` | name, application version, envelope schema version, status | `importlib.metadata` + envelope constant |
 | `products` | per-product `chunk_count`, `source_revision`, `source_sha256` | corpus manifest (no text) |
-| `index` | backend (`local-bm25`), status, and the truthful Weaviate state for this build (`connected: false`, `object_count: null`, fixed note) | build truth |
+| `index` | runtime backend (`local-bm25` or `weaviate-hybrid`), readiness, and the truthful Weaviate state: `connected` + `object_count` from the bounded fail-soft probe under the semantic profile, or the lexical-profile note | profile + bounded probe |
 | `model` | generator kind and readiness (`ready`/`configured`/`unconfigured`) | `Settings().generator`; credentials never reported |
 | `readiness` | derived stage checks (corpus/index/model) and the `ready` verdict | derived |
 
-The active profile is reported from Settings at runtime: today
-`RETRIEVAL_PROFILE=lexical-baseline-v1` (the only profile with an adapter).
-Selecting an unimplemented vocabulary profile fails closed with a
-content-free error (exit 2) — diagnostics never silently fall back to a
-different profile. A missing or stale corpus degrades the corpus/index
-stages (`prepared: false`, `readiness.ready: false`) while profile and model
-stay truthful.
+The active profile is reported from Settings at runtime: the compose stack
+pins `RETRIEVAL_PROFILE=lexical-baseline-v1`, while the code default is
+`weaviate-hybrid-reranked-v1` (the semantic profile, which requires the live
+stack). Selecting an unimplemented profile fails closed with a content-free
+error (exit 2) — diagnostics never silently fall back to a different
+profile. A missing or stale corpus degrades the corpus/index stages
+(`prepared: false`, `readiness.ready: false`) while profile and model stay
+truthful.
 
 ### CLI/MCP parity
 
@@ -388,11 +303,11 @@ stay truthful.
 the same authority and are proven to agree in
 `tests/contract/test_cli_mcp_parity.py::TestHealthParity`: active profile
 label, `schema_version`, application version, product scope, model
-readiness, and the truthful Weaviate absence. The CLI side reads the active
+readiness, and the truthful Weaviate state. The CLI side reads the active
 profile from Settings; the MCP adapter reports the composition-root-owned
 accepted profile. When the runtime default profile changes, the CLI doctor
 reports it automatically and the parity test is the tripwire that forces
-the MCP adapter (wired by the adapter wave) to follow.
+the MCP adapter to follow.
 
 ### Privacy guarantees (verified by `tests/contract/test_diagnostics_privacy.py`)
 
@@ -445,19 +360,13 @@ diagnostics run inside the demo container:
 `docker compose exec -T healthcare-rag-service healthcare-rag doctor
 --format json`.
 
-## Environment record (2026-08-23 validation)
-
-Docker 29.5.2, Compose v2.33.0, Linux 7.0.11-arch1-1, CPU x86_64,
-NVIDIA RTX 3090 ×3 + RTX 4090 (GPU override validated for config; full GPU
-run is a demo-time operation — see measured evidence above).
-
-## Weaviate index (F006)
+## Weaviate index
 
 The Weaviate stack is a **rebuildable index over the canonical evidence
 corpus** — never a source of truth. One collection (`MonographEvidence`)
-holds the 173 canonical chunks (lipitor 119 + metformin 54) with
-caller-supplied vectors (no automatic vectorizer), a deterministic product
-filter, and stable object identity.
+holds the 617 canonical chunks (lipitor 119 + metformin 54 + luxturna 444)
+with caller-supplied vectors (no automatic vectorizer), a deterministic
+product filter, and stable object identity.
 
 ### Collection schema
 
@@ -497,7 +406,7 @@ Host (loopback dev endpoints; the compose stack publishes
 
 ```bash
 uv run python -m healthcare_rag.ingestion.cli index manifest   # deterministic pre-build view
-uv run python -m healthcare_rag.ingestion.cli index build      # embed 173 chunks, write manifest
+uv run python -m healthcare_rag.ingestion.cli index build      # embed 617 chunks, write manifest
 uv run python -m healthcare_rag.ingestion.cli index reconcile --manifest artifacts/weaviate-index/manifest.json
 uv run python -m healthcare_rag.ingestion.cli index health --manifest artifacts/weaviate-index/manifest.json
 ```
@@ -517,7 +426,7 @@ Environment variables (host defaults shown; the container overrides them):
 - `EMBEDDING_BASE_URL` (default `http://127.0.0.1:8001`)
 - `DATA_DIR` / `DOCS_DIR` (defaults: checkout `corpus/` and `corpus/sources/`)
 
-`make demo-index` now runs the full pipeline: the F005 corpus check, then
+`make demo-index` runs the full pipeline: the corpus check, then
 `index build` + `index reconcile` + `index health` (fail-closed; the health
 snapshot must report `ready: true`). Repair a drifted/tampered index with
 `make demo-reset && make demo-up && make demo-index`.
@@ -526,9 +435,9 @@ snapshot must report `ready: true`). Repair a drifted/tampered index with
 
 The runtime builds its retriever through the retrieval profile seam
 (`RETRIEVAL_PROFILE` → `Settings.build_retrieval_profile` →
-`ApplicationRuntime.start`). The product default is the semantic profile
-with semantic safety enabled; the lexical profile remains the comparison
-baseline and the explicit-degradation path:
+`ApplicationRuntime.start`). The code default is the semantic profile with
+semantic safety enabled; the compose stack pins the lexical profile, which
+remains the comparison baseline and the explicit-degradation path:
 
 - `weaviate-hybrid-reranked-v1` — **the default**: one hybrid
   (BM25F + dense) Weaviate search per ranked query (original mandatory and
@@ -567,38 +476,15 @@ reviewed route bank (`configs/safety/examples-dev.yaml` in the checkout;
 `SAFETY_EXAMPLES_PATH` in packaged runtimes). With the flag off, the
 deterministic-only policy is used unchanged.
 
-### Measured promotion evidence (hybrid vs lexical)
-
-Measured with `scripts/compare_hybrid_vs_lexical.py` on the frozen datasets
-(dev `retrieval-dev.yaml`, holdout v1, blind holdout v2) against the live
-stack; profile `weaviate-hybrid-reranked-v1` fingerprint
-`9183f5bdc7d68b9f…`, index manifest fingerprint `ba44e840ef9bd964…`
-(recorded per-run in `artifacts/evals/hybrid-compare-final/`):
-
-| dataset (cases) | metric | lexical | hybrid | delta |
-| --- | --- | --- | --- | --- |
-| dev (16) | hit@1 / MRR / nDCG@5 | 0.625 / 0.765 / 0.823 | 0.813 / 0.896 / 0.923 | +0.19 / +0.13 / +0.10 |
-| dev (16) | critical misses / targets | 0 / 15 | 0 / 15 | 0 / 0 |
-| holdout v1 (6) | hit@1 / MRR / nDCG@5 | 0.000 / 0.200 / 0.253 | 0.333 / 0.437 / 0.481 | +0.33 / +0.24 / +0.23 |
-| holdout v1 (6) | critical misses / targets | 3 / 3 | 2 / 4 | −1 / +1 |
-| holdout v2 (23) | hit@1 / MRR / nDCG@5 | 0.348 / 0.444 / 0.459 | 0.522 / 0.653 / 0.703 | +0.17 / +0.21 / +0.24 |
-| holdout v2 (23) | critical misses / targets | 10 / 13 | 3 / 20 | −7 / +7 |
-
-Decision: **promote hybrid** — independent semantic gain on both holdouts
-(strict aggregate gains on hit@1/hit@3/hit@5/MRR/nDCG@5), zero per-case
-critical-evidence regressions on all three datasets, zero previously passing
-case regressions, dev hard gates pass. Warm latency (measured, not a veto):
-hybrid median 77-280 ms/query (1 embedding call + 1 hybrid search per
-ranking call; 1-4 ranking calls per query) vs lexical 1-2 ms — the semantic
-runtime exceeds the 25 ms/query comparison budget by design (network +
-embedding); the lexical profile remains the explicit low-latency path.
-
 ### Failure contracts (fail closed)
 
-- **Service unavailable / auth-status** — SDK and HTTP failures map to typed
-  errors (`WeaviateUnavailableError`, `WeaviateAuthError`) at the adapter
-  boundary; the query path maps everything to `RetrievalUnavailable` so the
-  app abstains with a stable reason code.
+- **Service unavailable / auth-status** — known SDK/network/status failures
+  (SDK connection errors, HTTP status errors incl. 401/403, timeouts) map to
+  typed errors (`WeaviateUnavailableError`, `WeaviateAuthError`) at the
+  adapter boundary; the query path maps typed failures to
+  `RetrievalUnavailable` so the app abstains with a stable reason code.
+  Unknown exceptions (programming defects) propagate unchanged — they are
+  never misreported as an outage.
 - **Stale schema / index** — a live collection whose minimal schema hash
   differs, or whose object count disagrees with the manifest, is never
   served: the adapter's `open()` raises, and `reconcile` refuses.
