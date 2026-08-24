@@ -17,16 +17,13 @@ It is the bounded structured-rewrite contract (see
 architecture/05): construction removes bag-of-words duplicates and rejects
 output that changes the product, introduces personal data, dosage/treatment
 advice, or instruction-like content, drops the source frame, or exceeds the
-bounded budgets — so a provider can never smuggle authority-changing wording
+bounded budgets — so a rewrite can never smuggle authority-changing wording
 past the boundary. The ``original`` field is always present and is the
-highest-weighted query by construction; the deterministic planner remains the
-mandatory fallback and ablation leg.
+highest-weighted query by construction; the deterministic planner is the only
+rewrite implementation.
 
 ``RewriterConfig`` is the validated, fingerprinted configuration contract of
-the optional semantic rewriter. (The seed port placed it in
-``retrieval/profiles.py``; F008 re-homes it here because ``profiles.py`` is
-outside the F008 exclusive path lock. The retrieval profile vocabulary
-itself is unchanged.) Every limit is validated against the reviewed caps
+the deterministic rewriter. Every limit is validated against the reviewed caps
 declared in this module so a config can never widen an unreviewed bound.
 
 ``QueryRewriter`` is the internal protocol below the application ports that
@@ -532,26 +529,15 @@ RewriterProvider = Literal["none", "openai"]
 
 
 class RewriterConfig(StrictModel):
-    """Configuration contract for the optional semantic query rewriter.
+    """Configuration contract for the deterministic query rewriter.
 
-    The structured rewriter is an opt-in, settings-gated provider path: the
-    default runtime selects the deterministic fallback only, and the factory
-    never links a provider SDK unless the provider is selected and the SDK is
-    linked in the build (see ``adapters/retrieval/query_rewriter`` — in the
-    F008 state the provider channel is configured-not-runnable because the
-    SDK import is confined out of the build by Import Linter). Every limit is
-    validated against the reviewed caps of the rewrite schema (declared in
-    this module) so a config can never widen an unreviewed bound, and the
-    ``fingerprint`` digests every material option (provider, model,
-    temperature, timeout, channel limits, prompt/schema/validation versions)
-    so any reviewed change is visible without re-deriving it. The
-    adapter-level reproducibility identity additionally covers the prompt
-    bytes and the schema/validation versions (see
-    ``adapters/retrieval/query_rewriter.rewriter_fingerprint``).
-
-    Relocated from ``retrieval/profiles.py`` (the P006 seed location) because
-    the F008 exclusive path lock does not include ``profiles.py``; the
-    retrieval profile vocabulary itself is untouched.
+    The runtime always uses the deterministic rewriter (the original query is
+    mandatory and highest weighted; channel limits bound the expansion).
+    Every limit is validated against the reviewed caps of the rewrite schema
+    (declared in this module) so a config can never widen an unreviewed
+    bound, and the ``fingerprint`` digests every material option (channel
+    limits, prompt/schema/validation versions) so any reviewed change is
+    visible without re-deriving it.
     """
 
     schema_version: Literal[1] = 1

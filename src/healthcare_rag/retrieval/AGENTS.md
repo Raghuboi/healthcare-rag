@@ -14,7 +14,7 @@ ports:
 - `fusion.py`: `reciprocal_rank_fusion` - the single RRF primitive.
 - `candidates.py`: `CandidateHit`, `FusedCandidate`, `RerankedCandidate`, model/index identity types - frozen candidate and identity contracts with finite/bounded score validation.
 - `profiles.py`: `LexicalBaselineProfileV1`, `WeaviateHybridRerankedProfileV1`, `RetrievalProfile`, `EmbeddingClient` - named, fingerprinted retrieval profile vocabulary (ADR-0006); the weaviate profile is a configuration contract only (no adapter exists).
-- `query_rewriting.py`: `QueryRewrite`, `QueryRewriter`, `StructuredQueryRewrite`, `RewriteReason`, `SemanticQueryRewriter`, `rewrite_rejection_reason`, `RewriterConfig` - bounded structured query rewrite values, the full typed rewrite schema (original mandatory, bounded channels, duplicate removal, product/personal/dosage/instruction/source-frame rejection), the internal rewriter protocols, and the validated, fingerprinted configuration contract of the optional semantic rewriter (provider-gated; limits pinned to the reviewed schema caps).
+- `query_rewriting.py`: `QueryRewrite`, `QueryRewriter`, `StructuredQueryRewrite`, `RewriteReason`, `SemanticQueryRewriter`, `rewrite_rejection_reason`, `RewriterConfig` - bounded structured query rewrite values, the full typed rewrite schema (original mandatory, bounded channels, duplicate removal, product/personal/dosage/instruction/source-frame rejection), the internal rewriter protocols, and the validated, fingerprinted configuration contract of the deterministic rewriter (limits pinned to the reviewed schema caps).
 - `reranking.py`: `RerankScore`, `apply_rerank_scores`, `CandidateReranker`, `RerankClient` - identity-preserving reranking contracts and protocols.
 
 ## Rules
