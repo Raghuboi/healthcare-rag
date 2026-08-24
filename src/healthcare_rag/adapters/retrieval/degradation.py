@@ -5,10 +5,15 @@ reviewable configuration, not scattered literals. This module owns the
 :class:`DegradationConfig` contract and its loader (``configs/retrieval/degradation.yaml``
 in the checkout, or ``DEGRADATION_CONFIG`` when set):
 
-- ``request_budget_seconds`` — the total per-request time budget applied by
+- ``policy_budget_seconds`` / ``retrieval_budget_seconds`` /
+  ``generation_budget_seconds`` — per-stage time budgets applied by
   :class:`healthcare_rag.application.service.RagApplicationService`
-  (``asyncio.timeout``); no request waits longer than this, so connect/read
-  retry chains can never stack into an unbounded wait;
+  (``asyncio.timeout`` per stage); an expired stage abstains with the typed
+  error of that stage;
+- ``request_budget_seconds`` — the total per-request time budget applied by
+  the same service around the whole pipeline; no request waits longer than
+  this, so connect/read retry chains can never stack into an unbounded
+  wait;
 - ``retry`` — the bounded transient-retry budget (attempts, jittered
   exponential backoff caps) used by the retrieval adapter for *idempotent,
   transient* failures only (never schema, auth, or malformed-output
@@ -44,12 +49,17 @@ _DEFAULT_CONFIG_PATH = (
     Path(__file__).resolve().parents[3] / "configs" / "retrieval" / "degradation.yaml"
 )
 
-#: Built-in defaults applied when no config file is present. The total
-#: request budget sits above the warm hybrid query latency (measured
-#: median 77-280 ms/query) with headroom for bounded retries, and below the
-#: single Weaviate call timeout so the budget, not the SDK, is the outer
-#: bound of a request.
-DEFAULT_REQUEST_BUDGET_SECONDS = 90.0
+#: Built-in defaults applied when no config file is present. Stage budgets
+#: sit above each stage's SDK call timeout (weaviate_timeout_seconds default
+#: 8s < retrieval stage 10s) and the total budget bounds the whole request
+#: below the warm hybrid query latency with headroom for bounded retries
+#: (measured median 77-280 ms/query; the budget is an outer bound for
+#: degraded stacks, sized so a dead dependency produces a typed abstention
+#: in seconds, not a third of a demo).
+DEFAULT_POLICY_BUDGET_SECONDS = 3.0
+DEFAULT_RETRIEVAL_BUDGET_SECONDS = 10.0
+DEFAULT_GENERATION_BUDGET_SECONDS = 10.0
+DEFAULT_REQUEST_BUDGET_SECONDS = 20.0
 DEFAULT_RETRY_MAX_ATTEMPTS = 2
 DEFAULT_RETRY_BASE_DELAY_SECONDS = 0.2
 DEFAULT_RETRY_MAX_DELAY_SECONDS = 1.0
@@ -81,22 +91,53 @@ class RetryBudget(StrictModel):
 
 
 class DegradationConfig(StrictModel):
-    """Validated request budgets and retry bounds (no degraded profile)."""
+    """Validated stage/total request budgets and retry bounds (no degraded profile).
+
+    ``policy_budget_seconds`` / ``retrieval_budget_seconds`` /
+    ``generation_budget_seconds`` bound each pipeline stage, and
+    ``request_budget_seconds`` bounds the whole request. The invariant
+    ``stage budget <= total budget`` is validated here so an invalid
+    combination fails closed before any request runs.
+    """
 
     schema_version: int = Field(default=1, ge=1, le=1)
     kind: str = "degradation-config-v1"
+    policy_budget_seconds: float = Field(default=DEFAULT_POLICY_BUDGET_SECONDS, gt=0, le=600.0)
+    retrieval_budget_seconds: float = Field(
+        default=DEFAULT_RETRIEVAL_BUDGET_SECONDS, gt=0, le=600.0
+    )
+    generation_budget_seconds: float = Field(
+        default=DEFAULT_GENERATION_BUDGET_SECONDS, gt=0, le=600.0
+    )
     request_budget_seconds: float = Field(default=DEFAULT_REQUEST_BUDGET_SECONDS, gt=0, le=600.0)
     retry: RetryBudget = Field(default_factory=RetryBudget)
 
-    @field_validator("request_budget_seconds")
+    @field_validator(
+        "policy_budget_seconds",
+        "retrieval_budget_seconds",
+        "generation_budget_seconds",
+        "request_budget_seconds",
+    )
     @classmethod
     def _finite_budget(cls, value: float) -> float:
         """Reject non-finite budgets before they reach ``asyncio.timeout``."""
         import math
 
         if not math.isfinite(value):
-            raise ValueError("request_budget_seconds must be finite")
+            raise ValueError("budgets must be finite")
         return value
+
+    @model_validator(mode="after")
+    def _stage_budgets_within_total(self) -> DegradationConfig:
+        """Require every stage budget to fit inside the total budget."""
+        for name in ("policy", "retrieval", "generation"):
+            stage = getattr(self, f"{name}_budget_seconds")
+            if stage > self.request_budget_seconds:
+                raise ValueError(
+                    f"{name}_budget_seconds ({stage}) must not exceed "
+                    f"request_budget_seconds ({self.request_budget_seconds})"
+                )
+        return self
 
 
 DEGRADATION_ADAPTER: TypeAdapter[DegradationConfig] = TypeAdapter(DegradationConfig)
@@ -151,7 +192,10 @@ def load_degradation_config(path: Path | None = None) -> DegradationConfig:
 
 
 __all__ = [
+    "DEFAULT_GENERATION_BUDGET_SECONDS",
+    "DEFAULT_POLICY_BUDGET_SECONDS",
     "DEFAULT_REQUEST_BUDGET_SECONDS",
+    "DEFAULT_RETRIEVAL_BUDGET_SECONDS",
     "DegradationConfig",
     "RetryBudget",
     "load_degradation_config",

@@ -10,12 +10,13 @@ the retrieval vocabulary (:data:`healthcare_rag.retrieval.profiles.PROFILE_IDS`)
 The default ``weaviate-hybrid-v1`` is the primary semantic runtime
 (BM25F + dense via Weaviate, fused with the same weighted RRF, semantic
 safety enabled); ``lexical-baseline-v1`` maps to the accepted planned-BM25
-runtime and remains the comparison baseline and explicit-degradation path.
-The strict, discriminated configuration types below (safety, generator/model,
-and the retrieval profiles) validate incompatible combinations before any
-I/O, and :meth:`Settings.build_retrieval_profile`,
-:meth:`Settings.build_generator_config`, and :meth:`Settings.build_safety_config`
-are the only ways the composition root reads them. :meth:`Settings.build_weaviate_index_config`
+runtime and remains available only as a developer comparison profile — the
+application never switches to it automatically during failure. The strict,
+discriminated configuration types below (safety, generator/model, and the
+retrieval profiles) validate incompatible combinations before any I/O, and
+:meth:`Settings.build_retrieval_profile`, :meth:`Settings.build_generator_config`,
+and :meth:`Settings.build_safety_config` are the only ways the composition
+root reads them. :meth:`Settings.build_weaviate_index_config`
 maps the flat endpoint settings onto the adapter's index configuration, and
 :meth:`Settings.weaviate_manifest` loads and strictly validates the pinned
 index manifest (``WEAVIATE_INDEX_MANIFEST``) when one is configured — the
@@ -44,20 +45,15 @@ from healthcare_rag.ingestion.weaviate_index import (
 )
 from healthcare_rag.retrieval.candidates import (
     EmbeddingModelIdentity,
-    RerankerModelIdentity,
     VectorIndexIdentity,
 )
 from healthcare_rag.retrieval.profiles import (
     LexicalBaselineProfileV1,
     ProfileId,
     RetrievalProfile,
-    WeaviateHybridRerankedProfileV1,
+    WeaviateHybridProfileV1,
 )
 from healthcare_rag.retrieval.query_planning import ORIGINAL_WEIGHT
-from healthcare_rag.retrieval.reranking import (
-    RERANKER_MODEL_ID,
-    RERANKER_MODEL_REVISION,
-)
 from healthcare_rag.safety.intents import SemanticIntent
 from healthcare_rag.safety.semantic import (
     SemanticClassifierModel,
@@ -227,7 +223,7 @@ class Settings(BaseSettings):
     weaviate_grpc_url: str = "127.0.0.1:50051"
     embedding_base_url: str = "http://127.0.0.1:8001"
     weaviate_collection: str = COLLECTION_NAME
-    weaviate_timeout_seconds: float = Field(default=60.0, gt=0)
+    weaviate_timeout_seconds: float = Field(default=8.0, gt=0)
     weaviate_max_retries: int = Field(default=3, ge=0, le=10)
     weaviate_index_manifest: Path | None = None
     # Profile tuning (dev-tuned, locked by the promotion evidence): hybrid
@@ -296,27 +292,26 @@ class Settings(BaseSettings):
         ``lexical-baseline-v1`` maps every material tuning setting onto the
         accepted planned-BM25 profile; the planner fingerprint is included so
         the profile identity covers the reviewed planner tables.
-        ``weaviate-hybrid-v1`` maps the pinned model identities
-        (embedding and reranker pins from the compose stack), the vector
-        index identity, the dev-tuned hybrid settings, and the weighted-RRF
-        constants (original weight 1.0, variant weight configurable). The
-        index identity does not pin the built-index digest here: the runtime
-        verifies the live index against the manifest (see
-        :meth:`weaviate_manifest`) and eval reports record the manifest
-        fingerprint, so a re-indexed collection is visible without deriving
-        the digest in settings.
+        ``weaviate-hybrid-v1`` maps the pinned embedding model identity,
+        the vector index identity, the dev-tuned hybrid settings, and the
+        weighted-RRF constants (original weight 1.0, variant weight
+        configurable). The index identity does not pin the built-index
+        digest here: the runtime verifies the live index against the
+        manifest (see :meth:`weaviate_manifest`) and eval reports record
+        the manifest fingerprint, so a re-indexed collection is visible
+        without deriving the digest in settings. The learned reranker is
+        deliberately absent from the shipped profile (measured ablation
+        showed a development top-1 regression); the rerank experiment
+        lives in ``scripts/measure_rerank.py``.
         """
         if self.retrieval_profile == "weaviate-hybrid-v1":
-            return WeaviateHybridRerankedProfileV1(
+            return WeaviateHybridProfileV1(
                 retrieval_limit=self.retrieval_limit,
                 embedding=EmbeddingModelIdentity(
                     model_id=EMBEDDING_MODEL_ID,
                     model_revision=EMBEDDING_MODEL_REVISION,
                     dimension=EMBEDDING_DIMENSION,
                     normalize_embeddings=True,
-                ),
-                reranker=RerankerModelIdentity(
-                    model_id=RERANKER_MODEL_ID, model_revision=RERANKER_MODEL_REVISION
                 ),
                 index=VectorIndexIdentity(
                     index_name="monograph_evidence",
@@ -327,7 +322,6 @@ class Settings(BaseSettings):
                 bm25f_properties=self.bm25f_properties,
                 vector_threshold=self.hybrid_vector_threshold,
                 candidate_depth=self.hybrid_candidate_depth,
-                rerank_depth=self.retrieval_limit,
                 final_depth=self.retrieval_limit,
                 rrf_k=self.hybrid_rrf_k,
                 original_query_weight=ORIGINAL_WEIGHT,

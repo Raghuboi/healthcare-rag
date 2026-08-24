@@ -1190,12 +1190,12 @@ async def run_suite(
             # touches this branch or the SDK.
             import importlib
 
-            from healthcare_rag.retrieval.profiles import WeaviateHybridRerankedProfileV1
+            from healthcare_rag.retrieval.profiles import WeaviateHybridProfileV1
 
             bootstrap = importlib.import_module("healthcare_rag.bootstrap")
             build_weaviate_retriever = bootstrap.build_weaviate_retriever
             profile = settings.build_retrieval_profile()
-            if not isinstance(profile, WeaviateHybridRerankedProfileV1):
+            if not isinstance(profile, WeaviateHybridProfileV1):
                 raise ValueError(
                     "backend 'semantic' requires retrieval_profile='weaviate-hybrid-v1'"
                 )

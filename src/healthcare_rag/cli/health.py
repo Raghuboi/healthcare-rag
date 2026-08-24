@@ -12,9 +12,9 @@ responses, secrets, or stack traces. The one bounded network touch is the
 fail-soft semantic-stack readiness probe used when the semantic hybrid
 profile is active (short timeouts, single retry, never raises): Weaviate
 connectivity, collection schema identity, object count vs the corpus
-manifest, the embedding service identity, and the reranker service
-identity. Any probe failure degrades to a content-free ``false`` state so
-diagnostics stay usable during an outage (fail closed, never raises).
+manifest, and the embedding service identity. Any probe failure degrades
+to a content-free ``false`` state so diagnostics stay usable during an
+outage (fail closed, never raises).
 
 The active retrieval profile is read from :class:`healthcare_rag.settings.Settings`
 (the composition root's configuration authority) and never from a literal:
@@ -24,7 +24,7 @@ If Settings itself is invalid (for example a vocabulary profile with no
 adapter yet), diagnostics fail closed with a content-free error instead of
 silently falling back to a different profile.
 
-Wire shape (``schema_version: "1.0"``):
+Wire shape (``schema_version: "1.1"``):
 
 - ``schema_version`` — this health contract's version, bumped only by a
   reviewed, cross-cutting wire change (mirrors the outcome envelope).
@@ -44,14 +44,14 @@ Wire shape (``schema_version: "1.0"``):
   (no text).
 - ``index`` — the runtime index backend, its readiness, and the truthful
   live semantic-stack state for this build: Weaviate connectivity, schema
-  identity, object count vs the corpus manifest, embedding-service
-  identity, and reranker-service identity (all fail-soft probes).
+  identity, object count vs the corpus manifest, and embedding-service
+  identity (all fail-soft probes).
 - ``model`` — the generator kind and readiness without disclosing secrets.
 - ``readiness`` — the derived stage checks (corpus, index, model). For the
   semantic profile the index stage requires the corpus AND the live
-  semantic stack (Weaviate connected, canonical schema, counts match,
-  embedding and reranker identities healthy); the lexical profile keeps
-  the corpus-only contract (eval/benchmark path).
+  semantic stack (Weaviate connected, canonical schema, counts match, and
+  the embedding identity healthy); the lexical profile keeps the
+  corpus-only contract (eval/benchmark path).
 
 Every text field in this schema is a fixed, reviewed string; no field can
 carry corpus or user content, so a parse of the payload is also a privacy
@@ -62,7 +62,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import time
 import urllib.error
 import urllib.request
@@ -87,12 +86,11 @@ from healthcare_rag.ingestion.weaviate_index import (
     WeaviateIndexConfig,
     WeaviateIndexManager,
 )
-from healthcare_rag.retrieval.reranking import RERANKER_MODEL_ID, RERANKER_MODEL_REVISION
 from healthcare_rag.settings import Settings
 
 #: Public health-schema version; mirrors the outcome-envelope convention
 #: (string ``"1.0"``) and is bumped only by a reviewed wire change.
-HEALTH_SCHEMA_VERSION: Literal["1.0"] = "1.0"
+HEALTH_SCHEMA_VERSION: Literal["1.1"] = "1.1"
 
 #: Diagnostic backend label per implemented retrieval profile.
 _BACKEND_BY_PROFILE: dict[str, str] = {
@@ -109,13 +107,6 @@ _SMOKE_QUERY = "How should Lipitor be stored?"
 #: from its read-only mount path (compose.yaml ``embedding-service``), so the
 #: live ``/info`` reports the mount path. Both are pinned in this batch.
 _EMBEDDING_IDENTITIES = (EMBEDDING_MODEL_ID, "/models/qwen3-embedding")
-
-#: Reranker endpoint configuration channel. ``Settings`` has no reranker
-#: field (the reranker is a service-level dependency of the semantic
-#: profile), so the probe reads the same environment variable the compose
-#: stack passes to the app container (``RERANKER_BASE_URL``).
-_RERANKER_URL_ENV = "RERANKER_BASE_URL"
-_DEFAULT_RERANKER_URL = "http://127.0.0.1:8002"
 
 #: Bounded probe budget: short timeout and a single retry (the fail-soft
 #: readiness pattern; diagnostics never block on a dead service). 5s covers
@@ -173,13 +164,13 @@ class WeaviateInfo(StrictModel):
     """Truthful live semantic-stack state: probed when the semantic profile is active.
 
     Every field is the outcome of a bounded, fail-soft probe: an unreachable
-    service degrades to ``connected: false`` (or ``*_service: false``) with
-    a content-free note, never an exception. ``schema_matches`` is the
-    canonical-schema fingerprint equality (the live collection's minimal
-    config hash vs :class:`MonographEvidenceSchema`); ``counts_match`` is
-    the live object count vs the corpus manifest count; the embedding and
-    reranker fields report service health AND pinned identity (the same
-    pins the index manifest and compose stack use).
+    service degrades to ``connected: false`` (or ``embedding_service:
+    false``) with a content-free note, never an exception. ``schema_matches``
+    is the canonical-schema fingerprint equality (the live collection's
+    minimal config hash vs :class:`MonographEvidenceSchema`);
+    ``counts_match`` is the live object count vs the corpus manifest count;
+    the embedding field reports service health AND pinned identity (the
+    same pins the index manifest and compose stack use).
     """
 
     connected: bool = False
@@ -188,8 +179,6 @@ class WeaviateInfo(StrictModel):
     counts_match: bool | None = None
     embedding_service: bool = False
     embedding_model_id: str | None = None
-    reranker_service: bool = False
-    reranker_model_id: str | None = None
     note: str = "weaviate not active for the current profile"
 
 
@@ -232,9 +221,9 @@ class DegradationInfo(StrictModel):
     ``embedding``, and ``semantic_safety`` (the semantic classifier is
     hermetic unless an embedding service URL is configured, in which case
     that service failing degrades safety to the lowest authority — it never
-    answers). The reranker service is not composed by the runtime and is
-    therefore never reported here; ``make demo-ready`` covers its health.
-    All values are content-free metadata.
+    answers). The learned reranker is not part of the runtime or the stack
+    and is therefore never reported here. All values are content-free
+    metadata.
     """
 
     profile: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
@@ -264,12 +253,12 @@ class HealthPayload(StrictModel):
     ``evidence_count``, ``product_chunk_counts``) are kept byte-stable for the
     demo scripts and wheel smoke; every added key is metadata only.
     ``degradation`` is an additive, backward-compatible extension of the
-    ``1.0`` wire contract: the field carries a default, so payloads produced
-    before the extension still parse, and it reports profile + degraded
-    stages with content-free notes only.
+    ``1.0`` wire contract (still present in ``1.1``): the field carries a
+    default, so payloads produced before the extension still parse, and it
+    reports profile + degraded stages with content-free notes only.
     """
 
-    schema_version: Literal["1.0"] = HEALTH_SCHEMA_VERSION
+    schema_version: Literal["1.1"] = HEALTH_SCHEMA_VERSION
     profile: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
     semantic_safety_enabled: bool
     prepared: bool
@@ -294,7 +283,7 @@ class HealthPayload(StrictModel):
 class SmokePayload(StrictModel):
     """Content-free end-to-end probe result: disposition, reason, timing."""
 
-    schema_version: Literal["1.0"] = HEALTH_SCHEMA_VERSION
+    schema_version: Literal["1.1"] = HEALTH_SCHEMA_VERSION
     status: Literal["ok"] = "ok"
     disposition: str = Field(min_length=1)
     reason: str = Field(min_length=1)
@@ -349,20 +338,6 @@ def _model_info(settings: Settings) -> ModelInfo:
     )
 
 
-class RerankerProbe(StrictModel):
-    """Bounded, fail-soft reranker-service probe result (identity + health).
-
-    ``healthy`` requires both the TEI ``/health`` endpoint and the pinned
-    model identity (``model_id`` + ``model_sha`` from ``/info``). The probe
-    never raises: any failure degrades to ``healthy: false`` with a
-    content-free note.
-    """
-
-    healthy: bool
-    model_id: str | None = None
-    note: str
-
-
 def _bounded_get(url: str, timeout: float, max_retries: int) -> dict[str, object] | None:
     """One bounded GET returning parsed JSON, or ``None`` on any failure.
 
@@ -408,45 +383,6 @@ def _bounded_ok(url: str, timeout: float, max_retries: int) -> bool:
     return False
 
 
-def _probe_reranker(settings: Settings) -> RerankerProbe:
-    """Bounded, fail-soft reranker-service probe for the semantic profile.
-
-    Reads the service URL from ``RERANKER_BASE_URL`` (the compose stack's
-    configuration channel; ``Settings`` carries no reranker field). Verifies
-    ``/health`` and the pinned model identity on ``/info`` (model id AND
-    immutable revision); never raises — any failure degrades to
-    ``healthy: false`` with a content-free note.
-    """
-    base_url = os.environ.get(_RERANKER_URL_ENV, _DEFAULT_RERANKER_URL).rstrip("/")
-    timeout = min(settings.weaviate_timeout_seconds, _PROBE_TIMEOUT_SECONDS)
-    info = _bounded_get(f"{base_url}/info", timeout, _PROBE_MAX_RETRIES)
-    health_ok = _bounded_ok(f"{base_url}/health", timeout, _PROBE_MAX_RETRIES)
-    if info is None or not health_ok:
-        return RerankerProbe(
-            healthy=False,
-            note="reranker service unreachable (see docs/operations.md)",
-        )
-    model_id = info.get("model_id")
-    model_sha = info.get("model_sha")
-    if not isinstance(model_id, str) or not isinstance(model_sha, str):
-        return RerankerProbe(
-            healthy=False,
-            model_id=str(model_id) if model_id is not None else None,
-            note="reranker service /info carries no pinned model identity",
-        )
-    if model_id != RERANKER_MODEL_ID or model_sha != RERANKER_MODEL_REVISION:
-        return RerankerProbe(
-            healthy=False,
-            model_id=model_id,
-            note="reranker service model identity does not match the pinned revision",
-        )
-    return RerankerProbe(
-        healthy=True,
-        model_id=model_id,
-        note=f"reranker {model_id} ready",
-    )
-
-
 def _probe_weaviate(settings: Settings, expected_count: int | None) -> WeaviateInfo:
     """Bounded, fail-soft semantic-stack readiness probe for diagnostics.
 
@@ -456,8 +392,7 @@ def _probe_weaviate(settings: Settings, expected_count: int | None) -> WeaviateI
     content-free ``connected: false`` note so diagnostics stay usable
     during an outage (mirroring the fail-closed index health contract).
     The embedding service is healthy only when its reported identity is one
-    of the pinned identities; the reranker service must match its pinned
-    identity (see :func:`_probe_reranker`).
+    of the pinned identities.
     """
     if settings.retrieval_profile != "weaviate-hybrid-v1":
         return WeaviateInfo(
@@ -474,7 +409,6 @@ def _probe_weaviate(settings: Settings, expected_count: int | None) -> WeaviateI
         max_retries=_PROBE_MAX_RETRIES,
         collection=config.collection,
     )
-    reranker = _probe_reranker(settings)
     try:
         manager = WeaviateIndexManager(
             probe_config,
@@ -506,8 +440,6 @@ def _probe_weaviate(settings: Settings, expected_count: int | None) -> WeaviateI
         counts_match=counts_match,
         embedding_service=embedding_service,
         embedding_model_id=embedding_model_id,
-        reranker_service=reranker.healthy,
-        reranker_model_id=reranker.model_id,
     )
     if health.ready:
         return state.model_copy(
@@ -577,10 +509,10 @@ def build_health_payload(settings: Settings) -> HealthPayload:
 
     For the semantic profile the index stage is ready only when the corpus
     is prepared AND the live semantic stack passes (Weaviate connected,
-    canonical schema identity, object count == corpus manifest count,
-    embedding and reranker identities healthy) — a Weaviate outage yields
-    an explicit ``unprepared`` index stage, never a lexical fallback. The
-    lexical profile keeps the corpus-only index contract (eval/benchmark).
+    canonical schema identity, object count == corpus manifest count, and
+    the embedding identity healthy) — a Weaviate outage yields an explicit
+    ``unprepared`` index stage, never a lexical fallback. The lexical
+    profile keeps the corpus-only index contract (eval/benchmark).
     """
     profile = settings.build_retrieval_profile()
     model = _model_info(settings)
@@ -623,7 +555,6 @@ def build_health_payload(settings: Settings) -> HealthPayload:
             and weaviate.schema_matches is True
             and weaviate.counts_match is True
             and weaviate.embedding_service
-            and weaviate.reranker_service
         )
     else:
         index_ready = prepared

@@ -5,14 +5,17 @@
 # safety enabled). The stack below exists to serve that runtime:
 #   weaviate              canonical object/index storage (HTTP 8080 + gRPC 50051)
 #   embedding-service     Qwen3-Embedding-0.6B (ONNX export) via TEI (HTTP 8001)
-#   reranker-service      gte-multilingual-reranker-base via TEI (HTTP 8002)
 #   healthcare-rag-service  the packaged app wheel serving the long-running
 #                         OpenAI-compatible transport (loopback 8081); the
 #                         CLI stays available for one-shot queries via
 #                         `docker compose exec` (demo smoke uses it)
-#   model-gateway         OPTIONAL OpenAI-compatible generation endpoint (profile:
-#                         `model-gateway`); required only for OpenAI-compatible
-#                         query rewrite / adjudication demos.
+#   reranker-service      EXPERIMENTAL ONLY (compose profile
+#                         `rerank-experiment`): gte-multilingual-reranker-base
+#                         via TEI (HTTP 8002). The learned reranker is
+#                         measured but NOT shipped — it is not part of the
+#                         default stack, the app's dependencies, the app
+#                         environment, or the readiness gate. Start it only
+#                         to reproduce the ablation (`make rerank-experiment`).
 #
 # The lexical BM25 profile exists only as the eval/benchmark comparison
 # baseline; the product never falls back to it. A Weaviate outage yields
@@ -28,12 +31,12 @@
 name: healthcare-rag-demo
 
 # Network: services communicate over the default compose bridge network by
-# service name (weaviate, embedding-service, ...). The network has egress
-# because TEI downloads the reranker model from huggingface.co at first boot
-# (the embedding service is fully offline: ONNX mount + HF_HUB_OFFLINE=1).
-# The external security boundary is the loopback-only port publishing below,
-# never a 0.0.0.0 bind. There are no cross-project or host-network links.
-x-network-note: "default bridge; egress only for the reranker model download; loopback-only published ports"
+# service name (weaviate, embedding-service, ...). The default stack has NO
+# egress need: the embedding service is fully offline (ONNX mount +
+# HF_HUB_OFFLINE=1) and the reranker (the only model that downloads at boot)
+# is not started by default. The external security boundary is the
+# loopback-only port publishing below, never a 0.0.0.0 bind.
+x-network-note: "default bridge; no runtime egress in the default stack; loopback-only published ports"
 
 x-tei-healthcheck: &tei-healthcheck
   test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/health >/dev/null || exit 1"]
@@ -112,6 +115,12 @@ services:
           memory: 8g
 
   reranker-service:
+    # EXPERIMENTAL ONLY: the learned reranker is measured but not shipped.
+    # Not started by `docker compose up` / `make demo-up`; start it with
+    # `make rerank-experiment` (compose profile `rerank-experiment`) to
+    # reproduce the ablation in docs/evaluation.md. It is not part of the
+    # app's dependencies, environment, or readiness gate.
+    profiles: ["rerank-experiment"]
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3@sha256:ad950d30878eceb72aaf32024d26fa2b1d04a75304fa0b4776b49aa1941fea07
     command:
       - --model-id
@@ -166,40 +175,40 @@ services:
       WEAVIATE_HTTP_URL: http://weaviate:8080
       WEAVIATE_GRPC_URL: weaviate:50051
       EMBEDDING_BASE_URL: http://embedding-service:80
-      RERANKER_BASE_URL: http://reranker-service:80
     volumes:
       - ./configs/safety/examples-dev.yaml:/app/configs/safety/examples-dev.yaml:ro
     # Long-running product transport: the OpenAI-compatible HTTP server
-    # (healthcare-rag-http; /healthz, /v1/models, /v1/chat/completions).
-    # The server binds 0.0.0.0 INSIDE the container so the published port
-    # works; the loopback-only security boundary is the host port publish
-    # above (127.0.0.1:${HTTP_PORT:-8081}). One-shot queries and diagnostics
-    # run through `docker compose exec -T healthcare-rag-service
-    # healthcare-rag ...`; the MCP server (healthcare-rag-mcp) serves stdio
-    # / streamable HTTP for local development.
+    # (healthcare-rag-http; /livez, /healthz, /v1/models,
+    # /v1/chat/completions). The server binds 0.0.0.0 INSIDE the container
+    # so the published port works; the loopback-only security boundary is
+    # the host port publish above (127.0.0.1:${HTTP_PORT:-8081}). One-shot
+    # queries and diagnostics run through `docker compose exec -T
+    # healthcare-rag-service healthcare-rag ...`; the MCP server
+    # (healthcare-rag-mcp) serves stdio / streamable HTTP for local
+    # development.
     command: ["healthcare-rag-http", "--host", "0.0.0.0"]
     ports:
       - "127.0.0.1:${HTTP_PORT:-8081}:8081"
     stop_grace_period: 15s
     healthcheck:
-      # Gates on the doctor payload's derived readiness: for the semantic
-      # product profile, ready means corpus prepared AND the live semantic
-      # stack healthy (Weaviate connected, canonical schema, object count
-      # == corpus manifest, embedding + reranker identities).
-      test: ["CMD", "/usr/local/bin/app-healthcheck.sh"]
+      # Liveness only: the process is alive (no external probes on the
+      # async loop). Dependency-aware readiness is the doctor payload via
+      # `docker compose exec healthcare-rag doctor` and the /healthz
+      # endpoint — `make demo-ready` gates on it. python3 is always present
+      # in the runtime image (no curl dependency).
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8081/livez', timeout=3).status < 300 else 1)"]
       interval: 30s
-      timeout: 10s
+      timeout: 5s
       retries: 3
       start_period: 20s
     depends_on:
       weaviate:
         condition: service_healthy
-      # Primary profile readiness: the semantic stack (embedding + reranker)
-      # must be healthy before the app starts. No fixed sleeps anywhere; the
-      # compose engine waits on the real health endpoints.
+      # Primary profile readiness: the semantic stack (embedding) must be
+      # healthy before the app starts. No fixed sleeps anywhere; the
+      # compose engine waits on the real health endpoints. The experimental
+      # reranker is NOT a dependency of the shipped app.
       embedding-service:
-        condition: service_healthy
-      reranker-service:
         condition: service_healthy
     restart: unless-stopped
     deploy:
@@ -207,45 +216,6 @@ services:
         limits:
           cpus: "1.0"
           memory: 512m
-
-  model-gateway:
-    # Optional: OpenAI-compatible generation endpoint for query rewrite /
-    # adjudication demos. Heavy (~10 GB image, needs a GPU in practice).
-    # Enable with:  docker compose --profile model-gateway up -d
-    profiles: ["model-gateway"]
-    image: vllm/vllm-openai:v0.27.1@sha256:0a51ea5b4ae2dc5d81890e5173f54203d2a3ae0cfffe51b8fd2afd4391bfd967
-    command:
-      - --model
-      - ${MODEL_GATEWAY_MODEL:-Qwen/Qwen3-0.6B-Instruct}
-      - --served-model-name
-      - model-gateway
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8000"
-      - --max-model-len
-      - "8192"
-    ports:
-      - "127.0.0.1:8000:8000"
-    volumes:
-      - model-cache:/root/.cache/huggingface
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health >/dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 20
-      start_period: 300s
-    restart: unless-stopped
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-        limits:
-          cpus: "8.0"
-          memory: 16g
 
 volumes:
   weaviate-data:

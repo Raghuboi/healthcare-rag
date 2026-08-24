@@ -1,11 +1,15 @@
 """Thin OpenAI-compatible application transport (inbound HTTP adapter).
 
-The transport exposes the one product runtime over three minimal routes:
+The transport exposes the one product runtime over four minimal routes:
 
+- ``GET /livez`` — process liveness only: always 200 while the server is
+  up; performs NO external probes (the compose liveness check uses this).
 - ``GET /healthz`` — the same versioned readiness payload as
   ``healthcare-rag doctor`` (the payload builder is injected by the
   composition root; this adapter never imports settings, bootstrap, or the
-  CLI). Returns 200 when ``readiness.ready`` is true, 503 otherwise.
+  CLI). Returns 200 when ``readiness.ready`` is true, 503 otherwise. The
+  payload builder runs in a worker thread so its bounded dependency probes
+  never block the async server loop.
 - ``GET /v1/models`` — one stable model id
   (:data:`MODEL_ID`), never a dynamic catalog.
 - ``POST /v1/chat/completions`` — stateless: no server-side memory, no
@@ -29,6 +33,7 @@ and a health-payload callable, so tests substitute fakes freely.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -237,11 +242,26 @@ def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, o
         redoc_url=None,
     )
 
+    @app.get("/livez")
+    async def livez() -> Response:
+        """Process liveness: always 200, no external probes.
+
+        Used by the compose liveness healthcheck; dependency-aware
+        readiness lives on ``/healthz`` (and in the doctor payload that
+        ``demo-ready`` gates on).
+        """
+        return Response(status_code=200, content="ok")
+
     @app.get("/healthz")
     async def healthz() -> Response:
-        """Return the doctor readiness payload; 200 when ready, else 503."""
+        """Return the doctor readiness payload; 200 when ready, else 503.
+
+        The payload builder performs bounded, fail-soft dependency probes,
+        so it runs in a worker thread: a slow dependency must never block
+        the async server loop or delay chat requests.
+        """
         try:
-            payload = health_payload()
+            payload = await asyncio.to_thread(health_payload)
         except Exception as error:
             # Unexpected defects never escape the boundary: log the type
             # only, return one generic content-safe 500.

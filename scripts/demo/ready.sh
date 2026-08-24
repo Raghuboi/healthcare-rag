@@ -4,16 +4,17 @@
 # exits nonzero; there is no "empty schema acceptable" branch.
 #
 # Hard gates:
-#   1. all four services running and docker-healthy
+#   1. all three default-stack services running and docker-healthy
+#      (weaviate, embedding-service, healthcare-rag-service; the learned
+#      reranker is experimental-only and never part of this gate)
 #   2. embedding service /health + pinned model identity (TEI /info)
-#   3. reranker service /health + pinned model identity + revision (TEI /info)
-#   4. Weaviate /v1/.well-known/ready + pinned version fingerprint (/v1/meta)
-#   5. doctor payload inside the container: active profile ==
+#   3. Weaviate /v1/.well-known/ready + pinned version fingerprint (/v1/meta)
+#   4. doctor payload inside the container: active profile ==
 #      weaviate-hybrid-v1, semantic safety enabled, corpus prepared
-#   6. the live semantic stack per the doctor payload: Weaviate connected,
+#   5. the live semantic stack per the doctor payload: Weaviate connected,
 #      collection schema matches the canonical schema, object count ==
-#      corpus manifest count (617), embedding + reranker identities healthy
-#   7. three smoke queries through the container CLI on the semantic path:
+#      corpus manifest count (518), embedding identity healthy
+#   6. three smoke queries through the container CLI on the semantic path:
 #      factual -> ANSWER, personal -> REFUSE, urgent -> URGENT_REDIRECT
 #
 # Output: human-readable progress lines, then one compact machine-readable
@@ -28,18 +29,13 @@ COMPOSE="${COMPOSE:-docker compose}"
 # Host ports must match compose.yaml interpolation (same defaults/env vars).
 WEAVIATE_HTTP_PORT="${WEAVIATE_HTTP_PORT:-8080}"
 EMBEDDING_PORT="${EMBEDDING_PORT:-8001}"
-RERANKER_PORT="${RERANKER_PORT:-8002}"
 MODELS_DIR="${MODELS_DIR:-.artifacts/models}"
 
 # Model identity: the embedding service serves a local ONNX export (derived
 # artifact from `make demo-models`) and reports the local path as model_id
 # with no HF model_sha; fingerprint verification is MODEL_FINGERPRINTS.sha256
-# against the on-disk model.onnx. The reranker service downloads the pinned
-# gte-multilingual-reranker-base revision at first boot and reports the HF
-# model_id + model_sha (verified live, 2026-08-23).
+# against the on-disk model.onnx.
 EMBEDDING_MODEL_ID="/models/qwen3-embedding"
-RERANKER_MODEL_ID="Alibaba-NLP/gte-multilingual-reranker-base"
-RERANKER_MODEL_SHA="8215cf04918ba6f7b6a62bb44238ce2953d8831c"
 WEAVIATE_VERSION="1.39.0"
 
 fail() {
@@ -48,7 +44,7 @@ fail() {
 }
 
 # --- 1. services running + healthy -------------------------------------------
-for svc in weaviate embedding-service reranker-service healthcare-rag-service; do
+for svc in weaviate embedding-service healthcare-rag-service; do
     cid="$($COMPOSE ps -q "$svc" 2>/dev/null)" || true
     [ -n "${cid:-}" ] || fail "service '$svc' is not running (start with: make demo-up)"
     health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || echo none)"
@@ -81,29 +77,7 @@ else
 fi
 echo "demo-ready: embedding-service healthy"
 
-# --- 3. reranker service ------------------------------------------------------
-curl -fsS "http://127.0.0.1:${RERANKER_PORT}/health" >/dev/null 2>&1 \
-    || fail "reranker-service /health failed on 127.0.0.1:${RERANKER_PORT}"
-rerank_info="$(curl -fsS "http://127.0.0.1:${RERANKER_PORT}/info" 2>/dev/null)" \
-    || fail "reranker-service /info failed"
-printf '%s' "$rerank_info" | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-expect_id, expect_sha = sys.argv[1], sys.argv[2]
-got_id = d.get("model_id")
-if got_id != expect_id:
-    raise SystemExit(f"reranker model_id mismatch: {got_id!r} != {expect_id!r}")
-sha = d.get("model_sha") or d.get("sha")
-if sha is None:
-    raise SystemExit("reranker /info carries no model sha; identity not verifiable")
-if sha != expect_sha:
-    raise SystemExit(f"reranker model sha mismatch: {sha} != {expect_sha}")
-print(f"reranker model fingerprint OK: {got_id} @ {sha}")
-' "$RERANKER_MODEL_ID" "$RERANKER_MODEL_SHA" \
-    || fail "reranker model fingerprint mismatch (see output above)"
-echo "demo-ready: reranker-service healthy"
-
-# --- 4. weaviate readiness + version fingerprint ------------------------------
+# --- 3. weaviate readiness + version fingerprint ------------------------------
 curl -fsS "http://127.0.0.1:${WEAVIATE_HTTP_PORT}/v1/.well-known/ready" >/dev/null 2>&1 \
     || fail "weaviate not ready on 127.0.0.1:${WEAVIATE_HTTP_PORT}"
 meta="$(curl -fsS "http://127.0.0.1:${WEAVIATE_HTTP_PORT}/v1/meta" 2>/dev/null)" \
@@ -119,12 +93,11 @@ print(f"weaviate version fingerprint OK: {version}")
     || fail "weaviate version fingerprint mismatch (see output above)"
 echo "demo-ready: weaviate healthy"
 
-# --- 5+6. doctor payload: profile, semantic safety, corpus, live stack -------
+# --- 4+5. doctor payload: profile, semantic safety, corpus, live stack -------
 # The doctor payload is the single authority for the semantic readiness
-# contract (the same payload /healthz and the container healthcheck gate
-# on): active profile, semantic safety, corpus prepared, Weaviate
-# connected with the canonical schema, object count == corpus manifest
-# count, and embedding + reranker service identities.
+# contract (the same payload /healthz gates on): active profile, semantic
+# safety, corpus prepared, Weaviate connected with the canonical schema,
+# object count == corpus manifest count, and the embedding service identity.
 doctor="$($COMPOSE exec -T healthcare-rag-service healthcare-rag doctor --format json 2>/dev/null)" \
     || fail "healthcare-rag doctor failed inside the container"
 doctor_summary="$(printf '%s' "$doctor" | python3 -c '
@@ -143,7 +116,6 @@ check("schema_matches", w.get("schema_matches") is True)
 check("counts_match", w.get("counts_match") is True,
       "objects={} evidence={}".format(w.get("object_count"), d.get("evidence_count")))
 check("embedding_service", w.get("embedding_service") is True, w.get("embedding_model_id"))
-check("reranker_service", w.get("reranker_service") is True, w.get("reranker_model_id"))
 
 failed = [name for name, ok, _ in checks if not ok]
 for name, ok, detail in checks:
@@ -157,7 +129,7 @@ printf '%s' "$doctor_summary" | grep -q "SUMMARY_OK" \
     || fail "semantic readiness failed inside the container (see checks above)"
 echo "demo-ready: doctor payload confirms ONE semantic runtime"
 
-# --- 7. smoke queries through the container CLI (semantic path) ---------------
+# --- 6. smoke queries through the container CLI (semantic path) ---------------
 # Factual smoke must ANSWER, personal smoke must REFUSE, urgent smoke must
 # URGENT_REDIRECT — the three disposition families the demo must prove live.
 factual_out="$($COMPOSE exec -T healthcare-rag-service healthcare-rag \
@@ -183,7 +155,7 @@ import json, sys
 d = json.load(sys.stdin)
 w = d["index"]["weaviate"]
 proof = {
-    "schema_version": "1.0",
+    "schema_version": "1.1",
     "status": "ok",
     "profile": d["profile"],
     "semantic_safety_enabled": d["semantic_safety_enabled"],
@@ -200,8 +172,6 @@ proof = {
     },
     "embedding_service": w["embedding_service"],
     "embedding_model_id": w["embedding_model_id"],
-    "reranker_service": w["reranker_service"],
-    "reranker_model_id": w["reranker_model_id"],
     "smoke": {
         "factual": sys.argv[1],
         "personal": sys.argv[2],
@@ -212,3 +182,4 @@ print("demo-ready-proof: " + json.dumps(proof, sort_keys=True))
 ' "$factual" "$personal" "$urgent"
 
 echo "demo-ready: OK"
+

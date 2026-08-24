@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from healthcare_rag.retrieval.profiles import (
     LexicalBaselineProfileV1,
-    WeaviateHybridRerankedProfileV1,
+    WeaviateHybridProfileV1,
 )
 from healthcare_rag.settings import (
     ExtractiveGeneratorConfig,
@@ -30,7 +30,7 @@ def test_default_settings_select_the_semantic_profile() -> None:
 def test_weaviate_profile_selection_builds_the_primary_profile() -> None:
     settings = Settings(retrieval_profile="weaviate-hybrid-v1")
     profile = settings.build_retrieval_profile()
-    assert isinstance(profile, WeaviateHybridRerankedProfileV1)
+    assert isinstance(profile, WeaviateHybridProfileV1)
     assert profile.kind == "weaviate-hybrid-v1"
     assert profile.embedding.model_id == "Qwen/Qwen3-Embedding-0.6B"
     assert profile.embedding.dimension == 1024
@@ -39,7 +39,7 @@ def test_weaviate_profile_selection_builds_the_primary_profile() -> None:
     assert profile.rrf_k == settings.hybrid_rrf_k
     assert profile.rewritten_query_weight == settings.hybrid_variant_weight
     assert profile.original_query_weight == 1.0
-    assert profile.final_depth == profile.rerank_depth == settings.retrieval_limit
+    assert profile.final_depth == settings.retrieval_limit
     assert profile.bm25f_properties == ("contextualized", "heading_path")
     assert profile.vector_threshold == 0.0
 

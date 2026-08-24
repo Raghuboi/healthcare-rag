@@ -10,7 +10,7 @@ is never imported at module load: the OpenAI adapter is imported lazily inside
 configuration branch with the optional ``generation-openai`` group installed,
 and the Weaviate adapter is imported lazily inside
 :func:`build_weaviate_retriever`, which runs only when the primary
-``weaviate-hybrid-reranked-v1`` profile is selected.
+``weaviate-hybrid-v1`` profile is selected.
 
 Semantic safety: when ``SEMANTIC_SAFETY_ENABLED`` is set, the runtime builds
 the composite policy (deterministic first, semantic stage only on a
@@ -46,7 +46,7 @@ from healthcare_rag.ingestion.weaviate_index import (
     WeaviateGateway,
     WeaviateSchemaError,
 )
-from healthcare_rag.retrieval.profiles import WeaviateHybridRerankedProfileV1
+from healthcare_rag.retrieval.profiles import WeaviateHybridProfileV1
 from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.safety.routing import route_products
 from healthcare_rag.settings import Settings
@@ -90,7 +90,7 @@ def create_owned_generator(api_key: str, model: str) -> OwnedOpenAIGenerator:
 
 async def build_weaviate_retriever(
     settings: Settings,
-    profile: WeaviateHybridRerankedProfileV1,
+    profile: WeaviateHybridProfileV1,
     *,
     limit: int,
     corpus_fingerprint: str,
@@ -183,11 +183,11 @@ class ApplicationRuntime:
 
     @property
     def degradation(self) -> DegradationConfig:
-        """The validated degradation configuration (budgets + declared profile).
+        """The validated degradation configuration (stage/total budgets).
 
         Available after :meth:`start`; raises before start or after close,
-        exactly like :attr:`service`. Content-free by contract: budgets and
-        profile ids only, never queries or evidence.
+        exactly like :attr:`service`. Content-free by contract: budgets
+        only, never queries or evidence.
         """
         if self._closed or self._degradation is None:
             raise RuntimeError("ApplicationRuntime has not been started")
@@ -200,11 +200,13 @@ class ApplicationRuntime:
         profile) raise :class:`ValueError` here, before any generator is
         created. The retriever is composed through the retrieval profile seam
         (:meth:`healthcare_rag.settings.Settings.build_retrieval_profile`):
-        the default profile reproduces the accepted planned-BM25 runtime, and
-        the primary ``weaviate-hybrid-reranked-v1`` profile builds the
-        fail-closed Weaviate hybrid retriever. When semantic safety is
-        enabled, the policy is the composite (deterministic first, semantic
-        stage only on a deterministic answer, downward-only).
+        the default ``weaviate-hybrid-v1`` profile builds the fail-closed
+        Weaviate hybrid retriever (the one shipped runtime); the
+        ``lexical-baseline-v1`` profile remains a developer comparison
+        path only — the application never switches to it automatically.
+        When semantic safety is enabled, the policy is the composite
+        (deterministic first, semantic stage only on a deterministic
+        answer, downward-only).
         """
         if self._closed:
             raise RuntimeError("ApplicationRuntime has been closed")
@@ -212,9 +214,10 @@ class ApplicationRuntime:
             return
         try:
             settings = self._settings
-            # The degradation configuration (budgets + declared degraded
-            # profile) is validated once at startup; an invalid config
-            # fails closed before any provider client is created.
+            # The degradation configuration (stage + total time budgets and
+            # the bounded retry budget) is validated once at startup; an
+            # invalid config fails closed before any provider client is
+            # created.
             degradation = load_degradation_config()
             self._degradation = degradation
             profile = settings.build_retrieval_profile()
@@ -246,7 +249,7 @@ class ApplicationRuntime:
                         )
                     generator = ExtractiveAnswerGenerator()
             retriever: Retriever
-            if isinstance(profile, WeaviateHybridRerankedProfileV1):
+            if isinstance(profile, WeaviateHybridProfileV1):
                 owned_retriever = await build_weaviate_retriever(
                     settings,
                     profile,
@@ -291,6 +294,9 @@ class ApplicationRuntime:
                 retriever,
                 generator,
                 request_budget_seconds=degradation.request_budget_seconds,
+                policy_budget_seconds=degradation.policy_budget_seconds,
+                retrieval_budget_seconds=degradation.retrieval_budget_seconds,
+                generation_budget_seconds=degradation.generation_budget_seconds,
             )
         except BaseException:
             await self.close()

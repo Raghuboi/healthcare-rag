@@ -52,6 +52,9 @@ services:
           memory: 8g
 
   reranker-service:
+    # EXPERIMENTAL ONLY: the learned reranker is measured but not shipped.
+    # Not started by the default stack (compose profile `rerank-experiment`).
+    profiles: ["rerank-experiment"]
     image: ghcr.io/huggingface/text-embeddings-inference:1.9.3@sha256:536efce2a0dc0acd0336d683ef1b81fcf900f76c8fb850e25a6d48a54a97df91
     command:
       - --model-id

@@ -15,7 +15,7 @@ fail() {
 }
 
 # --- Stack must be up and healthy -------------------------------------------
-for svc in weaviate embedding-service reranker-service healthcare-rag-service; do
+for svc in weaviate embedding-service healthcare-rag-service; do
     cid="$($COMPOSE ps -q "$svc" 2>/dev/null)" || true
     [ -n "${cid:-}" ] || fail "service '$svc' is not running (start with: make demo-up)"
 done

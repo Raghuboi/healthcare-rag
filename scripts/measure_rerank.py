@@ -60,7 +60,10 @@ from healthcare_rag.adapters.retrieval.reranker_client import (  # noqa: E402
 )
 from healthcare_rag.application.errors import RetrievalUnavailable  # noqa: E402
 from healthcare_rag.application.ports import Retriever  # noqa: E402
-from healthcare_rag.retrieval.profiles import WeaviateHybridRerankedProfileV1  # noqa: E402
+from healthcare_rag.retrieval.profiles import (  # noqa: E402
+    WeaviateHybridProfileV1,
+    profile_fingerprint,
+)
 from healthcare_rag.retrieval.reranking import (  # noqa: E402
     RERANKER_MODEL_ID,
     RERANKER_MODEL_REVISION,
@@ -85,22 +88,25 @@ DIVERSITY_CAPS = {"max_per_section": 2, "max_per_page": 2, "preserve_top_n": 1}
 
 
 def _frozen_profile(settings: Settings, *, rerank_depth: int, blend_weight: float) -> str:
-    """Fingerprint of the settings profile with the widened ladder + blend."""
+    """Fingerprint of the shipped profile plus the experimental ladder + blend.
+
+    The rerank experiment is deliberately OUTSIDE the shipped profile, so
+    the frozen fingerprint is computed over the shipped profile payload
+    augmented with the experimental rerank knobs — the shipped fingerprint
+    itself never includes a reranker.
+    """
     base = settings.build_retrieval_profile()
-    assert isinstance(base, WeaviateHybridRerankedProfileV1)
-    frozen = base.model_copy(
-        update={
-            "rerank_depth": rerank_depth,
-            "final_depth": base.retrieval_limit,
-            "rerank_blend_weight": blend_weight,
-        }
-    )
-    return frozen.fingerprint
+    assert isinstance(base, WeaviateHybridProfileV1)
+    payload = base.model_dump(mode="json")
+    payload["rerank_depth"] = rerank_depth
+    payload["final_depth"] = base.retrieval_limit
+    payload["rerank_blend_weight"] = blend_weight
+    return profile_fingerprint(payload)
 
 
 async def _build_hybrid_retriever(
     settings: Settings,
-    profile: WeaviateHybridRerankedProfileV1,
+    profile: WeaviateHybridProfileV1,
     *,
     limit: int,
 ) -> Any:
@@ -150,7 +156,7 @@ async def _build_hybrid_retriever(
 
 async def _build_rerank_stage(
     settings: Settings,
-    profile: WeaviateHybridRerankedProfileV1,
+    profile: WeaviateHybridProfileV1,
     *,
     base_limit: int,
     rerank_depth: int,
@@ -228,7 +234,7 @@ async def _measure_latency(
     cases: list[Any],
     *,
     settings: Settings,
-    profile: WeaviateHybridRerankedProfileV1,
+    profile: WeaviateHybridProfileV1,
     blend_weight: float,
 ) -> dict[str, object]:
     """Warm per-query latency for hybrid-4, rerank-w4, and rerank-w8."""
@@ -322,7 +328,7 @@ async def main() -> int:
         weaviate_index_manifest=args.manifest,
     )
     profile = settings.build_retrieval_profile()
-    assert isinstance(profile, WeaviateHybridRerankedProfileV1)
+    assert isinstance(profile, WeaviateHybridProfileV1)
     records, _index = load_corpus_index(settings.data_dir, settings.docs_dir)
     del records
 
@@ -367,7 +373,7 @@ async def main() -> int:
         if is_dev and args.sweep:
             for blend in BLEND_GRID:
                 variants.append((f"rerank_w8_b{blend}", 8, 8, 4, blend))
-        variants.append(("rerank_w4", 4, 4, 4, profile.rerank_blend_weight))
+        variants.append(("rerank_w4", 4, 4, 4, 0.6))  # locked blend default
         if is_dev:
             variants.append(("rerank_w8", 8, 8, 4, 0.6))  # default blend as a named variant
         else:

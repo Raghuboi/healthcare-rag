@@ -67,7 +67,7 @@ from healthcare_rag.bootstrap import build_weaviate_retriever  # noqa: E402
 from healthcare_rag.retrieval.index import LocalCorpusIndex  # noqa: E402
 from healthcare_rag.retrieval.profiles import (  # noqa: E402
     PROFILE_IDS,
-    WeaviateHybridRerankedProfileV1,
+    WeaviateHybridProfileV1,
 )
 from healthcare_rag.safety.policy import SafetyPolicy  # noqa: E402
 from healthcare_rag.safety.routing import route_products  # noqa: E402
@@ -276,7 +276,7 @@ async def _measure_warm_latency(
     policy = SafetyPolicy()
     planner = DeterministicQueryPlanner(route=route_products)
     profile = settings.build_retrieval_profile()
-    assert isinstance(profile, WeaviateHybridRerankedProfileV1)
+    assert isinstance(profile, WeaviateHybridProfileV1)
     hybrid = await build_weaviate_retriever(
         settings,
         profile,

@@ -65,18 +65,21 @@ class _StageTracker:
 class RagApplicationService:
     """Apply policy, retrieve, generate, validate, and render with monotonic authority.
 
-    The service owns the per-request time budget: when
-    ``request_budget_seconds`` is set (the runtime always sets it from the
-    degradation configuration), the whole request runs inside one
-    ``asyncio.timeout`` so connect/read/retry chains can never stack into an
-    unbounded wait. An expired budget abstains with the typed error of the
-    stage that was in flight (policy → :class:`SemanticSafetyUnavailable`,
-    retrieval → :class:`RetrievalUnavailable`, generation →
-    :class:`GenerationTimedOut`), tracked request-locally so concurrent
-    requests never observe each other's stage. ``asyncio.CancelledError`` is
-    never caught: external cancellation propagates to the process/request
-    boundary unchanged (the timeout converts only its own internal
-    cancellation into ``TimeoutError``).
+    The service owns the per-request time budgets: when the stage budgets
+    (``policy_budget_seconds`` / ``retrieval_budget_seconds`` /
+    ``generation_budget_seconds``) are set — the runtime always sets them
+    from the degradation configuration — each pipeline stage runs inside
+    its own ``asyncio.timeout``, and the whole request runs inside one
+    ``asyncio.timeout(request_budget_seconds)`` so connect/read/retry
+    chains can never stack into an unbounded wait. An expired budget
+    abstains with the typed error of the stage that was in flight (policy →
+    :class:`SemanticSafetyUnavailable`, retrieval →
+    :class:`RetrievalUnavailable`, generation → :class:`GenerationTimedOut`),
+    tracked request-locally so concurrent requests never observe each
+    other's stage. ``asyncio.CancelledError`` is never caught: external
+    cancellation propagates to the process/request boundary unchanged (the
+    timeout converts only its own internal cancellation into
+    ``TimeoutError``).
     """
 
     def __init__(
@@ -86,11 +89,17 @@ class RagApplicationService:
         generator: AnswerGenerator,
         *,
         request_budget_seconds: float | None = None,
+        policy_budget_seconds: float | None = None,
+        retrieval_budget_seconds: float | None = None,
+        generation_budget_seconds: float | None = None,
     ) -> None:
         self._policy = policy
         self._retriever = retriever
         self._generator = generator
         self._request_budget_seconds = request_budget_seconds
+        self._policy_budget_seconds = policy_budget_seconds
+        self._retrieval_budget_seconds = retrieval_budget_seconds
+        self._generation_budget_seconds = generation_budget_seconds
 
     async def answer(self, request: UserRequest) -> AssistantOutcome:
         """Execute policy-first retrieval/generation and return one final typed outcome."""
@@ -123,6 +132,13 @@ class RagApplicationService:
             # lowest authority (closed user-visible reason vocabulary).
             self._log_degradation(request, "policy", error)
             return self._abstain(request, error.reason_code)
+        except TimeoutError:
+            # The policy stage budget expired (the semantic stage may call
+            # an embedding service): same typed abstention as any other
+            # policy unavailability (lowest authority, never answers).
+            budget_error = SemanticSafetyUnavailable("policy stage budget exceeded")
+            self._log_degradation(request, "policy", budget_error)
+            return self._abstain(request, budget_error.reason_code)
         if decision.disposition is not Disposition.ANSWER:
             # The outer :meth:`answer` logs the final outcome exactly once.
             return self._translate_decision(request.correlation_id, decision)
@@ -130,10 +146,19 @@ class RagApplicationService:
         tracker.stage = "retrieval"
         response: AssistantOutcome
         try:
-            evidence = await self._retriever.retrieve(request.query, decision.products)
+            if self._retrieval_budget_seconds is None:
+                evidence = await self._retriever.retrieve(request.query, decision.products)
+            else:
+                async with asyncio.timeout(self._retrieval_budget_seconds):
+                    evidence = await self._retriever.retrieve(request.query, decision.products)
         except (CorpusUnavailable, RetrievalUnavailable) as error:
             self._log_degradation(request, "retrieval", error)
             response = self._abstain(request, error.reason_code)
+        except TimeoutError:
+            self._log_degradation(
+                request, "retrieval", RetrievalUnavailable("retrieval stage budget exceeded")
+            )
+            response = self._abstain(request, ReasonCode.RETRIEVAL_UNAVAILABLE)
         else:
             if not evidence:
                 response = self._abstain(request, ReasonCode.INSUFFICIENT_EVIDENCE)
@@ -161,13 +186,19 @@ class RagApplicationService:
         synchronous component); the composite policy returns a coroutine
         (its semantic stage may call a local model or service, decision
         02-authority-and-failure). Both satisfy the port and are awaited
-        here. ``asyncio.CancelledError`` is never caught: a cancelled
-        request propagates to the process/request boundary.
+        here. When a policy stage budget is configured the evaluation runs
+        inside its own ``asyncio.timeout``; an expiry abstains with the
+        policy-stage typed error (never answers). ``asyncio.CancelledError``
+        is never caught: a cancelled request propagates to the
+        process/request boundary.
         """
         tracker.stage = "policy"
         decision = self._policy.evaluate(query)
         if inspect.isawaitable(decision):
-            return await decision
+            if self._policy_budget_seconds is None:
+                return await decision
+            async with asyncio.timeout(self._policy_budget_seconds):
+                return await decision
         return decision
 
     async def _generate_and_validate(
@@ -179,10 +210,18 @@ class RagApplicationService:
         """Convert untrusted generator output into supported content or abstain."""
         tracker.stage = "generation"
         try:
-            generated = await self._generator.generate(request.query, evidence)
+            if self._generation_budget_seconds is None:
+                generated = await self._generator.generate(request.query, evidence)
+            else:
+                async with asyncio.timeout(self._generation_budget_seconds):
+                    generated = await self._generator.generate(request.query, evidence)
         except (GenerationUnavailable, ModelOutputInvalid) as error:
             self._log_degradation(request, "generation", error)
             return self._abstain(request, error.reason_code)
+        except TimeoutError:
+            budget_error = GenerationTimedOut("generation stage budget exceeded")
+            self._log_degradation(request, "generation", budget_error)
+            return self._abstain(request, budget_error.reason_code)
 
         supported = support_answer(generated, evidence)
         if supported is None:

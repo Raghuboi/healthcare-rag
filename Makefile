@@ -1,6 +1,6 @@
 PYTHON ?= uv run python
 
-.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept compare-query-planning secret-scan package-smoke mutation-probes check-fast check release-check audit demo-models demo-up demo-up-gpu demo-index demo-ready demo-http demo-down demo-reset demo-logs
+.PHONY: sync format lint import-lint typecheck docstrings test eval verify-baseline eval-accept compare-query-planning secret-scan package-smoke mutation-probes check-fast check check-live container-smoke release-check audit demo-models demo-up demo-up-gpu demo-index demo-ready demo-http demo-down demo-reset demo-logs rerank-experiment
 
 sync:
 	uv sync --locked
@@ -61,11 +61,43 @@ check-fast: format lint typecheck docstrings
 # the network-dependent audit stay out of the inner loop on purpose.
 check: check-fast test eval compare-query-planning verify-baseline secret-scan
 
-# Release gate: full check, then a non-editable wheel build + smoke and a
-# clean-tree assertion (git status must be empty; artifacts/ and dist/ are
-# git-ignored build products, not tracked state).
-release-check: check package-smoke
+# Live release gate: the REAL shipped semantic product tier. Requires the
+# demo stack (Docker + MODELS_DIR with the pinned ONNX export) and the
+# pinned index manifest. Fails unless: demo-up / demo-index / demo-ready
+# pass; the semantic evaluation on the development aggregate passes its hard
+# gates; retrieval holdouts v1/v2/v3 and the behavior holdout + red-team
+# policy evaluation run on the live semantic backend; CLI/MCP/HTTP parity
+# holds (zero skips); Weaviate-down and embedding-down yield typed
+# abstentions with bounded latency and then recover; and a stale index fails
+# closed at startup/readiness. See scripts/release/check-live.sh.
+check-live:
+	./scripts/release/check-live.sh
+
+# Container smoke: the packaged wheel inside the freshly built image answers
+# a factual query on the semantic path (same runtime the compose stack
+# serves). Builds are cached; the real gate on the built image is the
+# demo-ready chain inside check-live.
+container-smoke:
+	$(COMPOSE) build healthcare-rag-service
+	$(COMPOSE) run --rm healthcare-rag-service \
+		healthcare-rag "How should Lipitor be stored?" --format json \
+		| python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("disposition")=="answer" else 1)'
+
+# Release gate: the offline tier, the wheel build + smoke, the LIVE semantic
+# tier, the container smoke, and a clean-tree assertion (git status must be
+# empty; artifacts/ and dist/ are git-ignored build products, not tracked
+# state).
+release-check: check package-smoke check-live container-smoke
 	@test -z "$$(git status --porcelain)" || { echo "FAIL: tree not clean after release-check"; git status --porcelain; exit 1; }
+
+# Rerank ablation (EXPERIMENTAL, never part of the shipped path): starts the
+# pinned reranker under the `rerank-experiment` compose profile and runs the
+# measured ablation (scripts/measure_rerank.py). The default stack, the app
+# environment, and the release gates never depend on this service.
+rerank-experiment:
+	$(COMPOSE) --profile rerank-experiment up -d --wait --wait-timeout 1200 reranker-service
+	uv run python scripts/measure_rerank.py --manifest artifacts/weaviate-index/manifest.json \
+		--output artifacts/evals/rerank-ablation
 
 audit:
 	uv run pip-audit
@@ -80,7 +112,10 @@ audit:
 # ---------------------------------------------------------------------------
 COMPOSE ?= docker compose
 COMPOSE_GPU ?= docker compose -f compose.yaml -f compose.gpu.yaml
-MODELS_DIR ?= /home/raghuboi/ai-runtimes/onnx-models
+# Repo-relative default: the ONNX export lives under .artifacts/models in a
+# fresh clone (never a personal absolute path). Override with MODELS_DIR=...
+# when models live elsewhere.
+MODELS_DIR ?= $(CURDIR)/.artifacts/models
 
 # Pinned source revision for the ONNX export; the embedding revision is
 # byte-identical to current main in all model files. The reranker

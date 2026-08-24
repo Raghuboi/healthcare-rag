@@ -1,13 +1,20 @@
 # Request budgets and retry policy for the semantic stack.
 #
 # This file is the reviewed home of the bounded numbers behind the semantic
-# stack's failure contracts: the total per-request budget and the transient
-# retry budget. There is deliberately NO degraded retrieval profile: the
-# product has one runtime (the semantic Weaviate path), and a failed
-# semantic dependency produces a typed non-answer — never a switch to a
-# different retrieval product. It is content-free and every field is
-# validated by src/healthcare_rag/adapters/retrieval/degradation.py
+# stack's failure contracts: per-stage time budgets, the total per-request
+# budget, and the transient retry budget. There is deliberately NO degraded
+# retrieval profile: the product has one runtime (the semantic Weaviate
+# path), and a failed semantic dependency produces a typed non-answer —
+# never a switch to a different retrieval product. It is content-free and
+# every field is validated by src/healthcare_rag/adapters/retrieval/degradation.py
 # (strict, bounded, fail closed on an invalid file).
+#
+# Budget invariant (enforced by the validator):
+#   SDK call timeout < stage budget <= total budget
+# The SDK call timeout is WEAVIATE_TIMEOUT_SECONDS (default 8.0 in
+# Settings), which sits below the retrieval stage budget; the total budget
+# bounds the whole request so a dead dependency produces a typed abstention
+# in seconds — never a third of a demo.
 #
 # Packaged runtimes can point DEGRADATION_CONFIG at their own copy; the
 # built-in defaults in degradation.py match this file exactly.
@@ -15,12 +22,20 @@
 schema_version: 1
 kind: degradation-config-v1
 
+# Per-stage time budgets applied by RagApplicationService (asyncio.timeout
+# per stage); an expired stage abstains with the typed error of that stage
+# (policy -> SemanticSafetyUnavailable, retrieval -> RetrievalUnavailable,
+# generation -> GenerationTimedOut).
+policy_budget_seconds: 3.0
+retrieval_budget_seconds: 10.0
+generation_budget_seconds: 10.0
+
 # Total per-request time budget applied by RagApplicationService
-# (asyncio.timeout). No request waits longer than this, so per-call
-# timeouts (weaviate_timeout_seconds) and retry chains can never stack
-# into an unbounded wait. Warm hybrid latency is 77-280 ms/query
+# (asyncio.timeout) around the whole pipeline. No request waits longer than
+# this, so per-call timeouts (weaviate_timeout_seconds) and retry chains can
+# never stack into an unbounded wait. Warm hybrid latency is 77-280 ms/query
 # (measured 2026-08-23); the budget is an outer bound for degraded stacks.
-request_budget_seconds: 90.0
+request_budget_seconds: 20.0
 
 retry:
   # Bounded, jittered backoff for IDEMPOTENT TRANSIENT failures only

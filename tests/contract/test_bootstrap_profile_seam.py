@@ -140,11 +140,11 @@ async def test_weaviate_profile_builds_the_primary_retriever_and_closes_it(
         return fake
 
     monkeypatch.setattr(bootstrap_module, "build_weaviate_retriever", fake_build)
-    from healthcare_rag.retrieval.profiles import WeaviateHybridRerankedProfileV1
+    from healthcare_rag.retrieval.profiles import WeaviateHybridProfileV1
 
     async with ApplicationRuntime(settings) as runtime:
         assert runtime.service._retriever is fake
-        assert isinstance(seen["profile"], WeaviateHybridRerankedProfileV1)
+        assert isinstance(seen["profile"], WeaviateHybridProfileV1)
         assert seen["limit"] == 4
         assert isinstance(seen["corpus_fingerprint"], str)
         assert seen["document_count"] == 6

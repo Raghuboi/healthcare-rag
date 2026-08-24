@@ -83,7 +83,7 @@ def test_doctor_fails_closed_on_invalid_profile_settings(
 def test_index_status_prints_the_same_versioned_payload(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["index", "status", "--format", "json"]) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert parse_health_payload(payload).schema_version == "1.0"
+    assert parse_health_payload(payload).schema_version == "1.1"
     assert payload["profile"] == Settings().retrieval_profile
 
 

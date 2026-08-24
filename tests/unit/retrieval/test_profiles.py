@@ -9,7 +9,6 @@ from pydantic import TypeAdapter, ValidationError
 
 from healthcare_rag.retrieval.candidates import (
     EmbeddingModelIdentity,
-    RerankerModelIdentity,
     VectorIndexIdentity,
 )
 from healthcare_rag.retrieval.profiles import (
@@ -17,7 +16,7 @@ from healthcare_rag.retrieval.profiles import (
     EmbeddingClient,
     LexicalBaselineProfileV1,
     RetrievalProfile,
-    WeaviateHybridRerankedProfileV1,
+    WeaviateHybridProfileV1,
 )
 
 _REVISION = "a" * 40
@@ -36,35 +35,51 @@ def test_lexical_profile_fingerprint_is_deterministic_and_sensitive() -> None:
     assert planner_changed.fingerprint != base.fingerprint
 
 
-def _weaviate_profile(**overrides: object) -> WeaviateHybridRerankedProfileV1:
+def _weaviate_profile(**overrides: object) -> WeaviateHybridProfileV1:
     values: dict[str, object] = {
         "embedding": EmbeddingModelIdentity(
             model_id="all-MiniLM-L6-v2", model_revision=_REVISION, dimension=384
         ),
-        "reranker": RerankerModelIdentity(model_id="cross-encoder", model_revision=_REVISION),
         "index": VectorIndexIdentity(index_name="monograph_chunks", vectorizer="none"),
         "hybrid_alpha": 0.5,
         "candidate_depth": 20,
-        "rerank_depth": 10,
         "final_depth": 4,
         "rrf_k": 60,
         "original_query_weight": 1.0,
         "rewritten_query_weight": 0.25,
     }
     values.update(overrides)
-    return WeaviateHybridRerankedProfileV1(**values)
+    return WeaviateHybridProfileV1(**values)
 
 
 def test_weaviate_profile_validates_depth_ladder() -> None:
     profile = _weaviate_profile()
     assert profile.kind == "weaviate-hybrid-v1"
-    assert profile.final_depth <= profile.rerank_depth <= profile.candidate_depth
+    assert profile.final_depth <= profile.candidate_depth
     with pytest.raises(ValidationError):
-        _weaviate_profile(rerank_depth=25)
+        _weaviate_profile(final_depth=21)
     with pytest.raises(ValidationError):
-        _weaviate_profile(final_depth=11)
-    with pytest.raises(ValidationError):
-        _weaviate_profile(candidate_depth=5, rerank_depth=10)
+        _weaviate_profile(candidate_depth=3, final_depth=4)
+
+
+def test_weaviate_profile_carries_no_reranker_identity() -> None:
+    """The shipped profile never includes the learned reranker.
+
+    The rerank experiment (``scripts/measure_rerank.py``) is deliberately
+    outside the profile, so the profile fingerprint and the shipped runtime
+    carry no reranker identity or knobs.
+    """
+    profile = _weaviate_profile()
+    dumped = profile.model_dump()
+    assert "reranker" not in dumped
+    for knob in (
+        "rerank_depth",
+        "rerank_blend_weight",
+        "rerank_blend_mode",
+        "top_rank_protection",
+        "diversity_max_per_section",
+    ):
+        assert knob not in dumped
 
 
 @pytest.mark.parametrize("alpha", [-0.01, math.inf])
@@ -102,7 +117,7 @@ def test_retrieval_profile_discriminated_union_parses_by_kind() -> None:
     assert isinstance(lexical, LexicalBaselineProfileV1)
     assert lexical.retrieval_limit == 6
     weaviate = adapter.validate_python(_weaviate_profile().model_dump())
-    assert isinstance(weaviate, WeaviateHybridRerankedProfileV1)
+    assert isinstance(weaviate, WeaviateHybridProfileV1)
     with pytest.raises(ValidationError):
         adapter.validate_python({"kind": "bm25-planned-v1"})
 

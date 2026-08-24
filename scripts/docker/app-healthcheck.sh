@@ -7,8 +7,10 @@
 # default), readiness.ready is true only when the corpus is prepared AND the
 # live semantic stack is healthy — Weaviate connected, collection schema
 # matches the canonical schema, object count == corpus manifest count, and
-# the embedding + reranker service identities match their pins (see
-# src/healthcare_rag/cli/health.py). The probe never prints corpus content.
+# the embedding service identity matches its pin (see
+# src/healthcare_rag/cli/health.py). The learned reranker is not part of the
+# shipped stack and is never probed here. The probe never prints corpus
+# content.
 set -eu
 
 out="$(healthcare-rag doctor --format json 2>/dev/null)" || exit 1

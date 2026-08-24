@@ -28,7 +28,7 @@ application service.
 The diagnostic comparison probes both implemented profiles: the read-only
 planned-BM25 retriever from the lexical profile contract (``LexicalBaselineProfileV1``
 defaults) over the packaged corpus, and the Weaviate hybrid retriever from
-the semantic profile contract (``WeaviateHybridRerankedProfileV1`` defaults)
+the semantic profile contract (``WeaviateHybridProfileV1`` defaults)
 against the live index. This mirrors the composition root's construction
 for both implemented profiles; it is deliberately policy-free and
 generation-free (retrieval diagnostics only, exactly like the accepted eval
@@ -76,17 +76,15 @@ from healthcare_rag.ingestion.weaviate_index import (
 )
 from healthcare_rag.retrieval.candidates import (
     EmbeddingModelIdentity,
-    RerankerModelIdentity,
     VectorIndexIdentity,
 )
 from healthcare_rag.retrieval.profiles import (
     PROFILE_IDS,
     LexicalBaselineProfileV1,
     ProfileId,
-    WeaviateHybridRerankedProfileV1,
+    WeaviateHybridProfileV1,
 )
 from healthcare_rag.retrieval.query_planning import ORIGINAL_WEIGHT, planner_sha256
-from healthcare_rag.retrieval.reranking import RERANKER_MODEL_ID, RERANKER_MODEL_REVISION
 
 #: Set to ``1`` to remove the diagnostic comparison tool from the surface.
 COMPARE_DISABLE_ENV = "MCP_DISABLE_COMPARE_PROFILES"
@@ -195,18 +193,15 @@ def _weaviate_config() -> WeaviateIndexConfig:
     )
 
 
-def _hybrid_profile() -> WeaviateHybridRerankedProfileV1:
+def _hybrid_profile() -> WeaviateHybridProfileV1:
     """The accepted semantic profile contract (mirrors the Settings defaults)."""
-    return WeaviateHybridRerankedProfileV1(
+    return WeaviateHybridProfileV1(
         retrieval_limit=4,
         embedding=EmbeddingModelIdentity(
             model_id=EMBEDDING_MODEL_ID,
             model_revision=EMBEDDING_MODEL_REVISION,
             dimension=EMBEDDING_DIMENSION,
             normalize_embeddings=True,
-        ),
-        reranker=RerankerModelIdentity(
-            model_id=RERANKER_MODEL_ID, model_revision=RERANKER_MODEL_REVISION
         ),
         index=VectorIndexIdentity(
             index_name="monograph_evidence",
@@ -217,7 +212,6 @@ def _hybrid_profile() -> WeaviateHybridRerankedProfileV1:
         bm25f_properties=("contextualized", "heading_path"),
         vector_threshold=0.0,
         candidate_depth=20,
-        rerank_depth=4,
         final_depth=4,
         rrf_k=60,
         original_query_weight=ORIGINAL_WEIGHT,
