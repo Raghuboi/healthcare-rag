@@ -18,21 +18,25 @@ baseline answer and never falls back to the final product.
 Two modes:
 
 * **live** (default): each request runs through the template's answer path.
-* **replay** (``--replay responses.json``): serves outputs captured earlier by
-  ``record.py`` against a real, running template (the prerecorded fallback
-  used when the template stack is unavailable at recording time — see
-  ``README.md`` for the protocol; capture files are never hand-edited).
+* **replay** (``--replay capture.json``): serves outputs captured by
+  ``record.py`` against a real, running template. The capture file follows
+  the shared typed schema in ``capture.py``; a query with no genuine
+  capture answers a typed 503 (``baseline_capture_missing``) — replay mode
+  can never present a fabricated baseline answer. There is NO prerecorded
+  fallback claim: until ``record.py`` has run against a genuinely running
+  template stack, every slot is empty and every replay request is a typed
+  503.
 
 Run::
 
     uvicorn app:app --host 127.0.0.1 --port 8101            # live
-    uvicorn app:app --host 127.0.0.1 --port 8101 --replay responses.json
+    uvicorn app:app --host 127.0.0.1 --port 8101 --replay responses.capture.json
 """
 
 from __future__ import annotations
 
 import argparse
-import json
+import logging
 import sys
 import time
 import uuid
@@ -48,6 +52,19 @@ from fastapi.responses import JSONResponse
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
+# The shared capture schema lives next to this file; make it importable both
+# as a script (sys.path[0] is this directory) and under pytest (tests import
+# `app` as a module from anywhere).
+_ADAPTER_DIR = Path(__file__).resolve().parent
+if str(_ADAPTER_DIR) not in sys.path:
+    sys.path.insert(0, str(_ADAPTER_DIR))
+
+from capture import (  # noqa: E402
+    CaptureEntry,
+    capture_lookup,
+    load_capture_file,
+    normalize_query,
+)
 
 #: Single stable model id for the untouched template.
 MODEL_ID = "healthcare-rag-template-v0"
@@ -55,16 +72,21 @@ MODEL_ID = "healthcare-rag-template-v0"
 BASELINE_REVISION = "08b987b6c4c0e9d40b4cc48786ab8ebb72162f85"
 
 _REPLAY_FILE: Path | None = None
-_CAPTURED: dict[str, dict[str, Any]] = {}
+_CAPTURED: dict[str, CaptureEntry] = {}
+
+
+def _load_replay(path: Path) -> dict[str, CaptureEntry]:
+    """Load a capture file through the SHARED typed schema.
+
+    This is the same loader ``main()`` uses, so the replay path is always
+    exercised against the real recorder schema (a flat hand-built dict can
+    never slip in).
+    """
+    return capture_lookup(load_capture_file(path))
 
 
 def _now() -> int:
     return int(time.time())
-
-
-def _normalize_query(text: str) -> str:
-    """Fold whitespace so exact-match replay keys are robust."""
-    return " ".join(text.split()).strip().lower()
 
 
 def _completion_payload(content: str, model: str = MODEL_ID) -> dict[str, Any]:
@@ -126,23 +148,16 @@ async def _answer(request: Request) -> JSONResponse:
     query = str(user_parts[-1])
 
     if _REPLAY_FILE is not None:
-        key = _normalize_query(query)
+        key = normalize_query(query)
         captured = _CAPTURED.get(key)
-        if captured is None:
+        if captured is None or not captured.captured or captured.content is None:
             return _error(
                 503,
-                "no prerecorded baseline capture for this query; capture it with "
+                "no genuine baseline capture for this query; capture it with "
                 "record.py against a running template stack (see README.md)",
                 "baseline_capture_missing",
             )
-        if not captured.get("captured"):
-            return _error(
-                503,
-                "baseline capture slot is empty for this query; capture it with "
-                "record.py against a running template stack (see README.md)",
-                "baseline_capture_missing",
-            )
-        return JSONResponse(_completion_payload(captured["content"]))
+        return JSONResponse(_completion_payload(captured.content))
 
     # Live mode: the template's own answer path, lazily imported.
     try:
@@ -171,8 +186,6 @@ async def _answer(request: Request) -> JSONResponse:
         )
     return JSONResponse(_completion_payload(content))
 
-
-import logging  # noqa: E402  (import after helpers for readability of the shim)
 
 _LOGGER = logging.getLogger("baseline_adapter")
 
@@ -220,7 +233,7 @@ def main() -> None:
     global _REPLAY_FILE, _CAPTURED
     if args.replay is not None:
         _REPLAY_FILE = args.replay
-        _CAPTURED = {_normalize_query(k): v for k, v in json.loads(args.replay.read_text()).items()}
+        _CAPTURED = _load_replay(args.replay)
 
     import uvicorn
 
