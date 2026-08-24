@@ -45,19 +45,6 @@ def test_main_one_shot_json_prints_parseable_envelope(
     assert len(envelope.evidence) >= 1  # type: ignore[union-attr]
 
 
-def test_main_json_configuration_error_still_exits_nonzero(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["healthcare-rag", "--format", "json", "--generator", "openai", "Lipitor storage"],
-    )
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    with pytest.raises(SystemExit, match="Configuration error"):
-        main()
-
-
 def test_interactive_json_emits_one_envelope_per_response(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

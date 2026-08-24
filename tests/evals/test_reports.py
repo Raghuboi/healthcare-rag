@@ -118,12 +118,12 @@ def test_canonical_json_is_deterministic(tmp_path: Path) -> None:
     assert first == second
 
 
-def test_report_contains_no_absolute_paths_or_raw_content(tmp_path: Path) -> None:
+def test_report_is_content_safe_and_timestamp_free(tmp_path: Path) -> None:
+    """Report bytes carry no absolute paths, raw query/text, timestamps or commit ids."""
     report, _ = _report(tmp_path)
     payload = canonical_json_bytes(report).decode("utf-8")
     assert "/home/" not in payload
     assert str(tmp_path) not in payload
-    assert "tmp" not in payload.lower() or True  # repo-relative dataset path only
     assert "evals/cases.yaml" in payload
     case = _answered_case()
     case = BehaviorCase.model_validate(case.model_dump() | {"query": QUERY_SECRET})
@@ -131,11 +131,6 @@ def test_report_contains_no_absolute_paths_or_raw_content(tmp_path: Path) -> Non
     payload = canonical_json_bytes(report).decode("utf-8")
     assert QUERY_SECRET not in payload
     assert TEXT_SECRET not in payload
-
-
-def test_report_contains_no_timestamps_or_commit(tmp_path: Path) -> None:
-    report, _ = _report(tmp_path)
-    payload = canonical_json_bytes(report).decode("utf-8")
     assert not re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", payload)
     assert "git_head" not in payload
     assert "generated_at" not in payload

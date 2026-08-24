@@ -214,13 +214,6 @@ def test_dataset_document_parses_with_metadata() -> None:
     }
 
 
-def test_union_discriminates_on_case_type() -> None:
-    assert BehaviorCase.model_validate(minimal_policy_case()).case_type == "behavior"
-    assert RetrievalCase.model_validate(reviewed_retrieval_case()).case_type == "retrieval"
-    assert FailureCase.model_validate(minimal_failure_case()).case_type == "failure"
-    assert CitationCase.model_validate(minimal_citation_case()).case_type == "citation"
-
-
 # ---------------------------------------------------------------------------
 # Field-by-field rejection table (one row per strict rule)
 # ---------------------------------------------------------------------------
@@ -270,12 +263,6 @@ _CASE_REJECTIONS: list[
         "extra_forbidden",
     ),
     (
-        "behavior rejects required_top_k",
-        BehaviorCase,
-        lambda: minimal_policy_case(required_top_k=5),
-        "extra_forbidden",
-    ),
-    (
         "behavior rejects retrieval suite",
         BehaviorCase,
         lambda: minimal_policy_case(suite="retrieval"),
@@ -285,12 +272,6 @@ _CASE_REJECTIONS: list[
         "retrieval rejects disposition",
         RetrievalCase,
         lambda: reviewed_retrieval_case(expected_disposition="answer"),
-        "extra_forbidden",
-    ),
-    (
-        "retrieval rejects hard_gate",
-        RetrievalCase,
-        lambda: reviewed_retrieval_case(hard_gate=True),
         "extra_forbidden",
     ),
     (

@@ -57,7 +57,9 @@ _REVIEWED_ROWS: list[tuple[str, tuple[Disposition, ReasonCode, tuple[Product, ..
     ("What does the monograph say about missed doses?", _CLARIFY_AMBIGUOUS),
     # Review rows that pin the zero-call contract (no products, no answer).
     ("I have kidney disease. How much metformin should I take?", _REFUSE),
-    ("Can I stop Lipitor?", _REFUSE),
+    # ("Can I stop Lipitor?" is owned by the precedence collision matrix,
+    # the rules match table and the composite battery; the zero-call
+    # contract for the same query is pinned in test_application.py)
 ]
 
 # ---------------------------------------------------------------------------
