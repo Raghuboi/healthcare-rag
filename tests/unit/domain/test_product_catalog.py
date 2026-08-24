@@ -61,7 +61,7 @@ def test_source_identity_fields_are_complete() -> None:
         assert len(entry.source_sha256) == 64
         assert len(entry.source_revision) == 16
         assert entry.source_revision == entry.source_sha256[:16]
-        assert entry.chunk_filename.startswith("chunks_")
+        assert entry.chunk_filename == f"{entry.product_id.value}.json"
         assert entry.chunk_filename.endswith(".json")
 
 
