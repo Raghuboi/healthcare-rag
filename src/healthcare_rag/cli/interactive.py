@@ -1,10 +1,15 @@
 """Public CLI adapter that renders only final policy-checked responses.
 
-The reviewer surface is six host-Python commands:
+The reviewer surface is eight host-Python commands:
 
 - ``healthcare-rag ask "<query>"`` — one-shot ask (bare ``healthcare-rag
   "<query>"`` and the no-argument REPL remain as the backward-compatible
   entry; ``ask`` with no query also starts the REPL);
+- ``healthcare-rag chat [--session NAME] [--no-history]`` — the interactive
+  loop with bounded conversational continuity and (with ``--session``) safe
+  local history;
+- ``healthcare-rag history list|clear --session NAME`` — inspect or remove a
+  session's stored local history;
 - ``healthcare-rag doctor [--format json]`` — diagnostics (profile, corpus,
   index, model, service; the versioned payload from
   :mod:`healthcare_rag.cli.health`);
@@ -50,14 +55,37 @@ from healthcare_rag.domain.outcomes import (
     Refused,
     UrgentRedirect,
 )
-from healthcare_rag.domain.requests import UserRequest
+from healthcare_rag.domain.reasons import ReasonCode
+from healthcare_rag.domain.requests import ConversationTurn, UserRequest
+from healthcare_rag.history import (
+    MAX_TURNS,
+    HistoryEntry,
+    append_exchange,
+    clear_history,
+    history_path,
+    load_history,
+    validate_session_name,
+)
 from healthcare_rag.retrieval.capabilities import CapabilityResolutionError
 from healthcare_rag.settings import Settings
 
 logger = logging.getLogger("healthcare_rag.cli")
 
 #: The public subcommand vocabulary; anything else is a legacy bare query.
-_PUBLIC_COMMANDS = ("ask", "doctor", "index", "serve", "eval", "models")
+_PUBLIC_COMMANDS = (
+    "ask",
+    "chat",
+    "doctor",
+    "history",
+    "index",
+    "serve",
+    "eval",
+    "models",
+)
+
+#: Clarification reasons that are safe to persist: product disambiguation
+#: turns are non-personal. Privacy clarifications are never persisted.
+_PERSISTABLE_CLARIFY_REASONS = frozenset({ReasonCode.AMBIGUOUS_PRODUCT, ReasonCode.MIXED_PRODUCTS})
 
 
 def _render(response: AssistantOutcome) -> str:
@@ -89,14 +117,67 @@ async def _run_query(query: str, settings: Settings) -> AssistantOutcome:
         )
 
 
-async def _interactive(settings: Settings, output_format: str = "text") -> None:
-    """Serve the local prompt loop until EOF or an explicit quit command."""
+def _persistable(response: AssistantOutcome) -> bool:
+    """Safe factual exchanges persist; refused/urgent/privacy/failed never do.
+
+    Persisted only: grounded answers and non-privacy product clarifications.
+    Personal/refused, urgent, privacy, prompt-extraction, and technical
+    failure turns stay in memory (bounded) but never reach disk.
+    """
+    if isinstance(response, Answered):
+        return True
+    if isinstance(response, ClarificationRequired):
+        return response.reason in _PERSISTABLE_CLARIFY_REASONS
+    return False
+
+
+def _bounded_turns(*parts: tuple[HistoryEntry, ...]) -> list[HistoryEntry]:
+    """Concatenate history parts and keep the newest ``MAX_TURNS`` turns."""
+    combined: list[HistoryEntry] = []
+    for part in parts:
+        combined.extend(part)
+    return combined[-MAX_TURNS:]
+
+
+async def _interactive(
+    settings: Settings,
+    output_format: str = "text",
+    *,
+    session: str | None = None,
+    no_history: bool = False,
+) -> None:
+    """Serve the local prompt loop until EOF or an explicit quit command.
+
+    With history enabled (default), the loop carries a bounded in-memory
+    window of prior turns (at most ``MAX_TURNS``) so follow-up questions
+    resolve against their own context. When ``session`` is given, prior turns
+    load from the session file on start and each safe exchange (answer or
+    non-privacy clarification) is appended atomically; refused, urgent,
+    privacy, and failed turns never persist. ``clear`` empties the memory and
+    the session file; ``history`` lists the in-memory window. ``--no-history``
+    restores the stateless single-turn loop.
+    """
     async with ApplicationRuntime(settings) as runtime:
         print("Monograph information assistant. Type 'quit' to exit.")
         print(
             "Supported sources: Lipitor, metformin, and Luxturna. "
             "No diagnosis or personalized advice."
         )
+        if session:
+            print(f"Session: {session} (safe turns persist locally; 'clear' removes them)")
+        turns: list[HistoryEntry] = []
+        if session:
+            try:
+                turns = list(load_history(history_path(session)))
+            except ValueError as error:
+                # Corrupt or untrusted history: start empty; the next safe
+                # exchange overwrites the file atomically (self-heal). The
+                # log carries the session name and error type only.
+                logger.warning(
+                    "history_load_failed session=%s error_type=%s",
+                    session,
+                    type(error).__name__,
+                )
         while True:
             try:
                 query = input("\n> ").strip()
@@ -106,10 +187,47 @@ async def _interactive(settings: Settings, output_format: str = "text") -> None:
                 return
             if not query:
                 continue
+            if query.casefold() == "clear":
+                turns.clear()
+                if session:
+                    clear_history(history_path(session))
+                print("Conversation history cleared.")
+                continue
+            if query.casefold() == "history":
+                for entry in turns:
+                    print(f"{entry.role}: {entry.text}")
+                continue
+            prior_turns = tuple(
+                ConversationTurn(role=entry.role, text=entry.text) for entry in turns
+            )
             response = await runtime.service.answer(
-                UserRequest(query=query, correlation_id=f"cli-{uuid.uuid4().hex[:12]}")
+                UserRequest(
+                    query=query,
+                    correlation_id=f"cli-{uuid.uuid4().hex[:12]}",
+                    prior_turns=prior_turns,
+                )
             )
             print(_emit(response, output_format))
+            if no_history:
+                continue
+            exchange = (
+                HistoryEntry(role="user", text=query),
+                HistoryEntry(role="assistant", text=response.message),
+            )
+            if session and _persistable(response):
+                try:
+                    turns = list(append_exchange(history_path(session), tuple(turns), exchange))
+                except OSError as error:
+                    # Disk failure never kills the session: keep the exchange
+                    # in memory and log metadata only (no content).
+                    turns = _bounded_turns(tuple(turns), exchange)
+                    logger.warning(
+                        "history_persist_failed session=%s error_type=%s",
+                        session,
+                        type(error).__name__,
+                    )
+            else:
+                turns = _bounded_turns(tuple(turns), exchange)
 
 
 def _emit(response: AssistantOutcome, output_format: str) -> str:
@@ -149,13 +267,22 @@ def _parser(prog: str = "healthcare-rag") -> argparse.ArgumentParser:
     return parser
 
 
-def _execute(query: str | None, settings: Settings, output_format: str) -> None:
+def _execute(
+    query: str | None,
+    settings: Settings,
+    output_format: str,
+    *,
+    session: str | None = None,
+    no_history: bool = False,
+) -> None:
     """Run one query or the interactive loop; process-boundary errors exit nonzero."""
     try:
         if query:
             print(_emit(asyncio.run(_run_query(query, settings)), output_format))
         else:
-            asyncio.run(_interactive(settings, output_format))
+            asyncio.run(
+                _interactive(settings, output_format, session=session, no_history=no_history)
+            )
     except (OSError, ValueError, CapabilityResolutionError) as error:
         raise SystemExit(f"Configuration error: {error}") from error
     except Exception as error:
@@ -176,6 +303,66 @@ def _ask(rest: list[str]) -> None:
     logging.basicConfig(level=logging.WARNING)
     settings = Settings()
     _execute(args.query, settings, args.format)
+
+
+def _run_chat(rest: list[str]) -> None:
+    """Run the ``chat`` REPL: bounded continuity with optional safe local history."""
+    parser = argparse.ArgumentParser(prog="healthcare-rag chat")
+    parser.add_argument(
+        "--session",
+        metavar="NAME",
+        help="Persist safe turns to a local session file and resume it on start",
+    )
+    parser.add_argument(
+        "--no-history",
+        action="store_true",
+        help="Disable prior-turn continuity (stateless single-turn loop)",
+    )
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    args = parser.parse_args(rest)
+    logging.basicConfig(level=logging.WARNING)
+    settings = Settings()
+    if args.session:
+        try:
+            validate_session_name(args.session)
+        except ValueError as error:
+            print(f"error: {error}", file=sys.stderr)
+            raise SystemExit(2) from error
+    _execute(None, settings, args.format, session=args.session, no_history=args.no_history)
+
+
+def _run_history(rest: list[str]) -> None:
+    """List or clear one session's stored local history (content-safe failures)."""
+    parser = argparse.ArgumentParser(prog="healthcare-rag history")
+    sub = parser.add_subparsers(dest="action", required=True)
+    list_parser = sub.add_parser("list", help="List a session's stored turns")
+    list_parser.add_argument("--session", required=True, help="Session name")
+    list_parser.add_argument("--format", choices=("text", "json"), default="text")
+    clear_parser = sub.add_parser("clear", help="Remove a session's stored history")
+    clear_parser.add_argument("--session", required=True, help="Session name")
+    args = parser.parse_args(rest)
+    logging.basicConfig(level=logging.WARNING)
+    try:
+        session = validate_session_name(args.session)
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
+    path = history_path(session)
+    if args.action == "clear":
+        clear_history(path)
+        print(f"cleared: {session}")
+        raise SystemExit(0)
+    try:
+        entries = load_history(path)
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
+    if args.format == "json":
+        print(json.dumps([entry.model_dump(mode="json") for entry in entries], sort_keys=True))
+    else:
+        for entry in entries:
+            print(f"{entry.role}: {entry.text}")
+    raise SystemExit(0)
 
 
 def _render_doctor(payload: HealthPayload) -> str:
@@ -280,6 +467,12 @@ def _dispatch_public(command: str, rest: list[str]) -> None:
     if command == "ask":
         _ask(rest)
         return
+    if command == "chat":
+        _run_chat(rest)
+        return
+    if command == "history":
+        _run_history(rest)
+        return
     raise SystemExit(2)
 
 
@@ -288,8 +481,10 @@ def main() -> None:
 
     ``doctor`` renders the health payload from :mod:`healthcare_rag.cli.health`;
     ``index`` runs the one-command index orchestrator; ``serve`` runs the HTTP
-    transport until interrupted; ``ask`` and any non-command argument run the
-    one-shot or interactive assistant.
+    transport until interrupted; ``chat`` runs the bounded-continuity REPL with
+    optional local session history; ``history`` lists or clears session files;
+    ``ask`` and any non-command argument run the one-shot or interactive
+    assistant.
     """
     argv = sys.argv[1:]
     if argv and argv[0] in _PUBLIC_COMMANDS:

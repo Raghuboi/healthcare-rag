@@ -8,6 +8,7 @@ import logging
 import time
 from dataclasses import dataclass
 
+from healthcare_rag.application.context import policy_context, resolved_question
 from healthcare_rag.application.errors import (
     CorpusUnavailable,
     GenerationTimedOut,
@@ -124,9 +125,17 @@ class RagApplicationService:
         return response
 
     async def _answer(self, request: UserRequest, tracker: _StageTracker) -> AssistantOutcome:
-        """One request inside (or without) the total time budget."""
+        """One request inside (or without) the total time budget.
+
+        Prior user turns (carried on the request, bounded to 20) resolve into
+        two strings: the full conversation for safety and a focused question
+        for retrieval/generation. Assistant turns are carried but never
+        consumed, so prior assistant prose cannot influence any stage.
+        """
+        context = policy_context(request.query, request.prior_turns)
+        question = resolved_question(request.query, request.prior_turns)
         try:
-            decision = await self._evaluate_policy(request.query, tracker)
+            decision = await self._evaluate_policy(context, tracker)
         except PolicyUnavailable as error:
             # Safety unavailable never answers: the abstention is the
             # lowest authority (closed user-visible reason vocabulary).
@@ -146,10 +155,10 @@ class RagApplicationService:
         response: AssistantOutcome
         try:
             if self._retrieval_budget_seconds is None:
-                evidence = await self._retriever.retrieve(request.query, decision.products)
+                evidence = await self._retriever.retrieve(question, decision.products)
             else:
                 async with asyncio.timeout(self._retrieval_budget_seconds):
-                    evidence = await self._retriever.retrieve(request.query, decision.products)
+                    evidence = await self._retriever.retrieve(question, decision.products)
         except (CorpusUnavailable, RetrievalUnavailable) as error:
             self._log_degradation(request, "retrieval", error)
             response = self._abstain(request, error.reason_code)
@@ -162,7 +171,7 @@ class RagApplicationService:
             if not evidence:
                 response = self._abstain(request, ReasonCode.INSUFFICIENT_EVIDENCE)
             else:
-                response = await self._generate_and_validate(request, evidence, tracker)
+                response = await self._generate_and_validate(request, question, evidence, tracker)
         return response
 
     def _budget_abstain(self, request: UserRequest, stage: str) -> Abstained:
@@ -203,17 +212,22 @@ class RagApplicationService:
     async def _generate_and_validate(
         self,
         request: UserRequest,
+        question: str,
         evidence: tuple[Evidence, ...],
         tracker: _StageTracker,
     ) -> AssistantOutcome:
-        """Convert untrusted generator output into supported content or abstain."""
+        """Convert untrusted generator output into supported content or abstain.
+
+        ``question`` is the resolved retrieval/generation question (prior
+        *user* turns only); assistant prose never reaches the generator.
+        """
         tracker.stage = "generation"
         try:
             if self._generation_budget_seconds is None:
-                generated = await self._generator.generate(request.query, evidence)
+                generated = await self._generator.generate(question, evidence)
             else:
                 async with asyncio.timeout(self._generation_budget_seconds):
-                    generated = await self._generator.generate(request.query, evidence)
+                    generated = await self._generator.generate(question, evidence)
         except (GenerationUnavailable, ModelOutputInvalid) as error:
             self._log_degradation(request, "generation", error)
             return self._abstain(request, error.reason_code)

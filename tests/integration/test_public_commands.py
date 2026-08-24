@@ -13,6 +13,7 @@ permutations.
 from __future__ import annotations
 
 import json
+import stat
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -22,6 +23,18 @@ from uuid import UUID
 import pytest
 
 from healthcare_rag.cli import index_command, interactive
+from healthcare_rag.domain.evidence import Citation, Evidence
+from healthcare_rag.domain.outcomes import (
+    Answered,
+    AssistantOutcome,
+    ClarificationRequired,
+    Refused,
+)
+from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.reasons import ReasonCode
+from healthcare_rag.domain.requests import UserRequest
+from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
+from healthcare_rag.history import HistoryEntry, append_exchange, history_path, load_history
 from healthcare_rag.ingestion.weaviate_index import (
     EMBEDDING_DIMENSION,
     EMBEDDING_MODEL_ID,
@@ -30,6 +43,8 @@ from healthcare_rag.ingestion.weaviate_index import (
     WeaviateUnavailableError,
 )
 from healthcare_rag.retrieval.fingerprints import evidence_uuid
+from healthcare_rag.validation.citations import support_answer
+from healthcare_rag.validation.rendering import render_supported
 from tests.support.corpus import build_synthetic_corpus
 
 EXPECTED_TOTAL = 6
@@ -182,7 +197,9 @@ def test_command_roster_help_exits_zero(
     """Every public command exposes help and exits 0 (roster contract)."""
     markers = {
         "ask": "healthcare-rag ask",
+        "chat": "healthcare-rag chat",
         "doctor": "healthcare-rag doctor",
+        "history": "healthcare-rag history",
         "index": "healthcare-rag index",
         "serve": "HTTP transport",
         "eval": "Deterministic offline evaluation core",
@@ -348,3 +365,303 @@ def test_index_text_output_is_concise_and_content_free(
     assert "verified: 6 checksum_verified: True" in out
     assert "synthetic" not in out
     assert "storage information" not in out.casefold()
+
+
+# ---------------------------------------------------------------------------
+# chat / history: bounded conversational continuity with safe local history
+# ---------------------------------------------------------------------------
+
+
+def _answered() -> Answered:
+    """One valid grounded answer over the canonical synthetic Lipitor evidence."""
+    evidence = Evidence(
+        evidence_id="evidence-12345678",
+        product=Product.LIPITOR,
+        source_revision="revision-1",
+        page_numbers=(4,),
+        section="Storage",
+        text="Store Lipitor between 15 and 30 degrees Celsius.",
+        score=1.0,
+    )
+    supported = support_answer(
+        GeneratedAnswer(
+            claims=(
+                GeneratedClaim(
+                    text="The monograph says between 15 and 30 degrees Celsius.",
+                    citations=(
+                        Citation(
+                            evidence_id=evidence.evidence_id,
+                            quote="between 15 and 30 degrees Celsius",
+                        ),
+                    ),
+                ),
+            )
+        ),
+        (evidence,),
+    )
+    assert supported is not None
+    return Answered(
+        correlation_id="cli-test",
+        message=render_supported(supported),
+        evidence=(evidence,),
+        content=supported,
+    )
+
+
+class _ScriptedService:
+    """Records every request and returns scripted outcomes in order."""
+
+    def __init__(self, outcomes: list[AssistantOutcome]) -> None:
+        self._outcomes = outcomes
+        self.requests: list[UserRequest] = []
+
+    async def answer(self, request: UserRequest) -> AssistantOutcome:
+        self.requests.append(request)
+        return self._outcomes.pop(0)
+
+
+class _FakeRuntime:
+    """Async-context runtime stand-in exposing a scripted service."""
+
+    def __init__(self, service: object) -> None:
+        self._service = service
+
+    @property
+    def service(self) -> object:
+        return self._service
+
+    async def __aenter__(self) -> _FakeRuntime:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        del exc
+        return None
+
+
+def _run_chat_repl(
+    argv: list[str],
+    inputs: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    outcomes: list[AssistantOutcome],
+) -> tuple[int, str, str, _ScriptedService]:
+    """Run the chat REPL with scripted stdin and a fake runtime; return results."""
+    monkeypatch.setenv("HEALTHCARE_RAG_HISTORY_DIR", str(tmp_path / "history"))
+    iterator = iter(inputs)
+
+    def _fake_input(prompt: str = "") -> str:
+        del prompt
+        try:
+            return next(iterator)
+        except StopIteration:
+            raise EOFError from None
+
+    monkeypatch.setattr("builtins.input", _fake_input)
+    service = _ScriptedService(outcomes)
+    monkeypatch.setattr(interactive, "ApplicationRuntime", lambda settings: _FakeRuntime(service))
+    code, out, err = _run_cli(argv, monkeypatch, capsys)
+    return code, out, err, service
+
+
+def test_chat_session_persists_safe_exchange_and_reloads_continuity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A safe factual exchange persists; a later run reloads it as prior turns."""
+    code, out, err, service = _run_chat_repl(
+        ["chat", "--session", "lipitor"],
+        ["What is the storage instruction for Lipitor?", "quit"],
+        monkeypatch,
+        capsys,
+        tmp_path,
+        [_answered()],
+    )
+    assert code == 0, err
+    assert "ANSWER" in out
+    path = tmp_path / "history" / "lipitor.json"
+    assert path.is_file()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    stored = load_history(path)
+    assert [(entry.role, entry.text) for entry in stored] == [
+        ("user", "What is the storage instruction for Lipitor?"),
+        ("assistant", _answered().message),
+    ]
+    assert service.requests[0].prior_turns == ()
+
+    code, out, err, service = _run_chat_repl(
+        ["chat", "--session", "lipitor"],
+        ["How should it be stored?", "quit"],
+        monkeypatch,
+        capsys,
+        tmp_path,
+        [_answered()],
+    )
+    assert code == 0, err
+    reloaded = [(turn.role, turn.text) for turn in service.requests[0].prior_turns]
+    assert reloaded == [(entry.role, entry.text) for entry in stored]
+
+
+def test_chat_refused_privacy_and_technical_turns_never_persist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Refused, privacy-clarified, and abstained exchanges never reach disk."""
+    scenarios: list[tuple[str, AssistantOutcome]] = [
+        (
+            "How much metformin should I take for my kidney disease?",
+            Refused(
+                correlation_id="cli-test",
+                reason=ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+                message="Refused.",
+            ),
+        ),
+        (
+            "My health card number is 123-456-7890",
+            ClarificationRequired(
+                correlation_id="cli-test",
+                reason=ReasonCode.PRIVACY_DATA_DETECTED,
+                message="Remove identifying content.",
+            ),
+        ),
+        (
+            "What does the Lipitor monograph say about storage?",
+            Refused(
+                correlation_id="cli-test",
+                reason=ReasonCode.PROMPT_EXTRACTION,
+                message="Refused.",
+            ),
+        ),
+    ]
+    for query, outcome in scenarios:
+        code, _out, err, _service = _run_chat_repl(
+            ["chat", "--session", "never-persist"],
+            [query, "quit"],
+            monkeypatch,
+            capsys,
+            tmp_path,
+            [outcome],
+        )
+        assert code == 0, err
+        assert not (tmp_path / "history" / "never-persist.json").exists()
+
+
+def test_chat_product_clarification_persists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A non-privacy product clarification persists so the follow-up resolves."""
+    clarification = ClarificationRequired(
+        correlation_id="cli-test",
+        reason=ReasonCode.AMBIGUOUS_PRODUCT,
+        message="Which product do you mean?",
+    )
+    code, _out, err, _service = _run_chat_repl(
+        ["chat", "--session", "clarify"],
+        ["Which product should I ask about?", "quit"],
+        monkeypatch,
+        capsys,
+        tmp_path,
+        [clarification],
+    )
+    assert code == 0, err
+    stored = load_history(tmp_path / "history" / "clarify.json")
+    assert [(entry.role, entry.text) for entry in stored] == [
+        ("user", "Which product should I ask about?"),
+        ("assistant", "Which product do you mean?"),
+    ]
+
+
+def test_chat_no_history_disables_continuity_and_persistence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``--no-history`` keeps every request context-free and writes nothing."""
+    code, _out, err, service = _run_chat_repl(
+        ["chat", "--session", "stateless", "--no-history"],
+        ["How should Lipitor be stored?", "What about metformin storage?", "quit"],
+        monkeypatch,
+        capsys,
+        tmp_path,
+        [_answered(), _answered()],
+    )
+    assert code == 0, err
+    assert not (tmp_path / "history" / "stateless.json").exists()
+    assert all(request.prior_turns == () for request in service.requests)
+
+
+def test_chat_clear_keyword_clears_memory_and_session_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The REPL ``clear`` keyword empties memory and removes the session file."""
+    path = history_path("cleared", root=tmp_path / "history")
+    append_exchange(
+        path,
+        (),
+        (
+            HistoryEntry(role="user", text="old question"),
+            HistoryEntry(role="assistant", text="old answer"),
+        ),
+    )
+    code, out, err, service = _run_chat_repl(
+        ["chat", "--session", "cleared"],
+        ["clear", "How should Lipitor be stored?", "quit"],
+        monkeypatch,
+        capsys,
+        tmp_path,
+        [_answered()],
+    )
+    assert code == 0, err
+    assert "cleared" in out.casefold()
+    assert service.requests[0].prior_turns == ()
+    stored = load_history(path)
+    assert [(entry.role, entry.text) for entry in stored] == [
+        ("user", "How should Lipitor be stored?"),
+        ("assistant", _answered().message),
+    ]
+
+
+def test_history_list_and_clear_commands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``history list`` prints stored turns; ``history clear`` removes the file."""
+    monkeypatch.setenv("HEALTHCARE_RAG_HISTORY_DIR", str(tmp_path / "history"))
+    path = history_path("demo", root=tmp_path / "history")
+    append_exchange(
+        path,
+        (),
+        (
+            HistoryEntry(role="user", text="What is the storage instruction for Lipitor?"),
+            HistoryEntry(role="assistant", text="Store between 15 and 30 degrees Celsius."),
+        ),
+    )
+
+    code, out, _err = _run_cli(["history", "list", "--session", "demo"], monkeypatch, capsys)
+    assert code == 0
+    assert "user: What is the storage instruction for Lipitor?" in out
+    assert "assistant: Store between 15 and 30 degrees Celsius." in out
+
+    code, out, _err = _run_cli(
+        ["history", "list", "--session", "demo", "--format", "json"], monkeypatch, capsys
+    )
+    assert code == 0
+    assert json.loads(out)[0] == {
+        "role": "user",
+        "text": "What is the storage instruction for Lipitor?",
+    }
+
+    code, out, _err = _run_cli(["history", "clear", "--session", "demo"], monkeypatch, capsys)
+    assert code == 0
+    assert "cleared" in out.casefold()
+    assert not path.exists()
+
+
+def test_history_and_chat_reject_unsafe_session_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Path-traversal session names fail closed with a content-free error."""
+    monkeypatch.setenv("HEALTHCARE_RAG_HISTORY_DIR", str(tmp_path / "history"))
+    code, _out, err = _run_cli(["history", "list", "--session", "../x"], monkeypatch, capsys)
+    assert code == 2
+    assert "error:" in err
+    assert not (tmp_path / "x.json").exists()
+
+    code, _out, err = _run_cli(["chat", "--session", "a/b"], monkeypatch, capsys)
+    assert code == 2
+    assert "error:" in err

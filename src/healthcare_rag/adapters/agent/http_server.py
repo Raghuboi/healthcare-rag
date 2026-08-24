@@ -48,7 +48,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from healthcare_rag.domain.outcome_envelope import ENVELOPE_SCHEMA_VERSION
 from healthcare_rag.domain.outcomes import Answered, AssistantOutcome
-from healthcare_rag.domain.requests import UserRequest
+from healthcare_rag.domain.requests import ConversationTurn, UserRequest
 
 logger = logging.getLogger("healthcare_rag.adapters.agent.http")
 
@@ -56,6 +56,11 @@ logger = logging.getLogger("healthcare_rag.adapters.agent.http")
 #: monograph-grounded assistant (the application runtime behind it), not a
 #: provider checkpoint; there is deliberately exactly one id.
 MODEL_ID = "healthcare-rag-monograph-v1"
+
+#: Prior user/assistant messages consumed per request (each role, at most).
+#: Older messages are dropped, so a client can send a long transcript and
+#: the transport still forwards a bounded, chronological window.
+_PRIOR_TURN_WINDOW = 3
 
 
 class AnswerService(Protocol):
@@ -285,7 +290,13 @@ def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, o
 
     @app.post("/v1/chat/completions")
     async def chat_completions(request: ChatCompletionRequest) -> Response:
-        """Run one user turn through the application runtime (stateless)."""
+        """Run one user turn through the application runtime (stateless).
+
+        Prior user/assistant messages before the last user message are
+        consumed per-request as a bounded, chronological window (at most
+        :data:`_PRIOR_TURN_WINDOW` per role); system messages are ignored as
+        authority. Nothing is retained server-side between requests.
+        """
         if request.model != MODEL_ID:
             raise _ClientError(
                 status_code=404,
@@ -299,11 +310,32 @@ def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, o
                 message="a user message is required; system messages are not authority",
                 code="missing_user_message",
             )
-        query = user_messages[-1].content
+        last_user_index = max(
+            index for index, message in enumerate(request.messages) if message.role == "user"
+        )
+        query = request.messages[last_user_index].content
+        prior_messages = request.messages[:last_user_index]
+        user_prior = [message for message in prior_messages if message.role == "user"][
+            -_PRIOR_TURN_WINDOW:
+        ]
+        assistant_prior = [message for message in prior_messages if message.role == "assistant"][
+            -_PRIOR_TURN_WINDOW:
+        ]
+        kept = {id(message) for message in (*user_prior, *assistant_prior)}
         try:
+            prior_turns = tuple(
+                ConversationTurn(
+                    # Only kept messages are user or assistant (system never kept).
+                    role="user" if message.role == "user" else "assistant",
+                    text=message.content,
+                )
+                for message in prior_messages
+                if id(message) in kept
+            )
             user_request = UserRequest(
                 query=query,
                 correlation_id=f"http-{uuid.uuid4().hex[:12]}",
+                prior_turns=prior_turns,
             )
         except ValidationError:
             raise _ClientError(
