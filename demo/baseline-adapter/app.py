@@ -19,18 +19,18 @@ Two modes:
 
 * **live** (default): each request runs through the template's answer path.
 * **replay** (``--replay capture.json``): serves outputs captured by
-  ``record.py`` against a real, running template. The capture file follows
-  the shared typed schema in ``capture.py``; a query with no genuine
+  ``record_simple.py`` against a real, running template. The capture file
+  follows the shared typed schema in ``capture.py``; a query with no genuine
   capture answers a typed 503 (``baseline_capture_missing``) — replay mode
   can never present a fabricated baseline answer. There is NO prerecorded
-  fallback claim: until ``record.py`` has run against a genuinely running
-  template stack, every slot is empty and every replay request is a typed
-  503.
+  fallback claim: until ``record_simple.py`` has run against a genuinely
+  running template stack, every slot is empty and every replay request is a
+  typed 503.
 
 Run::
 
-    uvicorn app:app --host 127.0.0.1 --port 8101            # live
-    uvicorn app:app --host 127.0.0.1 --port 8101 --replay responses.capture.json
+    python demo/baseline-adapter/app.py --replay responses.capture.json \
+        --host 127.0.0.1 --port 8101
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ async def _answer(request: Request) -> JSONResponse:
             return _error(
                 503,
                 "no genuine baseline capture for this query; capture it with "
-                "record.py against a running template stack (see README.md)",
+                "record_simple.py against a running template stack (see README.md)",
                 "baseline_capture_missing",
             )
         return JSONResponse(_completion_payload(captured.content))

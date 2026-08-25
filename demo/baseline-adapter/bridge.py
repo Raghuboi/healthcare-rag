@@ -16,43 +16,73 @@ at ``08b987b``) run end-to-end WITHOUT any provider credentials of its own:
   (Qwen3-Embedding-0.6B, 1024 dims), and returns an OpenAI embeddings
   envelope with stable indices / dimension / usage.
 
-Fairness contract (unchanged from the shim):
-* Zero changes to baseline product code, prompts, retrieval, or dependencies.
-* The bridge never fabricates content: every chat response is a faithful
-  translation of a real DeepSeek response; provider failures are typed
-  transport errors (502/504), never invented answers.
-* The bridge never logs or persists prompts, messages, or the API key —
-  only non-secret request metadata (endpoint, requested model, status,
-  duration, token counts) for evidence.
+Fairness contract: zero baseline code/prompt/dependency changes; every chat
+response is a faithful translation of a real DeepSeek response (typed
+502/504/429 on failure, never invented answers); prompts and the API key are
+never logged or persisted.
 
 Structured-output translation (documented, transport-only):
 DeepSeek does not accept OpenAI's ``response_format: {"type": "json_schema",
 ...}`` ("This response_format type is unavailable now", verified live). The
 bridge translates it to DeepSeek's ``{"type": "json_object"}`` and appends a
 system message containing the word "json" (DeepSeek's documented requirement
-for json_object mode). The baseline's OpenAI SDK parses the returned JSON
-content against its Pydantic response models locally, so the structured
-contract is preserved without touching baseline prompts.
+for json_object mode). Two honest caveats, documented rather than hidden:
+
+* Appending that system instruction is a provider-compatibility SEMANTIC
+  DELTA: it adds a message the baseline never sent. The factual smoke run
+  (``record_simple.py``; evidence under git-ignored ``artifacts/``)
+  succeeded through it.
+* ``json_object`` does NOT server-enforce the schema: DeepSeek commits to
+  emitting valid JSON, not to matching the requested schema. Schema
+  conformance is preserved by the UNTOUCHED baseline's OpenAI SDK, which
+  parses the returned content against its Pydantic response models locally.
+
+Authentication (adapter-owned bearer, zero product edits):
+Both baseline transports already carry ``OPENAI_API_KEY`` as a bearer — the
+baseline's OpenAI SDK sends ``Authorization: Bearer`` on chat calls, and the
+baseline's Weaviate client passes ``X-OpenAI-Api-Key`` in its connection
+headers, which the text2vec-openai module forwards on its outbound call to
+this bridge's ``baseURL`` (Weaviate-documented "Header parameters"
+behavior). The demo sets ``OPENAI_API_KEY`` to an adapter-owned random token
+(``BRIDGE_AUTH_TOKEN``, independent of the DeepSeek key); the bridge
+requires it on both proxied endpoints (either header, constant-time compare)
+and fails closed (401) when it is absent, wrong, or unconfigured. Upstream
+DeepSeek calls use the bridge's OWN key, loaded process-only via
+``--load-key``.
 
 Environment (process-only, see ``secrets_helper.py``):
-* ``OPENAI_API_KEY`` (or ``DEEPSEEK_API_KEY``) — the authorized DeepSeek key.
+* ``BRIDGE_AUTH_TOKEN`` — required bearer for the two proxied endpoints
+  (generated ephemerally and printed once to stderr when unset).
+* ``OPENAI_API_KEY`` (or ``DEEPSEEK_API_KEY``) — the authorized DeepSeek key
+  used ONLY for upstream calls (``--load-key`` loads it process-only).
 * ``DEEPSEEK_BASE_URL`` (default https://api.deepseek.com/v1)
 * ``DEEPSEEK_MODEL`` (default deepseek-v4-flash)
 * ``TEI_BASE_URL`` (default http://127.0.0.1:8001)
-* ``BRIDGE_HOST`` / ``BRIDGE_PORT`` (default 0.0.0.0 / 8111)
+* ``BRIDGE_HOST`` / ``BRIDGE_PORT`` (default 127.0.0.1 / 8111; bind
+  ``0.0.0.0`` ONLY when the Weaviate container must reach the bridge through
+  the Docker host gateway, and scope the host firewall accordingly)
+* ``BRIDGE_MAX_BODY_BYTES`` (default 1000000)
+* ``BRIDGE_MAX_RETRIES`` / ``BRIDGE_CHAT_TIMEOUT`` / ``BRIDGE_EMBED_TIMEOUT``
 
 Run::
 
-    python demo/baseline-adapter/bridge.py            # binds 0.0.0.0:8111
+    python demo/baseline-adapter/bridge.py            # binds 127.0.0.1:8111
+
+Health (``GET /healthz``) makes NO paid/authenticated provider call: it
+reports process configuration (model, endpoints, auth mode, key-present) plus
+a live probe of the LOCAL TEI service, never DeepSeek.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import re
+import secrets
+import sys
 import time
 from typing import Any
 
@@ -70,9 +100,19 @@ TEI_BASE_URL = os.environ.get("TEI_BASE_URL", "http://127.0.0.1:8001").rstrip("/
 MAX_RETRIES = int(os.environ.get("BRIDGE_MAX_RETRIES", "3"))
 CHAT_TIMEOUT = float(os.environ.get("BRIDGE_CHAT_TIMEOUT", "90"))
 EMBED_TIMEOUT = float(os.environ.get("BRIDGE_EMBED_TIMEOUT", "30"))
+#: Modest request-body cap (chat payloads are a few KB; guards proxy abuse).
+MAX_BODY_BYTES = int(os.environ.get("BRIDGE_MAX_BODY_BYTES", "1000000"))
 
-#: The bridge's bearer token (the authorized DeepSeek key). Read from the
-#: process environment only; never printed/logged.
+#: The bridge's bearer token for the two proxied endpoints. Adapter-owned and
+#: INDEPENDENT of the DeepSeek key: clients carry it as
+#: ``Authorization: Bearer`` (baseline OpenAI SDK) or ``X-OpenAI-Api-Key``
+#: (Weaviate text2vec-openai module, forwarded from the baseline client's
+#: connection headers). Generated ephemerally when unset (printed once to
+#: stderr); endpoints fail closed (401) while it is unset.
+BRIDGE_AUTH_TOKEN = os.environ.get("BRIDGE_AUTH_TOKEN")
+
+#: The bridge's own upstream DeepSeek key. Read from the process environment
+#: only; never printed/logged.
 API_KEY = os.environ.get("OPENAI_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or ""
 
 #: Static model catalogue served at /v1/models (informational only).
@@ -103,6 +143,8 @@ def _redact(text: str) -> str:
     text = _KEY_SCRUB.sub("Bearer [REDACTED]", text or "")
     if API_KEY and API_KEY in text:
         text = text.replace(API_KEY, "[REDACTED]")
+    if BRIDGE_AUTH_TOKEN and BRIDGE_AUTH_TOKEN in text:
+        text = text.replace(BRIDGE_AUTH_TOKEN, "[REDACTED]")
     return text
 
 
@@ -115,6 +157,64 @@ def _error(status: int, message: str, error_type: str) -> JSONResponse:
         status_code=status,
         content={"error": {"message": _redact(message), "type": error_type}},
     )
+
+
+def _auth_token() -> str:
+    """Return the bridge bearer token, generating it once when unset.
+
+    Generation is a last-resort convenience for local runs: the token is
+    printed ONCE to stderr so client processes can export it; a pinned
+    ``BRIDGE_AUTH_TOKEN`` in the environment is the documented path.
+    """
+    global BRIDGE_AUTH_TOKEN
+    if BRIDGE_AUTH_TOKEN is None:
+        BRIDGE_AUTH_TOKEN = secrets.token_urlsafe(32)
+        print(
+            "[bridge] BRIDGE_AUTH_TOKEN unset; generated ephemeral token — "
+            f"export it in every client process: {BRIDGE_AUTH_TOKEN}",
+            file=sys.stderr,
+        )
+    return BRIDGE_AUTH_TOKEN
+
+
+def _is_authorized(request: Request) -> bool:
+    """Bearer check accepting both transport headers (see module docstring)."""
+    token = _auth_token()
+    auth = request.headers.get("authorization", "")
+    if auth.startswith("Bearer "):
+        provided = auth[len("Bearer ") :].strip()
+        if provided and secrets.compare_digest(provided, token):
+            return True
+    provided = request.headers.get("x-openai-api-key", "")
+    return bool(provided) and secrets.compare_digest(provided, token)
+
+
+def _unauthorized() -> JSONResponse:
+    return JSONResponse(
+        status_code=401,
+        content={"error": {"message": "missing or invalid bearer token", "type": "unauthorized"}},
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+async def _parse_json_body(request: Request) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    """Read + validate the request body: size cap, JSON, and object shape.
+
+    Returns ``(body, None)`` or ``(None, error_response)`` — typed 413 for
+    oversized bodies, typed 400 for unparseable/non-object JSON.
+    """
+    raw = await request.body()
+    if len(raw) > MAX_BODY_BYTES:
+        return None, _error(
+            413, f"request body exceeds {MAX_BODY_BYTES} bytes", "request_too_large"
+        )
+    try:
+        body = json.loads(raw or b"{}")
+    except Exception:
+        return None, _error(400, "request body must be valid JSON", "invalid_request")
+    if not isinstance(body, dict):
+        return None, _error(400, "request body must be a JSON object", "invalid_request")
+    return body, None
 
 
 def _bump(counter: str) -> None:
@@ -144,27 +244,14 @@ def _translate_request(body: dict[str, Any]) -> dict[str, Any]:
     out["model"] = DEEPSEEK_MODEL
 
     rf = out.get("response_format")
-    if isinstance(rf, dict) and rf.get("type") == "json_schema":
-        # DeepSeek rejects json_schema (live-verified); json_object + the
-        # baseline's local Pydantic parsing preserves the structured contract.
+    if isinstance(rf, dict) and rf.get("type") in ("json_schema", "json_object"):
+        # Both OpenAI shapes converge on DeepSeek's json_object (it rejects
+        # json_schema, live-verified). Caveats in the module docstring: the
+        # appended "json" system message is a provider-compatibility semantic
+        # delta, and json_object does not server-enforce the schema — the
+        # UNTOUCHED baseline's OpenAI SDK validates content against its
+        # Pydantic response models locally.
         out["response_format"] = {"type": "json_object"}
-        messages = list(out.get("messages") or [])
-        if not any(
-            isinstance(m.get("content"), str) and "json" in m["content"].lower()
-            for m in messages
-            if isinstance(m, dict)
-        ):
-            messages = messages + [
-                {
-                    "role": "system",
-                    "content": (
-                        "Respond in JSON format: output exactly one valid JSON "
-                        "object with no surrounding text."
-                    ),
-                }
-            ]
-        out["messages"] = messages
-    elif isinstance(rf, dict) and rf.get("type") == "json_object":
         messages = list(out.get("messages") or [])
         if not any(
             isinstance(m.get("content"), str) and "json" in m["content"].lower()
@@ -205,30 +292,33 @@ def _estimate_tokens(text: str) -> int:
     return max(1, (len(text) + 3) // 4)
 
 
-app = FastAPI(title="baseline provider bridge", version="0.2.0")
+app = FastAPI(title="baseline provider bridge", version="0.3.0")
 
 
 @app.get("/healthz")
 async def healthz() -> dict[str, Any]:
-    """Non-secret health + evidence counters (upstream checks best-effort)."""
-    upstreams: dict[str, str] = {}
-    async with httpx.AsyncClient(timeout=3.0) as client:
-        try:
-            r = await client.get(f"{DEEPSEEK_BASE_URL}/models",
-                                 headers={"Authorization": f"Bearer {API_KEY}"})
-            upstreams["deepseek"] = "ok" if r.status_code == 200 else f"http {r.status_code}"
-        except Exception:
-            upstreams["deepseek"] = "unreachable"
-        try:
+    """Non-secret health + evidence counters.
+
+    Deliberately makes NO paid/authenticated provider call per request:
+    DeepSeek is reported as process configuration (base URL, model, key
+    present, auth mode) and only the LOCAL TEI service is probed live.
+    """
+    tei_status = "unreachable"
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
             r = await client.get(f"{TEI_BASE_URL}/health")
-            upstreams["tei"] = "ok" if r.status_code == 200 else f"http {r.status_code}"
-        except Exception:
-            upstreams["tei"] = "unreachable"
+            tei_status = "ok" if r.status_code == 200 else f"http {r.status_code}"
+    except Exception:
+        tei_status = "unreachable"
     return {
         "status": "ok",
         "transport": "demo/baseline-openai-adapter/bridge",
         "model": DEEPSEEK_MODEL,
-        "upstreams": upstreams,
+        "deepseek_base_url": DEEPSEEK_BASE_URL,
+        "deepseek_configured": bool(API_KEY),
+        "tei_base_url": TEI_BASE_URL,
+        "auth": "pinned" if os.environ.get("BRIDGE_AUTH_TOKEN") else "ephemeral",
+        "upstreams": {"tei": tei_status},
         "counters": dict(COUNTERS),
         "chat_by_model": dict(CHAT_BY_MODEL),
         "chat_by_kind": dict(CHAT_BY_KIND),
@@ -244,11 +334,13 @@ async def models() -> dict[str, Any]:
 async def chat_completions(request: Request) -> JSONResponse:
     started = _now_ms()
     _bump("chat_requests")
-    try:
-        body: dict[str, Any] = await request.json()
-    except Exception:
+    if not _is_authorized(request):
+        return _unauthorized()
+    body, error = await _parse_json_body(request)
+    if error is not None:
         _bump("chat_errors")
-        return _error(400, "request body must be valid JSON", "invalid_request")
+        return error
+    assert body is not None  # error is None only when the body parsed
 
     requested_model = body.get("model")
     if not isinstance(requested_model, str) or not requested_model:
@@ -335,6 +427,13 @@ async def chat_completions(request: Request) -> JSONResponse:
             f"provider rejected request: {last_error}" if last_error else "provider rejected request",
             "provider_request_error",
         )
+    if last_status == 429:
+        # Persistent rate limiting is surfaced accurately (429), not masked.
+        return _error(
+            429,
+            f"provider rate-limited after {MAX_RETRIES} attempts",
+            "upstream_rate_limited",
+        )
     if last_status == 0:
         return _error(
             504,
@@ -353,11 +452,13 @@ async def chat_completions(request: Request) -> JSONResponse:
 async def embeddings(request: Request) -> JSONResponse:
     started = _now_ms()
     _bump("embeddings_requests")
-    try:
-        body: dict[str, Any] = await request.json()
-    except Exception:
+    if not _is_authorized(request):
+        return _unauthorized()
+    body, error = await _parse_json_body(request)
+    if error is not None:
         _bump("embed_errors")
-        return _error(400, "request body must be valid JSON", "invalid_request")
+        return error
+    assert body is not None  # error is None only when the body parsed
 
     model = body.get("model") or "text-embedding-ada-002"
     raw_input = body.get("input")
@@ -372,7 +473,8 @@ async def embeddings(request: Request) -> JSONResponse:
         _bump("embed_errors")
         return _error(400, "input must not be empty", "invalid_request")
 
-    # TEI caps client batches at 32; chunk deterministically.
+    # TEI caps client batches at 32; chunk deterministically, retrying each
+    # chunk on 429/5xx/transient timeout with the bounded retry budget.
     chunk_size = 32
     vectors: list[list[float]] = []
     last_status = 0
@@ -380,29 +482,38 @@ async def embeddings(request: Request) -> JSONResponse:
     async with httpx.AsyncClient(timeout=httpx.Timeout(EMBED_TIMEOUT, connect=10.0)) as client:
         for start in range(0, len(texts), chunk_size):
             chunk = texts[start : start + chunk_size]
-            _bump("tei_calls")
-            try:
-                resp = await client.post(
-                    f"{TEI_BASE_URL}/embed",
-                    json={"inputs": chunk, "normalize": True},
-                )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    if isinstance(data, list):
-                        vectors.extend(data)
-                        continue
-                    last_status = resp.status_code
-                    last_error = "TEI returned a non-list payload"
+            chunk_ok = False
+            for attempt in range(1, MAX_RETRIES + 1):
+                _bump("tei_calls")
+                try:
+                    resp = await client.post(
+                        f"{TEI_BASE_URL}/embed",
+                        json={"inputs": chunk, "normalize": True},
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if isinstance(data, list) and len(data) == len(chunk):
+                            vectors.extend(data)
+                            chunk_ok = True
+                            break
+                        last_status = 502
+                        last_error = "TEI returned a malformed payload"
+                    else:
+                        last_status = resp.status_code
+                        last_error = resp.text[:200]
+                except httpx.TimeoutException:
+                    last_status = 0
+                    last_error = "TEI timeout"
+                except httpx.TransportError as exc:
+                    last_status = 0
+                    last_error = f"TEI transport error: {type(exc).__name__}"
+                # Retry only 429 / 5xx / transient (status 0); 4xx is final.
+                if attempt < MAX_RETRIES and (last_status in (0, 429) or last_status >= 500):
+                    await asyncio.sleep(1.0 * attempt)
                 else:
-                    last_status = resp.status_code
-                    last_error = resp.text[:200]
-            except httpx.TimeoutException:
-                last_status = 0
-                last_error = "TEI timeout"
-            except httpx.TransportError as exc:
-                last_status = 0
-                last_error = f"TEI transport error: {type(exc).__name__}"
-            break
+                    break
+            if not chunk_ok:
+                break
 
     LOGGER.info(
         "embeddings model=%s inputs=%d dims_ok=%s status=%s duration_ms=%d",
@@ -427,8 +538,14 @@ async def embeddings(request: Request) -> JSONResponse:
         )
 
     _bump("embed_errors")
-    if last_status and 400 <= last_status < 500:
+    if last_status and 400 <= last_status < 500 and last_status != 429:
         return _error(last_status, f"embedding provider rejected request: {last_error}", "provider_request_error")
+    if last_status == 429:
+        return _error(
+            429,
+            f"embedding provider rate-limited after {MAX_RETRIES} attempts",
+            "upstream_rate_limited",
+        )
     if last_status == 0:
         return _error(504, f"embedding provider unreachable or timed out ({last_error})", "upstream_timeout")
     return _error(502, f"embedding provider error (http {last_status})", "upstream_error")
@@ -436,7 +553,7 @@ async def embeddings(request: Request) -> JSONResponse:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="baseline OpenAI-compatible provider bridge")
-    parser.add_argument("--host", default=os.environ.get("BRIDGE_HOST", "0.0.0.0"))
+    parser.add_argument("--host", default=os.environ.get("BRIDGE_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("BRIDGE_PORT", "8111")))
     parser.add_argument(
         "--load-key",
@@ -452,11 +569,22 @@ def main() -> None:
         global API_KEY
         API_KEY = key
 
+    _auth_token()  # pin or generate the bearer token before binding
+
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     LOGGER.info("bridge starting on %s:%s (model=%s)", args.host, args.port, DEEPSEEK_MODEL)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        LOGGER.warning(
+            "binding non-loopback (%s): only needed when the Weaviate container "
+            "must reach the bridge via the Docker host gateway. Scope the host "
+            "firewall to the container subnet, e.g. "
+            "`sudo ufw allow from 172.27.0.0/16 to any port %d proto tcp`, and "
+            "pin BRIDGE_AUTH_TOKEN (all proxied endpoints require it).",
+            args.host, args.port,
+        )
 
     import uvicorn
 

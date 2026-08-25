@@ -15,3 +15,7 @@ zzscratches/
 # (final-product eval outputs / coverage db) — local-only evidence lives here.
 .coverage
 artifacts/
+
+# The UNTOUCHED baseline recorder writes per-user conversation history here
+# (healthcare_rag/storage/history.py) during live runs — keep it local-only.
+data/conversations/

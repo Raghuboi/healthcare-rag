@@ -3,7 +3,7 @@
     "schema": "healthcare-rag-baseline-capture/1",
     "baseline_revision": "08b987b6c4c0e9d40b4cc48786ab8ebb72162f85",
     "captured_at": null,
-    "note": "Capture slots for the UNTOUCHED baseline template. Empty by design until record.py runs against a genuinely running template stack; replay of an empty slot answers a typed 503 (baseline_capture_missing) \u2014 no fabricated baseline answer is ever possible. Never hand-edit captured content; re-run record.py."
+    "note": "Capture slots for the UNTOUCHED baseline template. Empty by design until record_simple.py runs against a genuinely running template stack; replay of an empty slot answers a typed 503 (baseline_capture_missing) \u2014 no fabricated baseline answer is ever possible. Never hand-edit captured content; re-run record_simple.py."
   },
   "queries": [
     {

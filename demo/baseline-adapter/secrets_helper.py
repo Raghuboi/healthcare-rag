@@ -7,8 +7,9 @@ logged, or persisted by any code here.
 
 Usage (adapter-owned scripts only; never import this into the template)::
 
-    from secrets_helper import apply_openai_env
-    apply_openai_env()          # sets OPENAI_API_KEY + OPENAI_BASE_URL in THIS process
+    from secrets_helper import apply_bridge_env
+    apply_bridge_env()          # sets OPENAI_API_KEY (bridge token) +
+                                # OPENAI_BASE_URL (bridge) in THIS process
 
 The key value must never be written to disk, printed, or logged. Callers are
 responsible for that contract; this module refuses to print it and marks the
@@ -66,14 +67,22 @@ def deepseek_key(env_file: str | None = None) -> str:
     return key
 
 
-def apply_openai_env(env_file: str | None = None, bridge_base_url: str = DEFAULT_BRIDGE_BASE_URL) -> None:
+def apply_bridge_env(env_file: str | None = None, bridge_base_url: str = DEFAULT_BRIDGE_BASE_URL) -> None:
     """Set ``OPENAI_API_KEY``/``OPENAI_BASE_URL`` in this process only.
 
-    The template's OpenAI SDK and Weaviate client read these from the
-    environment; the DeepSeek key is the bearer token the template's own
-    transport uses, and the base URL is this adapter's local bridge. Nothing
-    is written to disk and nothing is printed.
+    ``OPENAI_API_KEY`` is set to the bridge's bearer token
+    (``BRIDGE_AUTH_TOKEN``) — NOT the DeepSeek key. The baseline's OpenAI SDK
+    sends it as ``Authorization: Bearer`` on chat calls and the baseline's
+    Weaviate client forwards it as ``X-OpenAI-Api-Key`` to the text2vec-openai
+    module, so both transports authenticate to the bridge without product
+    edits (the bridge upstreams with its OWN key via ``--load-key``).
+    Nothing is written to disk and nothing is printed.
     """
-    key = deepseek_key(env_file)
-    os.environ["OPENAI_API_KEY"] = key
+    token = os.environ.get("BRIDGE_AUTH_TOKEN")
+    if not token:
+        raise SecretError(
+            "BRIDGE_AUTH_TOKEN not set; export the same token the bridge was "
+            "started with (see demo/baseline-adapter/README.md)"
+        )
+    os.environ["OPENAI_API_KEY"] = token
     os.environ["OPENAI_BASE_URL"] = bridge_base_url

@@ -21,9 +21,9 @@ pipeline produced. The recorder writes:
 * a git-ignored evidence sidecar with query, retrieved passages + scores
   (ranked), final answer, timestamp, and the provider substitution labels.
 
-Usage (bridge running, template env ready)::
+Usage (bridge running, template env ready, BRIDGE_AUTH_TOKEN exported)::
 
-    python demo/baseline-adapter/record_simple.py \\
+    BRIDGE_AUTH_TOKEN=$BRIDGE_AUTH_TOKEN python demo/baseline-adapter/record_simple.py \\
         --out artifacts/baseline-evidence/capture-real.json \\
         --evidence-out artifacts/baseline-evidence/record-simple-<ts>.json
 """
@@ -47,7 +47,7 @@ _ADAPTER_DIR = Path(__file__).resolve().parent
 if str(_ADAPTER_DIR) not in sys.path:
     sys.path.insert(0, str(_ADAPTER_DIR))
 
-from secrets_helper import apply_openai_env  # noqa: E402
+from secrets_helper import apply_bridge_env  # noqa: E402
 from capture import new_capture_file, save_capture_file, utc_now  # noqa: E402
 
 BASELINE_REVISION = "08b987b6c4c0e9d40b4cc48786ab8ebb72162f85"
@@ -149,9 +149,9 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    # Process-only env from the authorized DeepSeek key (never printed/written).
-    apply_openai_env()
-    # The bridge (not OpenAI) is the baseline's OpenAI endpoint.
+    # Process-only env: OPENAI_API_KEY = the bridge bearer token (BRIDGE_AUTH_TOKEN),
+    # OPENAI_BASE_URL = the bridge. The bridge's own DeepSeek key comes from --load-key.
+    apply_bridge_env()
     import os
     print(f"OPENAI_BASE_URL={os.environ.get('OPENAI_BASE_URL')} "
           f"OPENAI_API_KEY={'set (length %d)' % len(os.environ.get('OPENAI_API_KEY', ''))}",

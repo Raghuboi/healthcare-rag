@@ -120,15 +120,15 @@ def connect(args: argparse.Namespace) -> weaviate.WeaviateClient:
 
 
 def create_collection(client: weaviate.WeaviateClient, name: str, bridge_url: str) -> None:
-    """Recreate the baseline collection schema with the bridge baseURL.
+    """Create the baseline collection schema with the bridge baseURL.
 
     Properties are read verbatim from the baseline's EXPECTED_PROPERTIES; the
     vectorizer is the baseline's Configure.Vectorizer.text2vec_openai() with
     its defaults, plus the single documented transport override: baseURL.
+    Callers guarantee the collection does not exist (main() deletes first
+    under --recreate and skips existing collections otherwise), so there is
+    no delete branch here.
     """
-    if client.collections.exists(name):
-        logger.warning("collection '%s' already exists; deleting (use --recreate semantics)", name)
-        client.collections.delete(name)
     properties = [
         Property(name=prop_name, data_type=prop_type)
         for prop_name, prop_type in EXPECTED_PROPERTIES.items()

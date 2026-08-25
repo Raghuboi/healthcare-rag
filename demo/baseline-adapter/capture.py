@@ -2,7 +2,7 @@
 
 This module is the ONE schema both sides of the replay path use:
 
-- ``record.py`` WRITES a :class:`CaptureFile` (never hand-edited);
+- ``record_simple.py`` WRITES a :class:`CaptureFile` (never hand-edited);
 - ``app.py --replay`` LOADS a :class:`CaptureFile` and serves only entries
   with ``captured: true``;
 
@@ -80,7 +80,7 @@ def new_capture_file(baseline_revision: str, queries: list[str]) -> CaptureFile:
             baseline_revision=baseline_revision,
             note=(
                 "Recording of the UNTOUCHED baseline template's real answers. "
-                "Never hand-edit captured content; re-run record.py instead."
+                "Never hand-edit captured content; re-run record_simple.py instead."
             ),
         ),
         queries=tuple(CaptureEntry(query=query) for query in queries),

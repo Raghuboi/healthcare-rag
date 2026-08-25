@@ -1,15 +1,14 @@
 """Deterministic unit tests for the provider bridge (demo/baseline-adapter).
 
-Uses real local HTTP fakes (http.server in threads) for the DeepSeek and TEI
-upstreams — no live network, no credentials. Covers:
-
-* chat translation: model substitution, json_schema -> json_object
-  structured-output translation, tools passthrough, response model echo-back;
-* provider errors: 5xx retry budget -> typed 502, 4xx no-retry -> typed 400,
-  timeout -> typed 504;
-* no-secret output: the API key never appears in responses or captured logs;
-* embeddings: OpenAI envelope shape, stable indices, dimension, usage,
-  provider errors.
+Real local HTTP fakes (http.server in threads) for the DeepSeek and TEI
+upstreams — no live network, no credentials. Covers: chat translation
+(model substitution, json_schema/json_object -> json_object, tools
+passthrough, model echo), bearer auth via both transport headers, request
+hygiene (400 non-dict / 413 oversized), provider errors (5xx retry -> 502,
+4xx no-retry -> 400, persistent 429 -> 429, timeout -> 504, transient 429
+recovers), embeddings (envelope, indices, dimension, multi-chunk batching,
+bounded retries), no-secret output, and health that never calls the paid
+upstream.
 """
 
 from __future__ import annotations
@@ -27,7 +26,8 @@ import pytest_asyncio
 import bridge
 from bridge import app
 
-pytestmark = pytest.mark.asyncio
+#: Pinned bridge bearer token used by the fake clients in every test.
+TEST_TOKEN = "sk-bridge-token-0123456789"
 
 
 # ---------------------------------------------------------------------------
@@ -125,8 +125,10 @@ class FakeTEI:
         self.requests: list[dict] = []
         self.dim = dim
         self.status = 200
+        self.status_fn: "callable | None" = None
         self.error_message = ""
         self.sleep_s = 0.0
+        self.calls = 0
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -137,14 +139,22 @@ class FakeTEI:
             def log_message(self, format, *args):  # noqa: A002 - silence
                 pass
 
+            def do_GET(self):  # noqa: N802
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
             def do_POST(self):  # noqa: N802
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length) if length else b"{}"
                 fake.requests.append(json.loads(raw))
+                fake.calls += 1
                 if fake.sleep_s:
                     time.sleep(fake.sleep_s)
-                if fake.status != 200:
-                    self.send_response(fake.status)
+                status = fake.status_fn(fake.calls) if fake.status_fn else fake.status
+                if status != 200:
+                    self.send_response(status)
                     self.send_header("Content-Type", "application/json")
                     self.end_headers()
                     self.wfile.write(
@@ -186,10 +196,12 @@ async def fakes(monkeypatch):
     monkeypatch.setattr(bridge, "DEEPSEEK_BASE_URL", ds_url.rstrip("/"))
     monkeypatch.setattr(bridge, "TEI_BASE_URL", tei_url.rstrip("/"))
     monkeypatch.setattr(bridge, "API_KEY", "sk-test-secret-0123456789")
+    monkeypatch.setattr(bridge, "BRIDGE_AUTH_TOKEN", TEST_TOKEN)
     monkeypatch.setattr(bridge, "DEEPSEEK_MODEL", "deepseek-v4-flash")
     monkeypatch.setattr(bridge, "MAX_RETRIES", 3)
     monkeypatch.setattr(bridge, "CHAT_TIMEOUT", 5.0)
     monkeypatch.setattr(bridge, "EMBED_TIMEOUT", 5.0)
+    monkeypatch.setattr(bridge, "MAX_BODY_BYTES", 1_000_000)
     for key in bridge.COUNTERS:
         bridge.COUNTERS[key] = 0
     bridge.CHAT_BY_MODEL.clear()
@@ -217,8 +229,14 @@ async def _embed(client: httpx.AsyncClient, **overrides):
     return await client.post("http://bridge.test/v1/embeddings", json=payload)
 
 
-def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://bridge.test")
+def _client(headers: dict | None = None) -> httpx.AsyncClient:
+    """Authed ASGI client (defaults to the pinned bridge bearer token)."""
+    default = {"Authorization": f"Bearer {TEST_TOKEN}"}
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://bridge.test",
+        headers=default if headers is None else headers,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -229,22 +247,15 @@ async def test_chat_model_substitution_and_echo(fakes):
     ds, _tei = fakes
     async with _client() as client:
         resp = await _chat(client, model="gpt-4o-mini")
-    assert resp.status_code == 200
-    sent = ds.requests[-1]
-    assert sent["model"] == "deepseek-v4-flash"
-    assert sent["messages"] == [{"role": "user", "content": "hello"}]
-    body = resp.json()
-    assert body["model"] == "gpt-4o-mini"  # echoed back to the caller
-    assert body["choices"][0]["message"]["content"] == json.dumps({"ok": "yes"})
-
-
-async def test_chat_gpt4o_model_also_substituted(fakes):
-    ds, _tei = fakes
-    async with _client() as client:
+        assert resp.status_code == 200
+        assert ds.requests[-1]["model"] == "deepseek-v4-flash"
+        assert ds.requests[-1]["messages"] == [{"role": "user", "content": "hello"}]
+        assert resp.json()["model"] == "gpt-4o-mini"  # echoed back to the caller
+        assert resp.json()["choices"][0]["message"]["content"] == json.dumps({"ok": "yes"})
         resp = await _chat(client, model="gpt-4o")
-    assert resp.status_code == 200
-    assert ds.requests[-1]["model"] == "deepseek-v4-flash"
-    assert resp.json()["model"] == "gpt-4o"
+        assert resp.status_code == 200
+        assert ds.requests[-1]["model"] == "deepseek-v4-flash"
+        assert resp.json()["model"] == "gpt-4o"
 
 
 async def test_chat_json_schema_translated_to_json_object(fakes):
@@ -259,6 +270,19 @@ async def test_chat_json_schema_translated_to_json_object(fakes):
     contents = " ".join(m.get("content", "") for m in sent["messages"] if isinstance(m, dict))
     assert "json" in contents.lower()
     assert sent["messages"][0]["content"] == "hello"  # original message untouched
+
+
+async def test_chat_json_object_converges_on_same_branch(fakes):
+    """json_object input takes the SAME translation branch as json_schema."""
+    ds, _tei = fakes
+    async with _client() as client:
+        resp = await _chat(client, response_format={"type": "json_object"})
+    assert resp.status_code == 200
+    sent = ds.requests[-1]
+    assert sent["response_format"] == {"type": "json_object"}
+    contents = " ".join(m.get("content", "") for m in sent["messages"] if isinstance(m, dict))
+    assert "json" in contents.lower()
+    assert sent["messages"][0]["content"] == "hello"
 
 
 async def test_chat_tools_passthrough(fakes):
@@ -321,6 +345,59 @@ async def test_missing_model_rejected(fakes):
 
 
 # ---------------------------------------------------------------------------
+# Bearer auth + request hygiene
+# ---------------------------------------------------------------------------
+
+async def test_bearer_required_and_wrong_token_rejected(fakes):
+    """Both endpoints fail closed (401) without or with a wrong token."""
+    _ds, _tei = fakes
+    async with _client(headers={}) as client:
+        resp = await _chat(client)
+    assert resp.status_code == 401
+    assert resp.json()["error"]["type"] == "unauthorized"
+    assert resp.headers.get("www-authenticate") == "Bearer"
+    async with _client(headers={"Authorization": "Bearer wrong-token"}) as client:
+        resp = await _chat(client)
+    assert resp.status_code == 401
+    async with _client(headers={}) as client:
+        resp = await _embed(client)
+    assert resp.status_code == 401
+    assert resp.json()["error"]["type"] == "unauthorized"
+
+
+async def test_embeddings_accepts_x_openai_api_key_header(fakes):
+    """Weaviate text2vec-openai forwards X-OpenAI-Api-Key to the bridge."""
+    _ds, _tei = fakes
+    async with _client(headers={"X-OpenAI-Api-Key": TEST_TOKEN}) as client:
+        resp = await _embed(client)
+    assert resp.status_code == 200
+    assert len(resp.json()["data"]) == 1
+
+
+async def test_non_dict_bodies_are_typed_400(fakes):
+    _ds, _tei = fakes
+    async with _client() as client:
+        resp = await client.post("http://bridge.test/v1/chat/completions", json=["not", "a", "dict"])
+        assert resp.status_code == 400
+        assert resp.json()["error"]["type"] == "invalid_request"
+        resp = await client.post("http://bridge.test/v1/embeddings", json=42)
+        assert resp.status_code == 400
+        assert resp.json()["error"]["type"] == "invalid_request"
+
+
+async def test_oversized_bodies_are_413(fakes, monkeypatch):
+    _ds, _tei = fakes
+    monkeypatch.setattr(bridge, "MAX_BODY_BYTES", 64)
+    async with _client() as client:
+        resp = await _chat(client, messages=[{"role": "user", "content": "x" * 500}])
+        assert resp.status_code == 413
+        assert resp.json()["error"]["type"] == "request_too_large"
+        resp = await _embed(client, input="y" * 500)
+        assert resp.status_code == 413
+        assert resp.json()["error"]["type"] == "request_too_large"
+
+
+# ---------------------------------------------------------------------------
 # Provider errors
 # ---------------------------------------------------------------------------
 
@@ -342,6 +419,16 @@ async def test_chat_provider_429_then_200_recovers(fakes):
     assert resp.status_code == 200
     assert resp.json()["model"] == "gpt-4o-mini"
     assert ds.calls == 2  # retried once after the 429
+
+
+async def test_chat_persistent_429_surfaces_429(fakes):
+    ds, _tei = fakes
+    ds.status = 429
+    async with _client() as client:
+        resp = await _chat(client)
+    assert resp.status_code == 429  # accurate, not masked as 502
+    assert resp.json()["error"]["type"] == "upstream_rate_limited"
+    assert ds.calls == 3
 
 
 async def test_chat_provider_400_no_retry(fakes):
@@ -399,6 +486,18 @@ async def test_no_secret_in_response_or_logs(fakes, caplog, monkeypatch):
     assert "my key is" not in caplog.text
 
 
+async def test_bridge_tokens_never_leak_in_errors(fakes, monkeypatch):
+    """Both the upstream key and the bridge token are scrubbed everywhere."""
+    _ds, _tei = fakes
+    monkeypatch.setattr(bridge, "BRIDGE_AUTH_TOKEN", "sk-bridge-secret-xyz")
+    scrubbed = bridge._redact("unauthorized Bearer sk-bridge-secret-xyz")
+    assert "sk-bridge-secret-xyz" not in scrubbed
+    assert "Bearer [REDACTED]" in scrubbed
+    monkeypatch.setattr(bridge, "API_KEY", "sk-upstream-secret-abc")
+    scrubbed = bridge._redact("key is sk-upstream-secret-abc")
+    assert "sk-upstream-secret-abc" not in scrubbed
+
+
 async def test_chat_logs_never_contain_messages(fakes, caplog):
     _ds, _tei = fakes
     caplog.set_level(logging.DEBUG)
@@ -416,18 +515,22 @@ async def test_embeddings_single_string(fakes):
     _ds, tei = fakes
     async with _client() as client:
         resp = await _embed(client, model="text-embedding-ada-002", input="hello world")
-    assert resp.status_code == 200
-    assert tei.requests[-1] == {"inputs": ["hello world"], "normalize": True}
-    body = resp.json()
-    assert body["object"] == "list"
-    assert len(body["data"]) == 1
-    item = body["data"][0]
-    assert item["object"] == "embedding"
-    assert item["index"] == 0
-    assert len(item["embedding"]) == tei.dim
-    assert body["model"] == "text-embedding-ada-002"
-    assert body["usage"]["prompt_tokens"] >= 1
-    assert body["usage"]["total_tokens"] == body["usage"]["prompt_tokens"]
+        assert resp.status_code == 200
+        assert tei.requests[-1] == {"inputs": ["hello world"], "normalize": True}
+        body = resp.json()
+        assert body["object"] == "list"
+        assert len(body["data"]) == 1
+        item = body["data"][0]
+        assert item["object"] == "embedding"
+        assert item["index"] == 0
+        assert len(item["embedding"]) == tei.dim
+        assert body["model"] == "text-embedding-ada-002"
+        assert body["usage"]["prompt_tokens"] >= 1
+        assert body["usage"]["total_tokens"] == body["usage"]["prompt_tokens"]
+        # any model name is accepted and echoed back (Weaviate text2vec-openai)
+        resp = await _embed(client, model="text-embedding-3-large")
+        assert resp.status_code == 200
+        assert resp.json()["model"] == "text-embedding-3-large"
 
 
 async def test_embeddings_batch_stable_indices(fakes):
@@ -445,21 +548,49 @@ async def test_embeddings_batch_stable_indices(fakes):
     assert {len(d["embedding"]) for d in body["data"]} == {tei.dim}
 
 
-async def test_embeddings_any_model_name_accepted(fakes):
-    _ds, _tei = fakes
+async def test_embeddings_multi_chunk_batch(fakes):
+    """>32 inputs must be chunked (TEI caps at 32) and all chunks returned."""
+    _ds, tei = fakes
+    texts = [f"text-{i}" for i in range(40)]
     async with _client() as client:
-        resp = await _embed(client, model="text-embedding-3-large")
+        resp = await _embed(client, input=texts)
     assert resp.status_code == 200
-    assert resp.json()["model"] == "text-embedding-3-large"
+    body = resp.json()
+    assert len(body["data"]) == 40
+    assert [d["index"] for d in body["data"]] == list(range(40))
+    assert len(tei.requests) == 2  # 32 + 8
+    assert len(tei.requests[0]["inputs"]) == 32
+    assert len(tei.requests[1]["inputs"]) == 8
 
 
-async def test_embeddings_provider_5xx_typed_502(fakes):
+async def test_embeddings_provider_5xx_retries_then_typed_502(fakes):
     _ds, tei = fakes
     tei.status = 500
     async with _client() as client:
         resp = await _embed(client)
     assert resp.status_code == 502
     assert resp.json()["error"]["type"] == "upstream_error"
+    assert tei.calls == 3  # bounded retries on 5xx
+
+
+async def test_embeddings_429_then_200_recovers(fakes):
+    _ds, tei = fakes
+    tei.status_fn = lambda call: 429 if call == 1 else 200  # transient rate limit
+    async with _client() as client:
+        resp = await _embed(client)
+    assert resp.status_code == 200
+    assert len(resp.json()["data"]) == 1
+    assert tei.calls == 2
+
+
+async def test_embeddings_persistent_429_surfaces_429(fakes):
+    _ds, tei = fakes
+    tei.status = 429
+    async with _client() as client:
+        resp = await _embed(client)
+    assert resp.status_code == 429
+    assert resp.json()["error"]["type"] == "upstream_rate_limited"
+    assert tei.calls == 3
 
 
 async def test_embeddings_timeout_504(fakes, monkeypatch):
@@ -481,8 +612,22 @@ async def test_embeddings_invalid_input_400(fakes):
 
 
 # ---------------------------------------------------------------------------
-# Models + pure translation helpers
+# Health + models + pure translation helpers
 # ---------------------------------------------------------------------------
+
+async def test_healthz_makes_no_deepseek_call(fakes):
+    """Health must NOT hit the paid/authenticated upstream — TEI only."""
+    ds, tei = fakes
+    async with _client() as client:
+        resp = await client.get("/healthz")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["model"] == "deepseek-v4-flash"
+    assert body["upstreams"] == {"tei": "ok"}
+    assert body["deepseek_configured"] is True
+    assert ds.calls == 0  # the paid provider was never contacted
+
 
 async def test_models_endpoint(fakes):
     _ds, _tei = fakes
@@ -493,23 +638,6 @@ async def test_models_endpoint(fakes):
     assert "deepseek-v4-flash" in ids
     assert "gpt-4o-mini" in ids
     assert "gpt-4o" in ids
-
-
-def test_translate_request_pure():
-    body = {
-        "model": "gpt-4o-mini",
-        "messages": [{"role": "user", "content": "hi"}],
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {"name": "X", "strict": True, "schema": {"type": "object"}},
-        },
-    }
-    out = bridge._translate_request(body)
-    assert out["model"] == bridge.DEEPSEEK_MODEL
-    assert out["response_format"] == {"type": "json_object"}
-    # original message preserved at the front, json instruction appended
-    assert out["messages"][0]["content"] == "hi"
-    assert "json" in out["messages"][-1]["content"].lower()
 
 
 def test_translate_request_plain_unchanged():
