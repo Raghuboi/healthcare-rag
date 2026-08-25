@@ -10,7 +10,6 @@ import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
-from typing import TYPE_CHECKING
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -22,9 +21,6 @@ from healthcare_rag.app import RuntimeLike
 from healthcare_rag.domain.models import ConversationTurn, UserRequest
 from healthcare_rag.domain.outcomes import ENVELOPE_SCHEMA_VERSION, Answered, AssistantOutcome
 from healthcare_rag.wire import MODEL_ID
-
-if TYPE_CHECKING:
-    pass
 
 logger = logging.getLogger("healthcare_rag.http")
 

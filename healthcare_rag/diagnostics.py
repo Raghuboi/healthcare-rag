@@ -35,7 +35,7 @@ from healthcare_rag.retrieval.ranking import (
     RERANKER_MODEL_ID,
     RERANKER_MODEL_REVISION,
     HttpRerankClient,
-    flashrank_available,
+    flashrank_ready,
 )
 from healthcare_rag.retrieval.weaviate import build_gateway
 from healthcare_rag.wire import MODEL_ID
@@ -153,7 +153,7 @@ def _reranker_check(settings: Settings) -> tuple[bool, bool, HealthCheck]:
             external_healthy = True
         except RetrievalUnavailableError:
             external_healthy = False
-    local = flashrank_available()
+    local = flashrank_ready(settings.flashrank_model, settings.flashrank_cache_dir)
     if external_healthy:
         check = HealthCheck(status="ok", detail="external")
     elif local:

@@ -26,7 +26,6 @@ dependencies = [
 dev = [
   "httpx>=0.28,<1",
   "hypothesis>=6.165,<7",
-  "import-linter>=2.13,<3",
   "mypy>=1.20,<2",
   "pip-audit>=2.10,<3",
   "pytest>=9.1,<10",
@@ -41,8 +40,8 @@ dev = [
 # overlap 64, all-MiniLM-L6-v2 tokenizer, merge_peers, repeat_table_header,
 # do_ocr false, do_table_structure true). NEVER in the default install;
 # enable with:
-#   uv sync --locked --group ingestion-docling
-ingestion-docling = [
+#   uv sync --locked --group ingest
+ingest = [
   "docling-slim[feat-chunking,format-pdf]>=2.121,<2.122",
   "docling-ibm-models",
   "opencv-python-headless",
@@ -69,7 +68,7 @@ packages = ["healthcare_rag"]
 # torch wheel bundles CUDA runtimes (nvidia-* distributions, >1.4 GB) that are
 # never used for PDF parsing; the explicit PyTorch CPU index below pins
 # torch/torchvision to the CPU builds (2.13.0+cpu / 0.28.0+cpu) so
-# `uv sync --locked --group ingestion-docling` resolves no nvidia-*
+# `uv sync --locked --group ingest` resolves no nvidia-*
 # distributions.
 [tool.uv.sources]
 torch = { index = "pytorch-cpu" }

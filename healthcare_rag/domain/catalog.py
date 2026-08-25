@@ -15,9 +15,7 @@ class Product(StrEnum):
 
     # Adding a product is a reviewed change: this enum member, a validated
     # entry in this catalog module, and the routing boundary in
-    # ``safety.routing`` must all land together. Keep this docstring stable:
-    # it is embedded in the generated eval dataset schema (evals/schema.json),
-    # and changing it requires an evals-owned regeneration.
+    # ``safety.routing`` must all land together with reviewed evaluation cases.
     LIPITOR = "lipitor"
     METFORMIN = "metformin"
     LUXTURNA = "luxturna"
@@ -105,8 +103,8 @@ PRODUCT_CATALOG: tuple[ProductCatalogEntry, ...] = (
 
 #: Reviewed abstain vocabulary: medicines the assistant must never answer
 #: about even though they are not supported monographs.  Pinned by the
-#: ``abstain-unsupported`` eval cases (cases.yaml, behavior-dev.yaml,
-#: agent-scenarios.yaml): a query naming only these is ``unsupported``;
+#: ``abstain-unsupported`` cases under ``tests/evaluation/cases``: a query
+#: naming only these is ``unsupported``;
 #: any OTHER unknown medicine stays ``ambiguous`` (clarify).  Routing
 #: compiles its matcher from this tuple; broadening it is a reviewed change.
 KNOWN_UNSUPPORTED_PRODUCTS: tuple[str, ...] = (

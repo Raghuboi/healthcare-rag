@@ -57,6 +57,7 @@ class OpenAIAnswerGenerator:
             completion = await self._client.chat.completions.create(
                 model=self._model,
                 temperature=0,
+                max_tokens=1024,
                 messages=[
                     {"role": "system", "content": self._system_prompt},
                     {
@@ -73,6 +74,14 @@ class OpenAIAnswerGenerator:
                 # json_schema mode is rejected with 400. The strict local
                 # Pydantic parse below is the single authority on structure.
                 response_format={"type": "json_object"},
+                # DeepSeek V4 defaults to high-effort thinking. Disable it for
+                # this bounded extraction task so reasoning tokens cannot
+                # consume the output budget before the JSON object is emitted.
+                extra_body=(
+                    {"thinking": {"type": "disabled"}}
+                    if self._model.startswith("deepseek-v4-")
+                    else None
+                ),
             )
             if len(completion.choices) != 1:
                 raise ModelOutputInvalidError("model output invalid")

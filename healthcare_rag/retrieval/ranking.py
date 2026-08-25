@@ -15,6 +15,7 @@ import urllib.request
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from numbers import Real
+from pathlib import Path
 from types import ModuleType
 from typing import Protocol, runtime_checkable
 
@@ -123,10 +124,6 @@ def select_diverse(
 #: the revision is the immutable HF revision the service pins).
 RERANKER_MODEL_ID = "Alibaba-NLP/gte-multilingual-reranker-base"
 RERANKER_MODEL_REVISION = "8215cf04918ba6f7b6a62bb44238ce2953d8831c"
-
-#: Significant query tokens are alphabetic runs of at least this many
-#: characters; shorter tokens never count toward an exact-hit determination.
-_MIN_SIGNIFICANT_TOKEN = 3
 
 _TOKEN = re.compile(r"[a-z0-9]+")
 
@@ -442,6 +439,16 @@ def flashrank_available() -> bool:
     return importlib.util.find_spec("flashrank") is not None
 
 
+def flashrank_ready(model_name: str, cache_dir: str | None) -> bool:
+    """True only when the local model is already complete and request-ready."""
+    if not flashrank_available() or cache_dir is None:
+        return False
+    model_dir = Path(cache_dir) / model_name
+    return all((model_dir / name).is_file() for name in ("config.json", "tokenizer.json")) and any(
+        model_dir.glob("*.onnx")
+    )
+
+
 def _flashrank_request(query: str, passages: list[dict[str, object]]) -> object:
     """Build a FlashRank ``RerankRequest`` through the lazy module import."""
     return _flashrank_module().RerankRequest(query=query, passages=passages)
@@ -673,31 +680,3 @@ def verify_reranker_identity(
             f"reranking service revision {model_sha!r} disagrees with pinned {expected_revision!r}"
         )
     return {"model_id": str(model_id), "model_sha": str(model_sha)}
-
-
-__all__ = [
-    "DEFAULT_FLASHRANK_MAX_LENGTH",
-    "DEFAULT_FLASHRANK_MODEL",
-    "DEFAULT_TIMEOUT_SECONDS",
-    "RERANKER_MODEL_ID",
-    "RERANKER_MODEL_REVISION",
-    "FlashRankReranker",
-    "HttpRerankClient",
-    "RequestBuilder",
-    "RerankClient",
-    "RerankScore",
-    "RerankStage",
-    "_parse_rerank_response",
-    "apply_rerank_scores",
-    "blend_rerank_scores",
-    "content_hash",
-    "enforce_top_rank_protection",
-    "exact_hit_tokens",
-    "flashrank_available",
-    "normalize_rerank_scores",
-    "position_prior",
-    "reciprocal_rank_fusion",
-    "select_diverse",
-    "significant_query_tokens",
-    "verify_reranker_identity",
-]

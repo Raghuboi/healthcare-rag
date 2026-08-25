@@ -36,9 +36,9 @@ def _corpus_root() -> Path:
 
 
 DEFAULT_POLICY_BUDGET_SECONDS = 3.0
-DEFAULT_RETRIEVAL_BUDGET_SECONDS = 10.0
-DEFAULT_GENERATION_BUDGET_SECONDS = 10.0
-DEFAULT_REQUEST_BUDGET_SECONDS = 20.0
+DEFAULT_RETRIEVAL_BUDGET_SECONDS = 15.0
+DEFAULT_GENERATION_BUDGET_SECONDS = 30.0
+DEFAULT_REQUEST_BUDGET_SECONDS = 45.0
 
 
 class DegradationConfig(StrictModel):
@@ -295,7 +295,7 @@ class Settings(BaseSettings):
     generation_api_key: SecretStr | None = None
     generation_base_url: str | None = None
     generation_model: str = "gpt-4o-mini"
-    generation_timeout_seconds: float = Field(default=8.0, gt=0)
+    generation_timeout_seconds: float = Field(default=20.0, gt=0)
 
     # Weaviate retrieval endpoints (compose stack overrides these).
     weaviate_http_url: str = "http://127.0.0.1:8080"
@@ -325,7 +325,8 @@ class Settings(BaseSettings):
     # Blank/absent env means NOT configured (auto falls back to FlashRank).
     reranker_base_url: str | None = None
     # Bounded client timeout; must sit below the retrieval stage budget.
-    reranker_timeout_seconds: float = Field(default=5.0, gt=0)
+    reranker_timeout_seconds: float = Field(default=7.0, gt=0)
+    rerank_depth: int = Field(default=10, gt=0)
     rerank_blend_weight: float = Field(default=0.2, ge=0, le=1)
     flashrank_model: str = DEFAULT_FLASHRANK_MODEL
     flashrank_cache_dir: str | None = None
@@ -347,13 +348,19 @@ class Settings(BaseSettings):
             raise ValueError("weights and timeouts must be finite")
         return value
 
-    @field_validator("embedding_base_url", "reranker_base_url", mode="before")
+    @field_validator("embedding_base_url", "reranker_base_url", "generation_api_key", mode="before")
     @classmethod
-    def _blank_endpoint_is_unset(cls, value: object) -> object:
-        """Treat blank endpoint env values as unset."""
+    def _blank_value_is_unset(cls, value: object) -> object:
+        """Treat blank optional endpoint and credential values as unset."""
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @model_validator(mode="after")
+    def _bounded_depths(self) -> Settings:
+        if not self.retrieval_limit <= self.rerank_depth <= self.hybrid_candidate_depth:
+            raise ValueError("require retrieval_limit <= rerank_depth <= hybrid_candidate_depth")
+        return self
 
     def build_weaviate_index_config(self) -> WeaviateIndexConfig:
         """Map the flat endpoint settings onto the adapter's index config."""

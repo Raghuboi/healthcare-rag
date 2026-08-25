@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import struct
 import uuid
 from collections.abc import Sequence
 
@@ -37,23 +36,6 @@ def stable_hash(payload: object) -> str:
 def evidence_uuid(evidence_id: str) -> uuid.UUID:
     """Deterministic UUIDv5 object identity for a canonical evidence ID."""
     return uuid.uuid5(EVIDENCE_UUID_NAMESPACE, evidence_id)
-
-
-def vector_checksum(vectors: Sequence[Sequence[float]]) -> str:
-    """Hash ordered vectors after stable millipoint quantization.
-
-    TEI CPU inference can vary at the float32 least-significant-bit level for
-    identical inputs. Quantizing normalized vectors to signed millipoints
-    preserves meaningful index drift detection while making a rebuild under
-    the same pinned model reproducible.
-    """
-    digest = hashlib.sha256()
-    digest.update(b"quantized-int16-millipoint-v1\0")
-    for vector in vectors:
-        quantized = tuple(round(value * 1000) for value in vector)
-        digest.update(struct.pack("<I", len(quantized)))
-        digest.update(struct.pack(f"<{len(quantized)}h", *quantized))
-    return digest.hexdigest()
 
 
 def validate_embedding_vector(

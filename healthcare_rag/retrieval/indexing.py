@@ -48,14 +48,15 @@ from healthcare_rag.ingestion import (
 )
 from healthcare_rag.retrieval.candidates import EmbeddingModelIdentity
 from healthcare_rag.retrieval.fingerprints import (
+    EmbeddingVectorError,
     evidence_uuid,
     stable_hash,
-    vector_checksum,
+    validate_embedding_vector,
 )
 
 if TYPE_CHECKING:
     from healthcare_rag.config import Settings
-    from healthcare_rag.retrieval.embedding import TEIEmbedder
+    from healthcare_rag.retrieval.embedding import SyncEmbedder, TEIEmbedder
 
 COLLECTION_NAME: Literal["MonographEvidence"] = "MonographEvidence"
 VECTOR_NAME: Literal["monograph"] = "monograph"
@@ -81,9 +82,9 @@ _PROPERTY_NAMES = (
 )
 
 #: The two supported index build modes. ``hybrid`` is the strict reference
-#: path (embedding identity + vector checksum pinned in the manifest);
-#: ``lexical`` builds the sparse-only Weaviate BM25 index with no vectors
-#: and no embedding contract. A manifest's mode is immutable and the
+#: path (embedding identity + complete vector coverage verified in the
+#: manifest); ``lexical`` builds the sparse-only Weaviate BM25 index with no
+#: vectors and no embedding contract. A manifest's mode is immutable and the
 #: reconcile/verify paths dispatch on it — a run never switches modes.
 IndexMode = Literal["lexical", "hybrid"]
 
@@ -117,10 +118,6 @@ class StaleIndexError(WeaviateIndexError):
 
 class ManifestMismatchError(WeaviateIndexError):
     """The index manifest disagrees with the canonical corpus or itself."""
-
-
-class VectorChecksumMismatchError(WeaviateIndexError):
-    """Live index vectors do not match the manifest's pinned vector checksum."""
 
 
 class IndexCancelledError(WeaviateIndexError):
@@ -267,7 +264,6 @@ class WeaviateIndexManifest(StrictModel):
     object_count: int = Field(ge=0)
     products: dict[str, int]
     embedding: EmbeddingManifest | None = None
-    vector_checksum: str | None = Field(default=None, min_length=64, max_length=64)
 
     @field_validator("products")
     @classmethod
@@ -280,15 +276,10 @@ class WeaviateIndexManifest(StrictModel):
     @model_validator(mode="after")
     def _mode_consistent(self) -> WeaviateIndexManifest:
         """Require the embedding contract to match the declared mode."""
-        if self.mode == "hybrid":
-            if self.embedding is None or self.vector_checksum is None:
-                raise ValueError(
-                    "hybrid index manifests require an embedding identity and vector checksum"
-                )
-        elif self.embedding is not None or self.vector_checksum is not None:
-            raise ValueError(
-                "lexical index manifests must not carry an embedding identity or vector checksum"
-            )
+        if self.mode == "hybrid" and self.embedding is None:
+            raise ValueError("hybrid index manifests require an embedding identity")
+        if self.mode == "lexical" and self.embedding is not None:
+            raise ValueError("lexical index manifests must not carry an embedding identity")
         return self
 
     def verify_self(self) -> None:
@@ -305,15 +296,10 @@ class WeaviateIndexManifest(StrictModel):
             raise ManifestMismatchError("index manifest evidence ids are not unique")
         if self.schema_hash != MonographEvidenceSchema().hash:
             raise ManifestMismatchError("index manifest schema hash is stale")
-        if self.mode == "hybrid":
-            if self.embedding is None or self.vector_checksum is None:
-                raise ManifestMismatchError(
-                    "hybrid index manifest lacks its embedding identity or vector checksum"
-                )
-        elif self.embedding is not None or self.vector_checksum is not None:
-            raise ManifestMismatchError(
-                "lexical index manifest carries an embedding identity or vector checksum"
-            )
+        if self.mode == "hybrid" and self.embedding is None:
+            raise ManifestMismatchError("hybrid index manifest lacks its embedding identity")
+        if self.mode == "lexical" and self.embedding is not None:
+            raise ManifestMismatchError("lexical index manifest carries an embedding identity")
 
     @property
     def fingerprint(self) -> str:
@@ -371,6 +357,8 @@ class WeaviateGateway(Protocol):
 
     def create_collection(self, schema: MonographEvidenceSchema) -> None: ...
 
+    def delete_collection(self, name: str) -> None: ...
+
     def upsert_objects(self, objects: Sequence[GatewayObject]) -> None: ...
 
     def fetch_all_objects(self, *, include_vectors: bool) -> tuple[GatewayObject, ...]: ...
@@ -400,12 +388,12 @@ def canonical_record_order(records: Sequence[ChunkRecord]) -> tuple[ChunkRecord,
 
 def embed_corpus(
     records: Sequence[ChunkRecord],
-    embedder: TEIEmbedder,
+    embedder: SyncEmbedder,
     *,
     batch_size: int,
     should_cancel: Callable[[], bool] | None = None,
 ) -> tuple[tuple[float, ...], ...]:
-    """Deterministically embed one corpus (threadpool, bounded) and return records."""
+    """Embed the canonical corpus in deterministic order with bounded batches."""
     ordered = canonical_record_order(records)
     vectors: list[tuple[float, ...]] = []
     for start in range(0, len(ordered), batch_size):
@@ -432,7 +420,6 @@ def build_manifest(
     if mode == "hybrid" and len(vectors) != len(ordered):
         raise ManifestMismatchError("vector count disagrees with canonical record count")
     embedding: EmbeddingManifest | None = None
-    checksum: str | None = None
     if mode == "hybrid":
         from healthcare_rag.retrieval.embedding import (
             EMBEDDED_FIELD,
@@ -454,7 +441,6 @@ def build_manifest(
             embedded_field=EMBEDDED_FIELD,
             instruction=EMBEDDING_INSTRUCTION,
         )
-        checksum = vector_checksum(vectors)
     return WeaviateIndexManifest(
         schema_version=SCHEMA_VERSION,
         collection=COLLECTION_NAME,
@@ -467,7 +453,6 @@ def build_manifest(
         object_count=len(ordered),
         products=counts,
         embedding=embedding,
-        vector_checksum=checksum,
     )
 
 
@@ -505,7 +490,7 @@ class ReconcileReport(StrictModel):
     upserted: int
     pruned: int
     verified_count: int
-    checksum_verified: bool | None = None
+    vector_coverage_verified: bool | None = None
     schema_hash: str
     products: dict[str, int]
 
@@ -558,6 +543,13 @@ class SdkIndexGateway:
                     ),
                 ],
             )
+        except Exception as error:
+            raise _translate_sdk_error(error) from error
+
+    def delete_collection(self, name: str) -> None:
+        """Drop a collection for an explicit reset."""
+        try:
+            self._client.collections.delete(name)
         except Exception as error:
             raise _translate_sdk_error(error) from error
 
@@ -650,9 +642,11 @@ class WeaviateIndexManager:
         """Close the gateway (idempotent; the CLI owns the manager)."""
         self._gateway.close()
 
-    def ensure_schema(self, *, create_if_missing: bool = True) -> bool:
+    def ensure_schema(self, *, create_if_missing: bool = True, replace: bool = False) -> bool:
         """Create the canonical collection or verify an existing one."""
         name = self._config.collection
+        if replace and self._gateway.collection_exists(name):
+            self._gateway.delete_collection(name)
         if not self._gateway.collection_exists(name):
             if not create_if_missing:
                 raise WeaviateSchemaError(
@@ -739,15 +733,22 @@ class WeaviateIndexManager:
         if counts != manifest.products:
             raise ManifestMismatchError("per-product object counts disagree with manifest")
         if hybrid:
-            ordered_vectors = tuple(vectors[eid] for eid in manifest.evidence_ids)
-            if vector_checksum(ordered_vectors) != manifest.vector_checksum:
-                raise VectorChecksumMismatchError(
-                    "live index vectors do not match the manifest vector checksum; "
-                    "the embedding model or index state has drifted"
-                )
+            embedding = manifest.embedding
+            if embedding is None:
+                raise ManifestMismatchError("hybrid index manifest lacks its embedding identity")
+            dimension = embedding.identity.dimension
+            for evidence_id in manifest.evidence_ids:
+                try:
+                    validate_embedding_vector(
+                        vectors[evidence_id], dimension=dimension, normalize_embeddings=False
+                    )
+                except EmbeddingVectorError as error:
+                    raise ManifestMismatchError(
+                        f"index vector fails the pinned embedding contract: {error}"
+                    ) from error
             return
-        # Lexical mode: verify canonical property identity instead of a vector
-        # checksum. Retrieval does not request or use stored vectors.
+        # Lexical mode: verify canonical property identity instead of vector
+        # coverage. Retrieval does not request or use stored vectors.
         canonical_properties = {record.chunk_id: object_properties(record) for record in records}
         for evidence_id in manifest.evidence_ids:
             if dict(properties[evidence_id]) != canonical_properties[evidence_id]:
@@ -762,18 +763,28 @@ class WeaviateIndexManager:
         vectors: Sequence[Sequence[float]],
         *,
         prune: bool = True,
+        reset_collection: bool = False,
         should_cancel: Callable[[], bool] | None = None,
     ) -> ReconcileReport:
         """One idempotent reconcile: schema, upsert, prune, verify."""
         manifest.verify_self()
         if len(records) != manifest.object_count:
             raise ManifestMismatchError("canonical record count disagrees with manifest")
-        if manifest.mode == "hybrid" and vector_checksum(vectors) != manifest.vector_checksum:
-            raise VectorChecksumMismatchError(
-                "freshly embedded vectors do not match the manifest checksum; "
-                "re-run 'index build' against the pinned model"
-            )
-        created = self.ensure_schema()
+        if manifest.mode == "hybrid":
+            embedding = manifest.embedding
+            if embedding is None:
+                raise ManifestMismatchError("hybrid index manifest lacks its embedding identity")
+            dimension = embedding.identity.dimension
+            for vector in vectors:
+                try:
+                    validate_embedding_vector(
+                        vector, dimension=dimension, normalize_embeddings=False
+                    )
+                except EmbeddingVectorError as error:
+                    raise ManifestMismatchError(
+                        f"freshly embedded vectors fail the pinned embedding contract: {error}"
+                    ) from error
+        created = self.ensure_schema(replace=reset_collection)
         self._upsert(manifest, records, vectors, should_cancel)
         pruned = self._prune(manifest) if prune else 0
         self._verify(manifest, records)
@@ -782,7 +793,7 @@ class WeaviateIndexManager:
             upserted=manifest.object_count,
             pruned=pruned,
             verified_count=manifest.object_count,
-            checksum_verified=None if manifest.mode == "lexical" else True,
+            vector_coverage_verified=None if manifest.mode == "lexical" else True,
             schema_hash=manifest.schema_hash,
             products=dict(manifest.products),
         )
@@ -937,13 +948,18 @@ def run_index(
     manager = WeaviateIndexManager(config, gateway_factory(config), embedder)
     try:
         report = manager.reconcile(
-            manifest, records, vectors, prune=True, should_cancel=should_cancel
+            manifest,
+            records,
+            vectors,
+            prune=True,
+            reset_collection=reset,
+            should_cancel=should_cancel,
         )
     finally:
         manager.close()
     if rebuilt:
         # Publish the manifest only after the live collection passed count,
-        # identity, schema, and (hybrid) vector-checksum verification.
+        # identity, schema, and (hybrid) vector-coverage verification.
         write_index_manifest(manifest_path, manifest)
     return {
         "status": "ok",
@@ -955,7 +971,7 @@ def run_index(
         "upserted": report.upserted,
         "pruned": report.pruned,
         "verified_count": report.verified_count,
-        "checksum_verified": report.checksum_verified,
+        "vector_coverage_verified": report.vector_coverage_verified,
         "schema_hash": report.schema_hash,
         "products": dict(report.products),
         "corpus_fingerprint": corpus_manifest.corpus_fingerprint,
@@ -973,8 +989,9 @@ def _render(payload: dict[str, object]) -> str:
     products_by_key = raw_products if isinstance(raw_products, dict) else {}
     products = ", ".join(f"{key}={value}" for key, value in sorted(products_by_key.items()))
     mode = str(payload["mode"])
-    checksum_line = (
-        f"verified: {payload['verified_count']} checksum_verified: {payload['checksum_verified']}"
+    coverage_line = (
+        f"verified: {payload['verified_count']} "
+        f"vector_coverage_verified: {payload['vector_coverage_verified']}"
         if mode == "hybrid"
         else f"verified: {payload['verified_count']} retrieval: bm25"
     )
@@ -982,7 +999,7 @@ def _render(payload: dict[str, object]) -> str:
         f"index: {payload['status']} (collection {payload['collection']}, mode={mode}, "
         f"rebuilt_manifest={payload['rebuilt_manifest']}, reset={payload['reset']})",
         f"upserted: {payload['upserted']} pruned: {payload['pruned']}",
-        checksum_line,
+        coverage_line,
         f"products: {products}",
         f"corpus_fingerprint: {payload['corpus_fingerprint']}",
         f"index_fingerprint: {payload['index_fingerprint']}",

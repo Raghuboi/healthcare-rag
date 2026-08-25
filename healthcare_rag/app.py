@@ -51,7 +51,7 @@ from healthcare_rag.retrieval.ranking import (
     FlashRankReranker,
     HttpRerankClient,
     RerankStage,
-    flashrank_available,
+    flashrank_ready,
     verify_reranker_identity,
 )
 from healthcare_rag.retrieval.retry import RetryBudget
@@ -232,7 +232,9 @@ async def probe_capabilities(
             index_compatible=sparse_ready and manifest_matches,
             external_reranker_configured=external_configured,
             external_reranker_healthy=external_healthy,
-            local_reranker_available=flashrank_available(),
+            local_reranker_available=flashrank_ready(
+                settings.flashrank_model, settings.flashrank_cache_dir
+            ),
             provider_generation_configured=generation_key is not None,
             embedding_identity=embedding_identity,
             reranker_identity=RerankerModelIdentity(
@@ -464,7 +466,7 @@ class ApplicationRuntime:
         return RerankStage(
             retriever,
             client,
-            rerank_depth=settings.hybrid_candidate_depth,
+            rerank_depth=settings.rerank_depth,
             final_depth=settings.retrieval_limit,
             blend_weight=settings.rerank_blend_weight,
             max_per_section=settings.retrieval_limit,

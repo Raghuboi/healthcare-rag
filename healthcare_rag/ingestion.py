@@ -28,9 +28,9 @@ SCHEMA_VERSION: Literal["1"] = "1"
 PARSER_VERSION = "docling-2"
 CHUNKER_VERSION = "hybrid-1"
 
-DEFAULT_TOKENIZER = "sentence-transformers/all-MiniLM-L6-v2"
-DEFAULT_CHUNK_TARGET = 512
-DEFAULT_CHUNK_OVERLAP = 64
+_CHUNK_TARGET = 512
+_CHUNK_OVERLAP = 64
+_TOKENIZER_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 _WIRE_TUPLE_FIELDS = ("heading_path", "page_numbers", "chunks", "entries")
 
@@ -313,8 +313,6 @@ def validate_corpus(
     chunks_dir = data_dir / "chunks"
     manifest_files = {Path(entry.file).name for entry in manifest.products.values()}
     for extra in sorted(chunks_dir.glob("*.json")):
-        if extra.name == "migration-map.json" or extra.name.startswith("migration-map-"):
-            continue
         if extra.name not in manifest_files:
             raise CorpusValidationError(f"unexpected canonical corpus file: {extra.name}")
     for product_value in sorted(manifest.products):
@@ -351,7 +349,8 @@ def _validate_canonical_file(
         ) from error
     if isinstance(payload, list):
         raise CorpusValidationError(
-            f"legacy corpus rows are not accepted in {path.name}; run the migration command"
+            f"legacy array rows are not accepted in {path.name}; "
+            "regenerate the file with `healthcare-rag ingest`"
         )
     try:
         envelope = CanonicalCorpusFile.model_validate_json(raw)
@@ -449,14 +448,14 @@ def write_corpus_manifest(
         raw = canonical_path.read_text(encoding="utf-8")
         payload = json.loads(raw)
         if isinstance(payload, list):
-            # A legacy array in the chunks directory has not been converted
-            # yet; it is never included in the manifest and the runtime
-            # validator rejects it.
-            continue
+            raise CorpusValidationError(
+                f"legacy array rows are not accepted in {canonical_path.name}; "
+                "regenerate the file with `healthcare-rag ingest`"
+            )
         envelope = CanonicalCorpusFile.model_validate_json(raw)
         if envelope.index_fingerprint != index_fingerprint:
             raise CorpusValidationError(
-                "canonical file index fingerprint disagrees with migration configuration"
+                "canonical file index fingerprint disagrees with the index configuration"
             )
         product = envelope.product.value
         entries[product] = ProductManifestEntry(
@@ -483,17 +482,6 @@ def write_corpus_manifest(
 # ---------------------------------------------------------------------------
 # Ingest command (pinned Docling pipeline)
 # ---------------------------------------------------------------------------
-
-_REVIEW_CHECKLIST = (
-    "headings: heading_path reflects the monograph section tree "
-    "(DOSAGE AND ADMINISTRATION, WARNINGS AND PRECAUTIONS, ...)",
-    "page_numbers: page references match the PDF pagination",
-    "tables: table chunks repeat the table header (repeat_table_header)",
-    "dose and contraindication content present and uncorrupted",
-    "chunk boundaries: no truncated sentences at the 512-token target",
-    "OCR note: do_ocr=false, so a scanned PDF yields no text and must be "
-    "replaced with a text-layer source",
-)
 
 
 class IngestionError(Exception):
@@ -545,15 +533,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="overwrite an existing output envelope",
     )
-    parser.add_argument("--chunk-target", type=int, default=DEFAULT_CHUNK_TARGET)
-    parser.add_argument("--chunk-overlap", type=int, default=DEFAULT_CHUNK_OVERLAP)
-    parser.add_argument("--tokenizer", default=DEFAULT_TOKENIZER)
     return parser
-
-
-def review_checklist() -> tuple[str, ...]:
-    """The review checklist printed after a successful extraction."""
-    return _REVIEW_CHECKLIST
 
 
 def _docling() -> tuple[ModuleType, ModuleType, ModuleType, ModuleType, ModuleType]:
@@ -568,8 +548,8 @@ def _docling() -> tuple[ModuleType, ModuleType, ModuleType, ModuleType, ModuleTy
         )
     except ImportError as error:
         raise IngestionError(
-            "docling is not installed; install the ingestion-docling group with "
-            "`uv sync --locked --group ingestion-docling`"
+            "docling is not installed; install the ingest group with "
+            "`uv sync --locked --group ingest`"
         ) from error
     return chunking, base_models, pipeline_options, converter_mod, tokenizer_mod
 
@@ -584,12 +564,7 @@ class _ParsedChunk:
     page_numbers: tuple[int, ...]
 
 
-def _extract_chunks(
-    pdf_path: Path,
-    *,
-    chunk_target: int,
-    tokenizer: str,
-) -> tuple[_ParsedChunk, ...]:
+def _extract_chunks(pdf_path: Path) -> tuple[_ParsedChunk, ...]:
     """Extract canonical chunks from one converted document."""
     chunking, base_models, pipeline_options_mod, converter_mod, tokenizer_mod = _docling()
 
@@ -610,7 +585,7 @@ def _extract_chunks(
     )
     chunker = chunking.HybridChunker(
         tokenizer=tokenizer_mod.HuggingFaceTokenizer.from_pretrained(
-            model_name=tokenizer, max_tokens=chunk_target
+            model_name=_TOKENIZER_MODEL, max_tokens=_CHUNK_TARGET
         ),
         merge_peers=True,
         repeat_table_header=True,
@@ -695,12 +670,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not source.is_file():
         print(f"error: monograph PDF not found: {source}", file=sys.stderr)
         return 1
-    if args.chunk_target < 1 or args.chunk_overlap < 0:
-        print(
-            "error: --chunk-target must be >= 1 and --chunk-overlap must be >= 0",
-            file=sys.stderr,
-        )
-        return 1
     output = args.output if args.output is not None else default_output(product)
     # Catalogue/layout validation: the envelope must land at the canonical
     # <corpus_root>/chunks/<catalog chunk filename> so the regenerated
@@ -736,7 +705,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
     try:
-        parsed = _extract_chunks(source, chunk_target=args.chunk_target, tokenizer=args.tokenizer)
+        parsed = _extract_chunks(source)
     except IngestionError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -774,7 +743,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser_fingerprint=PARSER_VERSION,
         chunker_fingerprint=CHUNKER_VERSION,
         index_fingerprint=make_index_fingerprint(
-            chunk_target=args.chunk_target, chunk_overlap=args.chunk_overlap
+            chunk_target=_CHUNK_TARGET, chunk_overlap=_CHUNK_OVERLAP
         ),
         chunks=records,
     )
@@ -803,43 +772,5 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     print(f"wrote {len(records)} canonical chunks to {output}")
     print(f"updated corpus manifest: {manifest_path}")
-    print("review checklist:")
-    for item in review_checklist():
-        print(f"- {item}")
     print("next: run `healthcare-rag index` to rebuild the Weaviate index")
     return 0
-
-
-__all__ = [
-    "CHUNKER_VERSION",
-    "PARSER_VERSION",
-    "SCHEMA_VERSION",
-    "CanonicalCorpusFile",
-    "CanonicalModel",
-    "ChunkRecord",
-    "CorpusManifest",
-    "CorpusSource",
-    "CorpusValidationError",
-    "IndexFingerprint",
-    "IngestionError",
-    "ManifestError",
-    "ProductManifestEntry",
-    "SourceSpan",
-    "atomic_write_bytes",
-    "build_parser",
-    "compute_corpus_fingerprint",
-    "content_sha256",
-    "count_tokens",
-    "default_output",
-    "file_digest",
-    "json_bytes",
-    "load_manifest",
-    "main",
-    "make_chunk_id",
-    "make_index_fingerprint",
-    "review_checklist",
-    "source_sha256",
-    "tokenize",
-    "validate_corpus",
-    "write_corpus_manifest",
-]

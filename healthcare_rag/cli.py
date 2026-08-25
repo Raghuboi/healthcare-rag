@@ -138,6 +138,7 @@ async def _interactive(
                     session,
                     type(error).__name__,
                 )
+        durable_turns = list(turns)
         while True:
             try:
                 query = input("\n> ").strip()
@@ -149,6 +150,7 @@ async def _interactive(
                 continue
             if query.casefold() == "clear":
                 turns.clear()
+                durable_turns.clear()
                 if session:
                     clear_history(history_path(session))
                 print("Conversation history cleared.")
@@ -174,20 +176,20 @@ async def _interactive(
                 HistoryEntry(role="user", text=bounded_history_text(query)),
                 HistoryEntry(role="assistant", text=bounded_history_text(response.message)),
             )
+            turns = _bounded_turns(tuple(turns), exchange)
             if session and _persistable(response):
                 try:
-                    turns = list(append_exchange(history_path(session), tuple(turns), exchange))
+                    durable_turns = list(
+                        append_exchange(history_path(session), tuple(durable_turns), exchange)
+                    )
                 except OSError as error:
                     # Disk failure never kills the session: keep the exchange
                     # in memory and log metadata only (no content).
-                    turns = _bounded_turns(tuple(turns), exchange)
                     logger.warning(
                         "history_persist_failed session=%s error_type=%s",
                         session,
                         type(error).__name__,
                     )
-            else:
-                turns = _bounded_turns(tuple(turns), exchange)
 
 
 def _emit(response: AssistantOutcome, output_format: str) -> str:
