@@ -26,7 +26,6 @@ dependencies = [
 dev = [
   "httpx>=0.28,<1",
   "hypothesis>=6.165,<7",
-  "import-linter>=2.13,<3",
   "mypy>=1.20,<2",
   "pip-audit>=2.10,<3",
   "pytest>=9.1,<10",
@@ -36,19 +35,54 @@ dev = [
   "types-PyYAML>=6,<7",
 ]
 
+# Opt-in official-monograph ingestion (healthcare-rag ingest). Heavy ML stack
+# pinned to the pipeline that produced the canonical corpus (chunk target 512,
+# overlap 64, all-MiniLM-L6-v2 tokenizer, merge_peers, repeat_table_header,
+# do_ocr false, do_table_structure true). NEVER in the default install;
+# enable with:
+#   uv sync --locked --group ingest
+ingest = [
+  "docling-slim[feat-chunking,format-pdf]>=2.121,<2.122",
+  "docling-ibm-models",
+  "opencv-python-headless",
+  "scipy",
+  # Direct pins so [tool.uv.sources] routes them to the explicit CPU index
+  # (sources apply to direct dependencies only); docling-ibm-models accepts
+  # torch>=2.2.2,<3 and torchvision>=0,<1.
+  "torch==2.13.0",
+  "torchvision==0.28.0",
+  "transformers==4.51.3",
+]
+
 [project.scripts]
-healthcare-rag = "healthcare_rag.cli.interactive:main"
-healthcare-rag-mcp = "healthcare_rag.cli.mcp:main"
-healthcare-rag-eval = "evals.cli:main"
+healthcare-rag = "healthcare_rag.cli:main"
+healthcare-rag-mcp = "healthcare_rag.mcp:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/healthcare_rag", "evals"]
+packages = ["healthcare_rag"]
+exclude = [
+  "/healthcare_rag/retrieval/index.py",
+  "/healthcare_rag/retrieval/lexical.py",
+  "/healthcare_rag/retrieval/models.py",
+]
 
 [tool.hatch.build.targets.wheel.force-include]
 "data" = "healthcare_rag/data"
-"evals/cases.yaml" = "healthcare_rag/data/evals/cases.yaml"
-"evals/cases-holdout.yaml" = "healthcare_rag/data/evals/cases-holdout.yaml"
-"evals/schema.json" = "healthcare_rag/data/evals/schema.json"
+
+# CPU-only torch for the optional Docling ingestion stack. The default PyPI
+# torch wheel bundles CUDA runtimes (nvidia-* distributions, >1.4 GB) that are
+# never used for PDF parsing; the explicit PyTorch CPU index below pins
+# torch/torchvision to the CPU builds (2.13.0+cpu / 0.28.0+cpu) so
+# `uv sync --locked --group ingest` resolves no nvidia-*
+# distributions.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.ruff]
 target-version = "py312"
@@ -91,16 +125,11 @@ select = [
   "TRY201",
   "UP",
 ]
-ignore = ["E501"]
-
 [tool.ruff.lint.mccabe]
 max-complexity = 20
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "S104"]
-"tests/architecture/_import_audit.py" = ["C901"]
-"evals/models.py" = ["S506"]
-"src/healthcare_rag/application/errors.py" = ["N818"]
 
 [tool.mypy]
 python_version = "3.12"

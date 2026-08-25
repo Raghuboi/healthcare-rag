@@ -20,7 +20,6 @@ git clone https://github.com/Raghuboi/healthcare-rag.git
 cd healthcare-rag
 cp .env.example .env
 uv sync --locked
-uv run healthcare-rag models prepare
 docker compose up -d --wait
 uv run healthcare-rag index --mode auto --reset
 uv run healthcare-rag doctor --format json
@@ -36,14 +35,22 @@ Ask directly:
 ```bash
 uv run healthcare-rag ask "How should Lipitor be stored?"
 uv run healthcare-rag ask --format json "What is Luxturna indicated for?"
+uv run healthcare-rag chat --session demo
+uv run healthcare-rag history list
+uv run healthcare-rag history clear demo
 ```
 
 Or expose the same authority through the loopback OpenAI-compatible transport:
 
 ```bash
 uv run healthcare-rag serve --host 127.0.0.1 --port 8102
-curl -s http://127.0.0.1:8102/v1/chat/completions   -H 'Content-Type: application/json'   -d '{"model":"healthcare-rag-monograph-v1","messages":[{"role":"user","content":"How should Lipitor be stored?"}]}'
+curl -s http://127.0.0.1:8102/v1/chat/completions   -H 'Content-Type: application/json'   -d '{"model":"healthcare-rag-v1","messages":[{"role":"user","content":"How should Lipitor be stored?"}]}'
 ```
+
+`healthcare-rag-v1` is the app's public model id: `/v1/models` lists it and
+`/v1/chat/completions` accepts it (any other id is rejected with
+`model_not_found`). The optional `GENERATION_MODEL` is a separate, provider-side
+id sent to the configured OpenAI-compatible endpoint — never a wire identity.
 
 The read-only MCP interface is available as `uv run healthcare-rag-mcp`.
 
@@ -56,6 +63,9 @@ switches a failed reranker.
 | --- | --- | --- | --- | --- |
 | `auto` (default) | hybrid when the pinned embedder and matching hybrid manifest are healthy; otherwise Weaviate BM25 | healthy external endpoint, otherwise local FlashRank, otherwise none | configured OpenAI-compatible provider, otherwise extractive | always starts; fallbacks and reasons are visible in `doctor` and `/healthz` |
 | `reference` | pinned hybrid only | learned reranker required | provider required | rejects startup if any required capability or index identity is missing |
+
+Start the optional embedding and reranking APIs for reference mode with
+`docker compose --profile models up -d --wait`.
 
 ```env
 APP_MODE=auto
@@ -109,6 +119,23 @@ three source PDFs under `data/monographs/` are the canonical source of truth.
 The index command writes its manifest only after schema, count, identity, and
 mode-specific verification pass.
 
+## Source onboarding
+
+Docling is optional and kept out of the default reviewer install:
+
+```bash
+uv sync --locked --group ingest
+uv run healthcare-rag ingest \
+  --product luxturna \
+  --source data/monographs/luxturna.pdf \
+  --output data/chunks/luxturna.json
+```
+
+The command preserves page, heading, product, source revision, and stable
+evidence identity, then updates `data/manifest.json` atomically. It refuses the
+existing canonical output unless `--force` is supplied, so replacement remains
+an explicit reviewed action. Run `healthcare-rag index` after onboarding.
+
 ## Failure behavior
 
 | Failure | Result |
@@ -128,32 +155,44 @@ strictly below the total request deadline.
 ## Evaluation and quality gates
 
 ```bash
-make check-fast       # formatting, imports, lint, types, focused tests
-make check            # full 246-test suite, evals, baseline, mutation, privacy
-make check-live       # real Weaviate index, live tests, HTTP rehearsal
-make package-smoke    # wheel build + isolated installed CLI
-make release-check    # complete release gate on a clean tree
-make audit            # explicit network-dependent dependency audit
+uv run ruff format --check healthcare_rag tests
+uv run ruff check healthcare_rag tests
+uv run mypy healthcare_rag
+uv run pytest -q                        # 164 collected: 157 pass, 7 opt-in integration skips
+uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest
+uv run python -m tests.evaluation compare-query-planning --output artifacts/evals/query-planning
+uv run python -m tests.evaluation verify-baseline
 ```
 
-The reviewed behavior, retrieval, grounding, and failure datasets live under
-`evals/`. Blind holdouts are frozen and never tuned. `evals/baseline.json`
-locks dataset, evaluator, corpus, and accepted-result fingerprints; quality
-thresholds are never weakened to obtain a green run. Fresh measured results
+The offline gate is formatting, lint, types, the full test suite, the eval run,
+query-planning comparison, and accepted-baseline verification. The live tier
+(`WEAVIATE_LIVE_TESTS=1 uv run pytest -q tests/integration/test_weaviate_live.py
+tests/integration/test_resilience_live.py` against a rebuilt index) exercises
+the real stack. Wheel build/smoke and the release gate are separate release
+commands.
+
+The reviewed behavior, retrieval, grounding, and failure datasets are frozen
+evidence; `tests/evaluation/baseline.json` locks dataset, evaluator, corpus, and
+accepted-result fingerprints. Quality thresholds are never weakened to obtain
+a green run. Blind holdouts are never tuned. Fresh measured results
 and limitations are documented in `docs/evaluation.md`.
 
 ## Repository map
 
-- `src/healthcare_rag/` — policy, retrieval, reranking, generation, validation,
+- `healthcare_rag/` — policy, retrieval, reranking, generation, validation,
   transports, and one composition root.
 - `data/` — canonical manifest, 518 chunks, and three source monographs.
-- `evals/` — reviewed datasets, runner, gates, and accepted baseline.
 - `tests/` — compact unit/integration/mutation proof.
-- `demo/` — frozen queries and deterministic rehearsal runner.
 - `docs/` — architecture, operations, safety, evaluation, and four ADRs.
 
-No conversation state is retained. Diagnostics and logs contain metadata only,
-never raw queries, prompts, evidence text, provider output, or credentials.
+HTTP and MCP transports are stateless. The interactive CLI (`chat`) may keep a
+bounded, gitignored local history (`.local/history`, at most 10 exchanges /
+20 turns of at most 1000 characters each) of safe factual turns only; urgent,
+identifying, prompt-extraction, and personal-medication turns are never
+written, and `healthcare-rag history list|clear` manages sessions. Prior
+assistant messages are never treated as monograph evidence. Diagnostics and
+logs contain metadata only, never raw queries, prompts, evidence text, provider
+output, or credentials.
 
 ## Documentation
 
@@ -161,6 +200,4 @@ never raw queries, prompts, evidence text, provider output, or credentials.
 - [`docs/operations.md`](docs/operations.md)
 - [`docs/evaluation.md`](docs/evaluation.md)
 - [`docs/safety.md`](docs/safety.md)
-- [`docs/adr/README.md`](docs/adr/README.md)
-- [`demo/README.md`](demo/README.md)
 - [`AGENTS.md`](AGENTS.md)

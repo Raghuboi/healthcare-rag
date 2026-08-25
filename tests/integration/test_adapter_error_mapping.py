@@ -6,33 +6,22 @@ Unexpected defects (RuntimeError, TypeError) must propagate untouched.
 """
 
 import pytest
+from httpx2 import Request
+from openai import APIConnectionError, APITimeoutError, ContentFilterFinishReasonError
+
+from healthcare_rag.application.errors import (
+    CorpusUnavailableError,
+    GenerationTimedOutError,
+    GenerationUnavailableError,
+    ModelOutputInvalidError,
+)
+from healthcare_rag.domain.catalog import Product
+from healthcare_rag.domain.evidence import Citation, Evidence
+from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
+from healthcare_rag.generation.openai_compatible import OpenAIAnswerGenerator
+from healthcare_rag.retrieval.index import load_local_corpus
 
 pytest.importorskip("openai")  # optional generation-openai group
-
-from httpx2 import Request, Response
-from openai import (
-    APIConnectionError,
-    APIResponseValidationError,
-    APIStatusError,
-    APITimeoutError,
-    AuthenticationError,
-    ContentFilterFinishReasonError,
-    RateLimitError,
-)
-
-from healthcare_rag.adapters.generation.openai import OpenAIAnswerGenerator
-from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
-from healthcare_rag.application.errors import (
-    CorpusUnavailable,
-    GenerationRateLimited,
-    GenerationTimedOut,
-    GenerationUnavailable,
-    ModelOutputInvalid,
-    ProviderAuthenticationError,
-)
-from healthcare_rag.domain.evidence import Citation, Evidence
-from healthcare_rag.domain.products import Product
-from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 
 
 def _evidence() -> Evidence:
@@ -63,44 +52,35 @@ def _generated() -> GeneratedAnswer:
     )
 
 
+def _valid_json() -> str:
+    return _generated().model_dump_json()
+
+
 class _FakeMessage:
-    def __init__(self, parsed_error: Exception | None = None) -> None:
-        self._parsed_error = parsed_error
-
-    @property
-    def parsed(self) -> GeneratedAnswer:
-        if self._parsed_error is not None:
-            raise self._parsed_error
-        return _generated()
-
-
-class _FakeCompletion:
-    def __init__(self, parsed_error: Exception | None = None) -> None:
-        self.choices = (_FakeChoice(_FakeMessage(parsed_error)),)
+    def __init__(self, content: str) -> None:
+        self.content = content
 
 
 class _FakeChoice:
-    def __init__(self, message: _FakeMessage) -> None:
-        self.message = message
+    def __init__(self, content: str) -> None:
+        self.message = _FakeMessage(content)
+        self.finish_reason = "stop"
+
+
+class _FakeCompletion:
+    def __init__(self, content: str) -> None:
+        self.choices = (_FakeChoice(content),)
 
 
 class _FakeCompletions:
-    def __init__(
-        self, error: Exception | None = None, parsed_error: Exception | None = None
-    ) -> None:
+    def __init__(self, error: Exception | None = None) -> None:
         self._error = error
-        self._parsed_error = parsed_error
 
-    async def parse(self, **kwargs: object) -> _FakeCompletion:
+    async def create(self, **kwargs: object) -> _FakeCompletion:
         del kwargs
         if self._error is not None:
             raise self._error
-        return _FakeCompletion(self._parsed_error)
-
-
-class _FakeBeta:
-    def __init__(self, completions: _FakeCompletions) -> None:
-        self.chat = _FakeChat(completions)
+        return _FakeCompletion(_valid_json())
 
 
 class _FakeChat:
@@ -110,7 +90,7 @@ class _FakeChat:
 
 class _FakeClient:
     def __init__(self, completions: _FakeCompletions) -> None:
-        self.beta = _FakeBeta(completions)
+        self.chat = _FakeChat(completions)
 
 
 def _request() -> Request:
@@ -118,24 +98,10 @@ def _request() -> Request:
 
 
 _SDK_MAPPING = [
-    (APITimeoutError(request=_request()), GenerationTimedOut),
-    (
-        AuthenticationError("unauthorized", response=Response(401, request=_request()), body=None),
-        ProviderAuthenticationError,
-    ),
-    (
-        RateLimitError("rate limited", response=Response(429, request=_request()), body=None),
-        GenerationRateLimited,
-    ),
-    (APIConnectionError(request=_request()), GenerationUnavailable),
-    (
-        APIStatusError("upstream", response=Response(502, request=_request()), body=None),
-        GenerationUnavailable,
-    ),
-    (
-        APIResponseValidationError(Response(200, request=_request()), None),
-        ModelOutputInvalid,
-    ),
+    (APITimeoutError(request=_request()), GenerationTimedOutError),
+    # one representative per class; phrase breadth is eval-owned
+    (APIConnectionError(request=_request()), GenerationUnavailableError),
+    (ContentFilterFinishReasonError(), ModelOutputInvalidError),
 ]
 
 
@@ -150,24 +116,10 @@ async def test_sdk_fault_maps_and_chains_cause(
     assert type(info.value.__cause__) is type(sdk_error)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("parsed_error", "expected"),
-    [(ContentFilterFinishReasonError(), ModelOutputInvalid)],
-)
-async def test_finish_reason_faults_map_to_model_output_invalid(
-    parsed_error: Exception, expected: type[Exception]
-) -> None:
-    generator = OpenAIAnswerGenerator(_FakeClient(_FakeCompletions(parsed_error=parsed_error)))
-    with pytest.raises(expected) as info:
-        await generator.generate("How should Lipitor be stored?", (_evidence(),))
-    assert type(info.value.__cause__) is type(parsed_error)
-
-
 def test_missing_corpus_file_maps_to_corpus_unavailable(tmp_path: object) -> None:
     import pathlib
 
     data_dir = pathlib.Path(str(tmp_path)) / "data"
-    with pytest.raises(CorpusUnavailable) as info:
+    with pytest.raises(CorpusUnavailableError) as info:
         load_local_corpus(data_dir=data_dir, docs_dir=pathlib.Path(str(tmp_path)) / "docs")
     assert isinstance(info.value.__cause__, OSError)

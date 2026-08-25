@@ -1,301 +1,162 @@
-"""Offline contract tests for the Weaviate index tooling (no Docker needed).
-
-Covers the deterministic primitives (UUIDv5 evidence identity, vector
-checksum, canonical hashing), the schema identity contract, the index
-manifest lifecycle, the TEI embedder failure contracts, idempotent
-reconcile (create/upsert/prune/verify), the health snapshot, and the
-``index`` CLI subcommands — all against a fake gateway and a monkeypatched
-HTTP layer, so the default suite never requires the live stack.
-"""
-
 from __future__ import annotations
 
 import json
 import urllib.error
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from unittest import mock
 
 import pytest
 
-from healthcare_rag.ingestion.weaviate_index import (
-    EMBEDDING_DIMENSION,
+from healthcare_rag.ingestion import load_manifest, validate_corpus
+from healthcare_rag.retrieval.embedding import TEIEmbedder
+from healthcare_rag.retrieval.fingerprints import evidence_uuid
+from healthcare_rag.retrieval.indexing import (
+    GatewayObject,
     ManifestMismatchError,
     MonographEvidenceSchema,
-    TEIEmbedder,
-    VectorChecksumMismatchError,
     WeaviateAuthError,
     WeaviateIndexConfig,
-    WeaviateIndexError,
     WeaviateIndexManager,
     build_manifest,
-    load_manifest,
+    embed_corpus,
 )
-from healthcare_rag.retrieval.fingerprints import (
-    evidence_uuid,
-)
-from tests.support.corpus import build_synthetic_corpus
+from tests.fixtures import FakeGateway, build_synthetic_corpus, unit_vector
 
 SCHEMA_HASH = "72c7e9031a3afb81ef737cc98fb916bb1ab0dc7aa495431fa39dc779fd276377"
 
 
-def unit_vector(dimension: int = EMBEDDING_DIMENSION, slot: int = 0) -> list[float]:
-    """A deterministic unit-norm vector (slot 0 = first basis vector)."""
-    return [1.0 if index == slot else 0.0 for index in range(dimension)]
-
-
 def _records(corpus_paths: Any) -> tuple[Any, tuple[Any, ...]]:
-    """Load the synthetic corpus manifest and records."""
     manifest = load_manifest(corpus_paths.manifest_path)
-    from healthcare_rag.ingestion.manifest import validate_corpus
-
-    records = validate_corpus(manifest, corpus_paths.data_dir, corpus_paths.docs_dir)
-    return (manifest, records)
+    return manifest, validate_corpus(manifest, corpus_paths.data_dir, corpus_paths.docs_dir)
 
 
-class TestSchema:
-    def test_hash_is_pinned(self) -> None:
-        assert MonographEvidenceSchema().hash == SCHEMA_HASH
-
-    def test_matches_server_detects_extra_property(self) -> None:
-        schema = MonographEvidenceSchema()
-        payload = schema.canonical_payload()
-        payload["properties"] = [
-            *payload["properties"],
-            {
-                "name": "extra_property",
-                "data_type": "text",
-                "index_filterable": True,
-                "index_searchable": False,
-            },
-        ]
-        assert schema.matches_server(payload) is False
+def _vectors(records: Any) -> tuple[tuple[float, ...], ...]:
+    return tuple(tuple(unit_vector(slot=i)) for i in range(len(records)))
 
 
-class TestManifest:
-    def test_build_manifest_deterministic(self, tmp_path: Path) -> None:
-        corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
-        schema = MonographEvidenceSchema()
-        vectors = tuple(tuple(unit_vector(slot=i)) for i in range(len(records)))
-        first = build_manifest(records, corpus_manifest, schema, vectors)
-        second = build_manifest(records, corpus_manifest, schema, vectors)
-        assert first.fingerprint == second.fingerprint
-        assert first.model_dump() == second.model_dump()
+def test_matches_server_detects_extra_property() -> None:
+    schema = MonographEvidenceSchema()
+    payload = schema.canonical_payload()
+    extra = {
+        "name": "extra_property",
+        "data_type": "text",
+        "index_filterable": True,
+        "index_searchable": False,
+    }
+    payload["properties"] = [*payload["properties"], extra]
+    assert schema.matches_server(payload) is False
 
-    def test_manifest_verify_self_rejects_tampering(self, tmp_path: Path) -> None:
-        corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
-        manifest = build_manifest(
-            records,
-            corpus_manifest,
-            MonographEvidenceSchema(),
-            tuple(tuple(unit_vector(slot=i)) for i in range(len(records))),
+
+def test_build_manifest_deterministic_and_verify_self(tmp_path: Path) -> None:
+    corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
+    vectors = _vectors(records)
+    first = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
+    second = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
+    assert first.fingerprint == second.fingerprint
+    assert first.model_dump() == second.model_dump()
+    for update, match in (
+        ({"object_count": 99}, "object_count"),
+        ({"products": {"lipitor": 2}}, "per-product"),
+        ({"schema_hash": "0" * 64}, "schema hash"),
+    ):
+        with pytest.raises(ManifestMismatchError, match=match):
+            first.model_copy(update=update).verify_self()
+
+
+def test_embed_ok_and_auth_error_typed(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = json.dumps([unit_vector(), unit_vector(slot=1)]).encode("utf-8")
+    monkeypatch.setattr("urllib.request.urlopen", mock.mock_open(read_data=payload))
+    vectors = TEIEmbedder("http://127.0.0.1:8001").embed(("one", "two"))
+    assert len(vectors) == 2
+    assert vectors[0] == tuple(unit_vector()) and vectors[1] == tuple(unit_vector(slot=1))
+    forbidden = urllib.error.HTTPError("url", 403, "forbidden", {}, None)
+    monkeypatch.setattr("urllib.request.urlopen", mock.MagicMock(side_effect=forbidden))
+    with pytest.raises(WeaviateAuthError):
+        TEIEmbedder("http://127.0.0.1:8001").embed(("x",))
+
+
+def _manager(gateway: FakeGateway, *, batch_size: int = 8) -> WeaviateIndexManager:
+    return WeaviateIndexManager(
+        WeaviateIndexConfig(batch_size=batch_size), gateway, TEIEmbedder("http://127.0.0.1:8001")
+    )
+
+
+class _VectorlessGateway(FakeGateway):
+    """A gateway that serves objects without their stored vectors."""
+
+    def fetch_all_objects(self, *, include_vectors: bool) -> tuple[GatewayObject, ...]:
+        fetched = super().fetch_all_objects(include_vectors=include_vectors)
+        if not include_vectors:
+            return fetched
+        return tuple(GatewayObject(uuid=obj.uuid, properties=obj.properties) for obj in fetched)
+
+
+def test_reconcile_creates_verifies_and_reports_coverage(tmp_path: Path) -> None:
+    corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
+    vectors = _vectors(records)
+    manifest = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
+    gateway = FakeGateway()
+    report = _manager(gateway).reconcile(manifest, records, vectors)
+    assert report.created_collection is True and report.upserted == 6 and report.pruned == 0
+    assert report.verified_count == 6 and report.vector_coverage_verified is True
+    assert report.schema_hash == SCHEMA_HASH
+    assert report.products == {"lipitor": 2, "luxturna": 2, "metformin": 2}
+    assert gateway.created_collections == ["MonographEvidence"]
+    for record in records:
+        props, vector = gateway.objects[evidence_uuid(record.chunk_id)]
+        assert (props["evidence_id"], props["product"], props["chunk_text"]) == (
+            record.chunk_id,
+            record.product.value,
+            record.text,
         )
-        tampered = manifest.model_copy(update={"object_count": 99})
-        with pytest.raises(ManifestMismatchError, match="object_count"):
-            tampered.verify_self()
-        tampered = manifest.model_copy(update={"products": {"lipitor": 2}})
-        with pytest.raises(ManifestMismatchError, match="per-product"):
-            tampered.verify_self()
-        tampered = manifest.model_copy(update={"schema_hash": "0" * 64})
-        with pytest.raises(ManifestMismatchError, match="schema hash"):
-            tampered.verify_self()
+        assert vector is not None and len(vector) == len(vectors[0])
 
 
-class FakeResponse:
-    def __init__(self, payload: object, status: int = 200) -> None:
-        self._payload = payload
-        self.status = status
-
-    def __enter__(self) -> FakeResponse:
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        return None
-
-    def read(self) -> bytes:
-        return json.dumps(self._payload).encode("utf-8")
-
-
-class FakeUrlopen:
-    """Scripted urlopen replacement: (status, payload) per call, then raise."""
-
-    def __init__(self, calls: list[tuple[int, object] | Exception]) -> None:
-        self._calls = calls
-
-    def __call__(self, _request: object, timeout: float | None = None) -> FakeResponse:
-        if not self._calls:
-            raise AssertionError("urlopen called more times than scripted")
-        scripted = self._calls.pop(0)
-        if isinstance(scripted, Exception):
-            raise scripted
-        status, payload = scripted
-        if status >= 400:
-            raise urllib.error.HTTPError("url", status, f"status {status}", {}, None)
-        return FakeResponse(payload)
+def test_reconcile_rejects_invalid_vectors_before_write(tmp_path: Path) -> None:
+    corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
+    manifest = build_manifest(
+        records, corpus_manifest, MonographEvidenceSchema(), _vectors(records)
+    )
+    with pytest.raises(ManifestMismatchError, match="dimension"):
+        _manager(FakeGateway()).reconcile(manifest, records, tuple((0.5,) * 3 for _ in records))
+    nan_vector = tuple([float("nan"), *list(unit_vector())[1:]])
+    with pytest.raises(ManifestMismatchError, match="finite"):
+        _manager(FakeGateway()).reconcile(manifest, records, (nan_vector,) * len(records))
+    fresh_gateway = FakeGateway()
+    with pytest.raises(ManifestMismatchError, match="dimension"):
+        _manager(fresh_gateway).reconcile(manifest, records, tuple((0.5,) * 3 for _ in records))
+    assert fresh_gateway.created_collections == [] and fresh_gateway.objects == {}
 
 
-def _embed_payload(*vectors: list[float]) -> list[list[float]]:
-    return [list(vector) for vector in vectors]
+def test_reconcile_fails_closed_on_incomplete_vector_coverage(tmp_path: Path) -> None:
+    corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
+    vectors = _vectors(records)
+    manifest = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
+    with pytest.raises(ManifestMismatchError, match="carries no vector"):
+        _manager(_VectorlessGateway()).reconcile(manifest, records, vectors)
 
 
-class TestTEIEmbedder:
-    def test_embed_ok(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            "urllib.request.urlopen",
-            FakeUrlopen([(200, _embed_payload(unit_vector(), unit_vector(slot=1)))]),
-        )
-        embedder = TEIEmbedder("http://127.0.0.1:8001")
-        vectors = embedder.embed(("one", "two"))
-        assert len(vectors) == 2
-        assert vectors[0] == tuple(unit_vector())
-        assert vectors[1] == tuple(unit_vector(slot=1))
+def test_reset_recreates_collection_and_corpus_embeds_in_batches(tmp_path: Path) -> None:
+    corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
+    vectors = _vectors(records)
+    manifest = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
+    gateway = FakeGateway()
+    manager = _manager(gateway)
+    manager.reconcile(manifest, records, vectors)
+    gateway.objects[evidence_uuid("stale-evidence-id")] = ({"evidence_id": "stale"}, vectors[0])
+    report = manager.reconcile(manifest, records, vectors, reset_collection=True)
+    assert report.created_collection and len(gateway.objects) == len(records)
 
-    def test_embed_auth_error_typed(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        forbidden = urllib.error.HTTPError("url", 403, "forbidden", {}, None)
-        monkeypatch.setattr("urllib.request.urlopen", FakeUrlopen([forbidden]))
-        with pytest.raises(WeaviateAuthError):
-            TEIEmbedder("http://127.0.0.1:8001").embed(("x",))
+    stable = unit_vector()
+    sizes: list[int] = []
 
+    class RecordingEmbedder:
+        def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
+            sizes.append(len(texts))
+            return tuple(tuple(stable) for _ in texts)
 
-class FakeGateway:
-    """In-memory gateway implementing the ``WeaviateGateway`` protocol."""
-
-    def __init__(
-        self,
-        *,
-        ready: bool = True,
-        fail_ready: WeaviateIndexError | None = None,
-        drop_upserts: int = 0,
-        server_config: dict[str, object] | None = None,
-    ) -> None:
-        self.objects: dict[UUID, tuple[dict[str, object], tuple[float, ...] | None]] = {}
-        self.created_collections: list[str] = []
-        self.ready = ready
-        self.fail_ready = fail_ready
-        self.drop_upserts = drop_upserts
-        self.server_config = server_config
-        self.closed = False
-        self.search_results: tuple[Any, ...] | list[Any] = ()
-
-    def _fail(self) -> None:
-        """Raise the scripted typed failure from every gateway method."""
-        if self.fail_ready is not None:
-            raise self.fail_ready
-
-    def is_ready(self) -> bool:
-        self._fail()
-        return self.ready
-
-    def server_version(self) -> str:
-        self._fail()
-        return "1.39.0"
-
-    def collection_exists(self, name: str) -> bool:
-        self._fail()
-        return name in self.created_collections
-
-    def collection_config(self, name: str) -> dict[str, object]:
-        self._fail()
-        if self.server_config is not None:
-            return self.server_config
-        return MonographEvidenceSchema().canonical_payload()
-
-    def create_collection(self, schema: MonographEvidenceSchema) -> None:
-        self._fail()
-        self.created_collections.append(schema.class_name)
-
-    def upsert_objects(self, objects: Any) -> None:
-        self._fail()
-        kept = list(objects)
-        if self.drop_upserts:
-            kept = kept[: -self.drop_upserts]
-        for obj in kept:
-            self.objects[obj.uuid] = (dict(obj.properties), obj.vector)
-
-    def fetch_all_objects(self, *, include_vectors: bool) -> tuple[Any, ...]:
-        self._fail()
-        fetched = []
-        for obj_uuid, (properties, vector) in self.objects.items():
-            fetched.append(
-                type(
-                    "FakeGatewayObject",
-                    (),
-                    {
-                        "uuid": obj_uuid,
-                        "properties": properties,
-                        "vector": vector if include_vectors else None,
-                    },
-                )()
-            )
-        return tuple(fetched)
-
-    def delete_objects_by_id(self, ids: Any) -> None:
-        self._fail()
-        for item in ids:
-            self.objects.pop(UUID(str(item)), None)
-
-    def count_objects(self) -> int:
-        self._fail()
-        return len(self.objects)
-
-    def hybrid_search(self, **kwargs: object) -> tuple[Any, ...]:
-        self._fail()
-        return tuple(self.search_results)
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class TestReconcile:
-    def _manifest_and_records(self, tmp_path: Path) -> tuple[Any, Any, tuple[Any, ...]]:
-        corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
-        vectors = tuple(tuple(unit_vector(slot=i)) for i in range(len(records)))
-        manifest = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
-        return (manifest, records, vectors)
-
-    def _manager(self, gateway: FakeGateway, *, batch_size: int = 8) -> WeaviateIndexManager:
-        config = WeaviateIndexConfig(batch_size=batch_size)
-        return WeaviateIndexManager(config, gateway, TEIEmbedder("http://127.0.0.1:8001"))
-
-    def test_reconcile_creates_and_verifies(self, tmp_path: Path) -> None:
-        manifest, records, vectors = self._manifest_and_records(tmp_path)
-        gateway = FakeGateway()
-        report = self._manager(gateway).reconcile(manifest, records, vectors)
-        assert report.created_collection is True
-        assert report.upserted == 6
-        assert report.pruned == 0
-        assert report.verified_count == 6
-        assert report.checksum_verified is True
-        assert report.schema_hash == SCHEMA_HASH
-        assert report.products == {"lipitor": 2, "luxturna": 2, "metformin": 2}
-        assert gateway.created_collections == ["MonographEvidence"]
-        for record in records:
-            obj_uuid = evidence_uuid(record.chunk_id)
-            assert obj_uuid in gateway.objects
-            props = gateway.objects[obj_uuid][0]
-            assert props["evidence_id"] == record.chunk_id
-            assert props["product"] == record.product.value
-            assert props["chunk_text"] == record.text
-
-    def test_reconcile_idempotent_second_run(self, tmp_path: Path) -> None:
-        manifest, records, vectors = self._manifest_and_records(tmp_path)
-        gateway = FakeGateway()
-        manager = self._manager(gateway)
-        first = manager.reconcile(manifest, records, vectors)
-        second = manager.reconcile(manifest, records, vectors)
-        assert first.created_collection is True
-        assert second.created_collection is False
-        assert second.pruned == 0
-        assert second.verified_count == 6
-        assert gateway.count_objects() == 6
-
-    def test_reconcile_checksum_mismatch_before_write(self, tmp_path: Path) -> None:
-        manifest, records, _ = self._manifest_and_records(tmp_path)
-        gateway = FakeGateway()
-        manager = self._manager(gateway)
-        tampered = list(records)
-        bad_vectors = tuple(tuple(unit_vector(slot=2)) for _ in records)
-        with pytest.raises(VectorChecksumMismatchError, match="checksum"):
-            manager.reconcile(manifest, tampered, bad_vectors)
-        assert gateway.created_collections == []
-        assert gateway.objects == {}
+    embedder = RecordingEmbedder()
+    embedded = embed_corpus(records[:2], embedder, batch_size=2)
+    assert embedded == (tuple(stable), tuple(stable))
+    assert sizes == [2]

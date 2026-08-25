@@ -11,18 +11,17 @@ import urllib.request
 
 import pytest
 
-from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
-from healthcare_rag.adapters.retrieval.degradation import RetryBudget
-from healthcare_rag.adapters.retrieval.weaviate import WeaviateBM25Retriever, build_gateway
 from healthcare_rag.application.service import RagApplicationService
+from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
-from healthcare_rag.domain.outcomes import Abstained, Answered, AssistantOutcome
-from healthcare_rag.domain.products import Product
-from healthcare_rag.domain.reasons import ReasonCode
-from healthcare_rag.domain.requests import UserRequest
-from healthcare_rag.ingestion.weaviate_index import WeaviateIndexConfig, load_corpus
+from healthcare_rag.domain.models import UserRequest
+from healthcare_rag.domain.outcomes import Abstained, Answered, AssistantOutcome, ReasonCode
+from healthcare_rag.generation.extractive import ExtractiveAnswerGenerator
+from healthcare_rag.retrieval.indexing import WeaviateIndexConfig, load_corpus
+from healthcare_rag.retrieval.retry import RetryBudget
+from healthcare_rag.retrieval.weaviate import WeaviateBM25Retriever, build_gateway
 from healthcare_rag.safety.policy import SafetyPolicy
-from tests.support.paths import REPO_ROOT
+from tests.fixtures import REPO_ROOT
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("WEAVIATE_LIVE_TESTS") != "1",
@@ -114,9 +113,7 @@ async def test_weaviate_down_abstains_and_recovers() -> None:
 
 
 @pytest.mark.asyncio
-async def test_inflight_request_cancellation_propagates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_inflight_request_cancellation_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
     started = asyncio.Event()
     retriever = _build_retriever()
     service = _service(retriever)

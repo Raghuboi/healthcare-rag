@@ -1,10 +1,3 @@
-"""Manifest load/validate tests: uniqueness, fingerprint and source consistency.
-
-Each test function covers one validation family and keeps every
-per-check assertion, so the loader contract is exercised end to end with a
-compact collected count.
-"""
-
 from __future__ import annotations
 
 import json
@@ -12,17 +5,17 @@ from pathlib import Path
 
 import pytest
 
-from healthcare_rag.ingestion.identity import make_index_fingerprint
-from healthcare_rag.ingestion.manifest import (
+from healthcare_rag.ingestion import (
     CorpusValidationError,
     _validate_index_fingerprint,
     compute_corpus_fingerprint,
     file_digest,
     load_manifest,
+    make_index_fingerprint,
     validate_corpus,
     write_corpus_manifest,
 )
-from tests.support.corpus import build_synthetic_corpus
+from tests.fixtures import build_synthetic_corpus
 
 
 def _corpus(tmp_path: Path):
@@ -34,7 +27,7 @@ def _fresh_corpus(tmp_path: Path, name: str):
     return build_synthetic_corpus(tmp_path / name)
 
 
-def test_index_fingerprint_rejections(tmp_path: Path) -> None:
+def test_index_fingerprint_rejections_and_manifest_write_contract(tmp_path: Path) -> None:
     paths = _corpus(tmp_path)
     canonical = paths.chunks_dir.joinpath("lipitor.json")
     payload = json.loads(canonical.read_text())
@@ -75,28 +68,33 @@ def test_index_fingerprint_rejections(tmp_path: Path) -> None:
     )
     assert len(records) == 6
 
-
-def test_corpus_fingerprint_tamper_rejected(tmp_path: Path) -> None:
-    paths = _corpus(tmp_path)
+    paths = _fresh_corpus(tmp_path, "test_corpus_fingerprint_tamper")
     canonical = paths.chunks_dir.joinpath("lipitor.json")
     canonical.write_text(canonical.read_text() + " ")
-    manifest = load_manifest(paths.manifest_path)
     with pytest.raises(CorpusValidationError, match="fingerprint"):
-        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+        validate_corpus(load_manifest(paths.manifest_path), paths.data_dir, paths.docs_dir)
 
-
-def test_write_manifest_contract(tmp_path: Path) -> None:
-    paths = _corpus(tmp_path)
-    paths.chunks_dir.joinpath("chunks_legacy.json").write_text(
+    # Write contract: noncanonical legacy rows and migration-map leftovers fail
+    # clearly; config disagreement and empty data fail.
+    paths = _fresh_corpus(tmp_path, "test_write_manifest_contract-legacy")
+    paths.chunks_dir.joinpath("lipitor.json").write_text(
         json.dumps([{"id": 0, "text": "legacy row"}])
     )
     manifest = load_manifest(paths.manifest_path)
-    output = tmp_path / "manifest-new.json"
-    written = write_corpus_manifest(paths.data_dir, output, manifest.index_fingerprint)
-    assert set(written.products) == {"lipitor", "luxturna", "metformin"}
-    assert all(entry.file != "chunks_legacy.json" for entry in written.products.values())
-    different = make_index_fingerprint(chunk_target=511, chunk_overlap=64)
-    with pytest.raises(CorpusValidationError, match="disagrees with migration"):
+    with pytest.raises(CorpusValidationError, match="legacy array rows"):
+        write_corpus_manifest(
+            paths.data_dir, tmp_path / "manifest-new.json", manifest.index_fingerprint
+        )
+    with pytest.raises(CorpusValidationError, match="legacy array rows"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+    paths = _fresh_corpus(tmp_path, "test_write_manifest_contract-migration-map")
+    paths.chunks_dir.joinpath("migration-map.json").write_text("{}", encoding="utf-8")
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="unexpected canonical corpus file"):
+        validate_corpus(manifest, paths.data_dir, paths.docs_dir)
+    paths = _fresh_corpus(tmp_path, "test_write_manifest_contract-config")
+    manifest = load_manifest(paths.manifest_path)
+    with pytest.raises(CorpusValidationError, match="disagrees with the index configuration"):
         write_corpus_manifest(paths.data_dir, tmp_path / "manifest-new.json", different)
     empty = tmp_path / "empty-data"
     empty.mkdir()

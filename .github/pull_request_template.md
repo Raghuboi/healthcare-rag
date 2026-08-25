@@ -18,7 +18,7 @@
 ## Evidence
 
 - [ ] Exact commands run, with exit codes and outputs:
-- [ ] `make check` green at this commit
+- [ ] Offline gate green at this commit: `uv run ruff format --check healthcare_rag tests`, `uv run ruff check healthcare_rag tests`, `uv run mypy healthcare_rag`, `uv run pytest -q`, `uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest`, `uv run python -m tests.evaluation verify-baseline`
 - [ ] Focused tests/evals run:
 - [ ] Before/after eval or baseline report, if behavior changed:
 
@@ -32,4 +32,4 @@
 
 - [ ] ADRs added or updated in `docs/adr/`:
 - [ ] `docs/evaluation.md` or `README.md` updated if behavior or commands changed:
-- [ ] Nested `AGENTS.md` files updated for new or changed paths:
+- [ ] `AGENTS.md` updated for new or changed paths:

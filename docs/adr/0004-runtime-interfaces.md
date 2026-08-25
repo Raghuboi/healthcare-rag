@@ -14,16 +14,21 @@ serialization regardless of interface.
 One `ApplicationRuntime` owns one `RagApplicationService` and immutable
 capability plan.
 
-- CLI: `healthcare-rag ask|doctor|index|serve|eval|models`; JSON ask output is
-  the canonical outcome envelope.
+- CLI: `healthcare-rag ask|chat|doctor|history|index|ingest|serve|models`;
+  JSON ask output is the canonical outcome envelope. Evaluation is a
+  separate test-owned module (`uv run python -m tests.evaluation`).
 - HTTP: `healthcare-rag serve` exposes loopback `/livez`, `/healthz`,
-  `/v1/models`, and `/v1/chat/completions` for model `healthcare-rag-monograph-v1`.
+  `/v1/models`, and `/v1/chat/completions` for model `healthcare-rag-v1`.
   System prompts and tuning fields cannot change product authority.
 - MCP: `healthcare-rag-mcp` exposes exactly the read-only `ask_monograph` and
   `health` tools, with no resources, prompts, sampling, shell, files, or writes.
 
 Every interface returns the same disposition, reason, reviewed message, and
-source pointers. The application is stateless and retains no conversation.
+source pointers. HTTP and MCP transports are stateless and retain no
+conversation; the interactive CLI may keep a bounded, gitignored local
+history (`.local/history`, at most 10 exchanges / 20 turns of at most 1000
+characters each) of safe factual turns only, managed with `healthcare-rag
+history list|clear`. Prior assistant messages are never treated as evidence.
 
 ## Consequences
 

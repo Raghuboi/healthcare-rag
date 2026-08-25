@@ -18,10 +18,8 @@ htmlcov/
 dist/
 build/
 
-# Generated runs, reports, model assets, and demo output
+# Generated runs, reports, and model assets
 artifacts/
-demo/output/
-evals/reports/
 experiments/
 plans/
 scratch/
@@ -33,6 +31,9 @@ tmp/
 *.safetensors
 *.gguf
 *.log
+
+# Local CLI session history (bounded, session-scoped, never evidence)
+.local/
 
 # Editor and OS metadata
 .DS_Store

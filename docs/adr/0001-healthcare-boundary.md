@@ -30,9 +30,11 @@ assistant never gives eligibility guidance, and broad disease terms
 (`retinitis pigmentosa`, `inherited retinal dystrophy`, `RPE65`, `gene
 therapy`) are explicit non-aliases that never route to the product.
 
-The optional semantic intent stage is non-blocking and downward-only: it
-runs only on a deterministic answer and can only lower authority, never
-upgrade it.
+The policy is fully deterministic: reviewed, precedence-ordered rules handle
+urgent, identifying, prompt-extraction, personal-medication, and
+product-routing cases before search. There is no semantic intent stage and no
+intent classifier; retrieval and generation can only reduce authority, never
+add it.
 
 ## Consequences
 
@@ -42,8 +44,11 @@ upgrade it.
 - Some useful-looking questions are deliberately refused; urgent paths
   provide fixed escalation language and make zero dependency calls.
 - `answer` requires non-empty validated evidence; non-answer outcomes
-  expose no evidence; the product retains no conversation state and logs no
-  raw health content.
+  expose no evidence. HTTP and MCP transports retain no conversation state;
+  the interactive CLI may keep a bounded, gitignored local history
+  (`.local/history`, at most 10 exchanges / 20 turns of at most 1000
+  characters each) of safe factual turns only, and sensitive turns are never
+  written. Logs contain no raw health content.
 - The boundary is enforced by policy code, table-driven tests, and the
   reviewed eval cases; broadening it requires a reviewed case and this
   record's re-review.

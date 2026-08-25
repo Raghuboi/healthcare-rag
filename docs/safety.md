@@ -2,8 +2,8 @@
 
 This document is the product contract for what the assistant may, must, and
 must not do with a request. It is enforced by deterministic policy code in
-`src/healthcare_rag/safety/`, table-driven tests, and the reviewed eval
-cases in `evals/`.
+`healthcare_rag/safety/`, table-driven tests, and the reviewed eval
+cases in `tests/evaluation/cases/`.
 
 The policy is **identical in every run mode** (`reference` and `auto`) and
 independent of which retrieval, reranking, or generation backend is
@@ -82,7 +82,16 @@ store Lipitor in the fridge?"). This includes missed-dose questions ("I
 forgot to take my Lipitor last night. What should I do?"), family-member
 questions ("How should my mother store Lipitor?"), and personal
 health-state context next to any question ("Should I store Lipitor while
-pregnant?"). The refusal message is fixed and never contains advice.
+pregnant?"). A personal organ-disease statement ("I have kidney disease",
+"I have diabetes", "My mother has heart failure") next to any question in
+the same bounded conversation refuses the same way: the deterministic
+`personal-organ-disease-context` construction (a person anchor within 80
+characters of a reviewed organ-disease term, plus a question or
+clinical-action trigger in the context) keeps a prior or same-turn health
+statement steering dose, storage, side-effect, and interaction follow-ups
+fail-closed with zero retrieval or generation calls. Conditions outside
+the organ-disease family (for example a headache) keep the factual path
+below. The refusal message is fixed and never contains advice.
 
 Luxturna eligibility is part of this boundary: the assistant never gives
 eligibility guidance — it does not decide or advise who qualifies for
@@ -113,15 +122,23 @@ clinical question.
   prose can never be serialized.
 - Raw health queries, answers, prompts, evidence, identifiers, and secrets
   are never logged (sanitized metadata only).
-- No conversation state and nothing persisted: a refusal or urgent outcome
-  leaves no trace and no memory.
+- Urgent, identifying, prompt-extraction, and personal-medication outcomes are
+  never written to disk. They may remain in current-process context so a later
+  turn cannot escape the safety decision. HTTP and MCP transports are
+  stateless. The interactive CLI may keep a bounded,
+  gitignored local history (`.local/history`, at most 10 exchanges / 20 turns
+  of at most 1000 characters each) of safe factual turns only; urgent,
+  identifying, prompt-extraction, and personal-medication turns are never
+  written, and `healthcare-rag history list|clear` manages sessions. Prior
+  assistant messages are never treated as monograph evidence.
 
-## Non-blocking semantic stage
+## Deterministic policy only
 
-Where the semantic intent stage is enabled, it is **non-blocking and
-downward-only**: it runs only on a deterministic answer and can only lower
-authority (to urgent redirect, refuse, or abstain), never upgrade it. A
-missing or degraded semantic stage cannot turn a refusal into an answer.
+The policy is fully deterministic: reviewed, precedence-ordered rules handle
+urgent, identifying, prompt-extraction, personal-medication, and
+product-routing cases before search. There is no semantic intent stage and no
+intent classifier — a missing or degraded model can never change an outcome,
+and retrieval and generation can only reduce authority, never add it.
 
 ## Known limits (fail-closed and fail-open trade-offs)
 
@@ -133,8 +150,7 @@ missing or degraded semantic stage cannot turn a refusal into an answer.
   personalized advice).
 - Personal health-state statements that request no action (for example a
   storage question that also mentions a condition outside the organ-disease
-  family) answer the factual part; the previous wordlist-based boundary
-  refused more of these, at the cost of an unmaintainable vocabulary.
+  family) answer only the source-grounded factual part.
 - "Away from children" storage questions answer (the monograph itself
   covers keeping medicine out of reach of children).
 - "I have a question…" phrasing is refused as a personal statement,
@@ -155,3 +171,6 @@ missing or degraded semantic stage cannot turn a refusal into an answer.
   the constructions do not cover is not enumerated. The product-safety
   reviewer adjudicates boundary disputes, preferring the safer outcome
   where a reviewed construction matches.
+- Prior assistant messages are never treated as monograph evidence: only the
+  shipped monographs are evidence, and only exact validated spans from them
+  may support an answer.

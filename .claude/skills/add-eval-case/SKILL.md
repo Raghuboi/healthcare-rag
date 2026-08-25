@@ -11,7 +11,8 @@ Add a reviewed eval case to the eval datasets with evidence labels independent o
 
 ## Prerequisites
 
-- Read `evals/AGENTS.md` and `docs/safety.md` (for behavior cases) or `docs/evaluation.md` (for retrieval cases).
+- Read `docs/safety.md` (for behavior cases) or `docs/evaluation.md` (for
+  retrieval cases), and inspect the relevant dataset under `tests/evaluation/cases/`.
 
 ## Steps
 
@@ -20,8 +21,8 @@ Add a reviewed eval case to the eval datasets with evidence labels independent o
    - **Behavior/failure/citation case** — query, expected disposition/reason/product, and (for restricted cases) must-not-call stages. Evidence expectations reference stable canonical evidence IDs, never volatile chunk positions.
    - **Retrieval case** — query, locators, relevance, `required_top_k`, `critical_retrieval_case`; retrieval cases are benchmarks and never define product response authority (no disposition/reason/hard gate).
 3. For a refused/urgent case, assert zero retriever/generator calls in the matching code test.
-4. Run `uv run pytest <focused test path> -q`, then `make eval`, then `make check`; compare the fresh report against the accepted baseline (`make verify-baseline`).
-5. Accept a changed baseline only via the review-gated `make eval-accept`, and commit the dataset and the accepted baseline together.
+4. Run `uv run pytest -q <focused test path>`, then `uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest`, then the offline gate (ruff format/check, mypy, full `uv run pytest -q`); compare the fresh report against the accepted baseline (`uv run python -m tests.evaluation verify-baseline`).
+5. Accept a changed baseline only via the review-gated `uv run python -m tests.evaluation eval-accept`, and commit the dataset and the accepted baseline together.
 
 ## Stopping rules
 
@@ -32,5 +33,5 @@ Add a reviewed eval case to the eval datasets with evidence labels independent o
 
 ## Never automatically
 
-- Never edit a blind holdout (`behavior-holdout.yaml`, `retrieval-holdout-v2/v3.yaml`, `behavior-redteam.yaml`).
-- Never re-rank or edit retriever weights to make one case pass; propose a measured change instead (benchmark before/after via the `make eval` report diff).
+- Never edit a blind holdout (`safety_holdout.yaml`, `retrieval_holdout.yaml`).
+- Never re-rank or edit retriever weights to make one case pass; propose a measured change instead (benchmark before/after via the `uv run python -m tests.evaluation run` report diff).

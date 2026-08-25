@@ -1,27 +1,27 @@
-"""Shared pytest fixtures for the test suite.
-
-One canonical ``evidence`` fixture shared by every test that exercises
-validated answers (application service, error mapping, rendering). Keep
-fixtures here instead of redefining them per test file; the per-file
-copies were byte-identical duplication.
+"""Shared pytest fixtures: the canonical ``evidence`` fixture used by every test
+that exercises validated answers. Keep fixtures here, not per test file.
 """
 
 from __future__ import annotations
 
 import pytest
 
+from healthcare_rag.config import Settings
 from healthcare_rag.domain.evidence import Evidence
-from healthcare_rag.domain.products import Product
+from tests.fixtures import lipitor_evidence
+
+_RUNTIME_ENV = {name.upper() for name in Settings.model_fields} | {
+    "DEEPSEEK_API_KEY",
+    "OPENAI_API_KEY",
+}
+
+
+@pytest.fixture(autouse=True)
+def _clean_runtime_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in _RUNTIME_ENV:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture
 def evidence() -> Evidence:
-    return Evidence(
-        evidence_id="evidence-12345678",
-        product=Product.LIPITOR,
-        source_revision="revision-1",
-        page_numbers=(4,),
-        section="Storage",
-        text="Store Lipitor between 15 and 30 degrees Celsius.",
-        score=1.0,
-    )
+    return lipitor_evidence()

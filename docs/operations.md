@@ -1,6 +1,6 @@
 # Operations
 
-The Python application runs on the host. `compose.yaml` runs one digest-pinned
+The Python application runs on the host. `docker-compose.yml` runs one digest-pinned
 Weaviate service with loopback-only HTTP (`8080`) and gRPC (`50051`) ports.
 
 ## Setup
@@ -8,16 +8,15 @@ Weaviate service with loopback-only HTTP (`8080`) and gRPC (`50051`) ports.
 ```bash
 cp .env.example .env
 uv sync --locked
-uv run healthcare-rag models prepare
 docker compose up -d --wait
 uv run healthcare-rag index --mode auto --reset
 uv run healthcare-rag doctor --format json
 ```
 
-`models prepare` downloads only the small pinned FlashRank reranker. Embeddings
-come from an optional OpenAI-compatible HTTP endpoint. If that endpoint is not
-healthy, `index --mode auto` builds the same canonical objects without vectors
-and verifies a Weaviate BM25 index.
+`healthcare-rag models prepare` optionally downloads the small pinned FlashRank
+reranker before first use. Embeddings come from the optional model service. If
+it is not healthy, `index --mode auto` builds the same canonical objects without
+vectors and verifies a Weaviate BM25 index.
 
 Start the host transport:
 
@@ -33,9 +32,10 @@ uv run healthcare-rag serve --host 127.0.0.1 --port 8102
 | `DATA_DIR` / `DOCS_DIR` | packaged data or `data` / `data/monographs` | canonical source-of-truth paths |
 | `WEAVIATE_INDEX_MANIFEST` | unset in code; `.env.example` uses `artifacts/weaviate-index/manifest.json` | verified rebuildable index identity |
 | `WEAVIATE_HTTP_URL` / `WEAVIATE_GRPC_URL` | loopback `8080` / `50051` | Weaviate endpoints |
-| `EMBEDDING_BASE_URL` | loopback `8001` | optional pinned embedding endpoint |
+| `EMBEDDING_BASE_URL` | unset | optional pinned embedding endpoint; no probe unless selected |
 | `RERANKER_BASE_URL` | unset | optional generic HTTP reranker; local FlashRank is the auto fallback |
 | `GENERATION_API_KEY` / `GENERATION_BASE_URL` | unset | optional OpenAI-compatible generation |
+| `GENERATION_MODEL` | `gpt-4o-mini` | provider-side model id sent to the compatible endpoint; distinct from the public app model id `healthcare-rag-v1` |
 | `FLASHRANK_CACHE_DIR` | provider default; `.env.example` uses `.cache/models/flashrank` | local reranker cache |
 | `HTTP_HOST` / `HTTP_PORT` | `127.0.0.1` / `8102` | application transport |
 
@@ -58,14 +58,29 @@ uv run healthcare-rag index --mode hybrid --reset
   lexical before writes begin.
 - `lexical` never contacts the embedding endpoint and verifies canonical
   properties, IDs, product counts, schema, and object count.
-- `hybrid` requires the pinned embedding identity and also verifies the live
-  vector checksum.
-- `--reset` rebuilds the manifest; all modes upsert deterministic UUIDs and
-  prune orphaned objects.
+- `hybrid` requires the pinned embedding identity and verifies complete,
+  finite vectors with the expected dimension.
+- `--reset` drops and recreates the collection; ordinary runs upsert
+  deterministic UUIDs and prune orphaned objects.
 - The manifest is written atomically only after live verification succeeds.
 
 Index exit codes: `0` verified, `1` typed operational failure, `2` usage error,
 `130` cancellation.
+
+## Source onboarding
+
+```bash
+uv sync --locked --group ingest
+uv run healthcare-rag ingest \
+  --product luxturna \
+  --source data/monographs/luxturna.pdf \
+  --output data/chunks/luxturna.json
+```
+
+The command writes the canonical chunk envelope and sibling manifest
+atomically, preserves page and heading provenance, and refuses an existing
+output unless `--force` is supplied. Rebuild the Weaviate index after an
+approved source replacement.
 
 ## Diagnostics
 
@@ -77,15 +92,31 @@ curl -fsS http://127.0.0.1:8102/healthz
 curl -fsS http://127.0.0.1:8102/v1/models
 ```
 
-The health schema reports `app_mode`, `ready`, `answer_ready`, the immutable
+The health schema (version 2.1) reports `app_mode`, the public model id
+`model_id` (`healthcare-rag-v1`), `ready`, `answer_ready`, the immutable
 capability plan, degraded stages/reasons, corpus fingerprint/count, and
-content-free checks for index, embedding, reranking, and generation. It never
-contains a query, prompt, evidence text, provider output, key, or traceback.
+content-free checks for index, embedding, reranking, and generation. The
+`checks.*.model_id` fields are dependency/provider identities (for example
+`checks.generation.model_id` is the configured `GENERATION_MODEL`) — never
+the public app model. It never contains a query, prompt, evidence text,
+provider output, key, or traceback.
 
 `ready=true` means the configured runtime can start. `answer_ready=true` means
 factual retrieval is currently available; safety short-circuits remain usable
 when it is false. Reference mode reports not-ready when any required capability
 is absent.
+
+## Local CLI history
+
+`healthcare-rag chat --session NAME` may persist prior-turn context to a
+bounded, gitignored local file (`.local/history/<session>.json`). Persistence
+is capped at 10 exchanges / 20 turns of at most 1000 characters each; only
+safe factual turns (including non-personal product-disambiguation turns) are
+written with UTC timestamps, and urgent, identifying, prompt-extraction, and
+personal-medication turns are never written. Sessions are managed with
+`healthcare-rag history list` and `healthcare-rag history clear <session>`.
+Prior assistant messages are contextual only and are never treated as
+monograph evidence.
 
 ## Failure recovery
 
@@ -107,18 +138,23 @@ budget `<` total request budget.
 ## Verification
 
 ```bash
-make check-fast
-make check
-make package-smoke
-make check-live
-make release-check
-make audit
+uv run ruff format --check healthcare_rag tests
+uv run ruff check healthcare_rag tests
+uv run mypy healthcare_rag
+uv run pytest -q
+uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest
+uv run python -m tests.evaluation compare-query-planning --output artifacts/evals/query-planning
+uv run python -m tests.evaluation verify-baseline
+uv run pytest -q tests/mutation
 ```
 
-`make check-live` starts Weaviate, rebuilds and verifies the index, runs the
-opt-in live integration roster, starts the loopback HTTP transport, waits on
-`/healthz`, and runs the frozen demo rehearsal. Generated reports and logs are
-ignored under `artifacts/` and `demo/output/`.
+The live tier starts Weaviate (`docker compose up -d --wait`), rebuilds and
+verifies the index (`uv run healthcare-rag index --mode auto --reset`), runs
+the opt-in live integration roster (`WEAVIATE_LIVE_TESTS=1 uv run pytest -q
+tests/integration/test_weaviate_live.py
+tests/integration/test_resilience_live.py`), starts the loopback HTTP
+transport, waits on `/healthz`, and runs the frozen demo rehearsal. Generated
+reports and logs are ignored under `artifacts/`.
 
 ## Security and privacy
 
@@ -126,6 +162,13 @@ ignored under `artifacts/` and `demo/output/`.
 - `.env` is ignored; no credentials belong in images, Git, diagnostics, or
   reports.
 - Weaviate anonymous access is acceptable only because all ports are loopback.
-- No conversation state is retained and the application persists no query.
-- `make secret-scan` and package/privacy tests are release gates.
-- Routine `make down` preserves the Weaviate volume.
+- HTTP and MCP transports are stateless. The interactive CLI may keep a
+  bounded, gitignored local history (`.local/history`, at most 10 exchanges /
+  20 turns of at most 1000 characters each) of safe factual turns only; urgent,
+  identifying, prompt-extraction, and personal-medication turns are never
+  written; `healthcare-rag history list|clear` manages sessions. Prior
+  assistant messages are never treated as monograph evidence.
+- A credential grep over `healthcare_rag/`, `tests/evaluation/`, `docker-compose.yml`,
+  and `.env.example` plus the package/privacy tests are release gates.
+- Routine `docker compose down --remove-orphans` preserves the Weaviate
+  volume.

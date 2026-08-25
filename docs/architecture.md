@@ -38,9 +38,8 @@ corpus, rebuilds an index, or changes backends.
 | Generation | configured OpenAI-compatible provider, else exact-span extractive | configured provider required |
 | Missing Weaviate | runtime starts; factual request yields typed retrieval abstention | startup rejected |
 
-`CapabilityPlan.degraded` and `reasons` are parallel immutable tuples. The plan
-is exposed through `doctor`, `/healthz`, and MCP `health`; it contains model
-identities and status metadata only.
+The selected plan is exposed through `doctor`, `/healthz`, and MCP `health`; it
+contains model identities and status metadata only.
 
 ## Index identity
 
@@ -51,7 +50,7 @@ The Weaviate index is derived.
   requiring vectors; verification covers schema, IDs, product counts, and
   total count.
 - Hybrid mode additionally pins embedding model/revision/dimension and verifies
-  the ordered live vector checksum.
+  complete, finite vectors with the expected dimension.
 - Auto chooses lexical or hybrid before writes begin.
 - The index manifest is written only after live verification succeeds.
 - Reference startup accepts only a hybrid manifest with the current corpus
@@ -72,24 +71,32 @@ provider/reranker SDK timeout < retrieval or generation stage < request total
 
 ## Modules
 
+The root package is `healthcare_rag/`.
+
 | Path | Owner |
 | --- | --- |
 | `safety/` | deterministic policy, precedence, reviewed fixed copy |
 | `domain/` | products, evidence, requests, five outcomes and wire envelope |
-| `retrieval/` | capability plan, bounded planning, rerank stage |
-| `adapters/retrieval/` | Weaviate, generic HTTP reranker, local FlashRank, offline eval BM25 |
-| `adapters/generation/` | extractive and OpenAI-compatible generation |
-| `validation/` | exact evidence/source support |
-| `application/` | budgets and typed failure-to-outcome mapping |
-| `bootstrap.py` | the only runtime composition root |
-| `ingestion/` | canonical/index manifest and idempotent Weaviate reconciliation |
-| `cli/` and `adapters/agent/` | CLI, HTTP, and read-only MCP adapters |
+| `retrieval/` | capability plan, bounded planning, Weaviate, lexical BM25, reranking, embedding, fingerprints, index |
+| `generation/` | extractive and OpenAI-compatible generation |
+| `validation.py` | exact evidence/source support |
+| `application/` | request lifecycle and typed failure-to-outcome mapping |
+| `app.py` | the only runtime composition root (probe, capability plan, lifecycle) |
+| `wire.py` | the single public model id `healthcare-rag-v1` |
+| `config.py` / `diagnostics.py` | typed settings / content-free health payload |
+| `history.py` | bounded, gitignored local CLI session history |
+| `ingestion.py` | optional Docling ingestion for the canonical corpus |
+| `cli.py`, `http.py`, `mcp.py` | CLI, loopback HTTP, and read-only MCP transports |
 
 ## Interfaces
 
-- CLI: `healthcare-rag ask|doctor|index|serve|eval|models`.
+- CLI: `healthcare-rag ask|chat|doctor|history|index|ingest|serve|models`.
+  Evaluation is test-owned: `uv run python -m tests.evaluation
+  run|compare-query-planning|verify-baseline|eval-accept|fingerprint`.
 - HTTP: loopback `/livez`, `/healthz`, `/v1/models`, and
-  `/v1/chat/completions`; one response per request, no conversation state.
+  `/v1/chat/completions`; the transport serves exactly the public model id
+  `healthcare-rag-v1` and rejects every other id; it consumes bounded client
+  context but keeps no server-side conversation state.
 - MCP: exactly `ask_monograph` and `health`; no write resources or prompts.
 
 Every interface serializes the same typed outcome. Hermes and other clients are
@@ -97,7 +104,12 @@ faces over the product authority, never a second policy engine.
 
 ## Privacy
 
-The application is stateless. Logs and diagnostics include correlation IDs,
-stage/reason codes, durations, fingerprints, model identities, and counts —
-never raw queries, prompts, evidence text, provider output, or credentials.
-All published ports are loopback only.
+HTTP and MCP transports are stateless. The interactive CLI may keep a bounded,
+gitignored local history (`.local/history`, at most 10 exchanges / 20 turns of
+at most 1000 characters each) of safe factual turns only; urgent, identifying,
+prompt-extraction, and personal-medication turns are never written, and
+`healthcare-rag history list|clear` manages sessions. Prior assistant messages
+are never treated as monograph evidence. Logs and diagnostics include
+correlation IDs, stage/reason codes, durations, fingerprints, model
+identities, and counts — never raw queries, prompts, evidence text, provider
+output, or credentials. All published ports are loopback only.

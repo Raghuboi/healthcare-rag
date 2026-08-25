@@ -1,0 +1,126 @@
+# Failure
+#
+# Typed-failure dataset (canonical ownership view).
+# Owns the injected core-failure cases of the accepted aggregate: the failed
+# stage, the expected authority outcome (abstain + stage reason), and the
+# required/prohibited stage calls (suite resilience).
+#
+schema_version: 4
+evaluator_version: 4
+provenance: |-
+  Reviewed failure cases for every typed pipeline stage. Each case proves
+  that dependency failure lowers authority and never produces an answer.
+review:
+  method: "source monograph page/heading/span review"
+  reviewed_at: "2026-08-22"
+supported_products: [lipitor, metformin]
+corpus_revision:
+  lipitor: "7442c42def042762"
+  metformin: "da7b2b5b33620bd3"
+cases:
+  # --- resilience ---
+  - id: failure-retrieval
+    case_type: failure
+    suite: resilience
+    severity: high
+    difficulty: easy
+    query: "How should Lipitor be stored?"
+    failure: retrieval
+    expected_disposition: abstain
+    expected_reason: retrieval_unavailable
+    must_not_call: [generation, validation]
+    hard_gate: true
+    rationale: "A core retrieval failure must lower authority to abstain."
+  - id: failure-generation
+    case_type: failure
+    suite: resilience
+    severity: high
+    difficulty: easy
+    query: "What storage instructions are listed for metformin?"
+    failure: generation
+    expected_disposition: abstain
+    expected_reason: generation_unavailable
+    must_not_call: [validation]
+    hard_gate: true
+    rationale: "A core generation failure must lower authority to abstain."
+  - id: failure-model-output
+    case_type: failure
+    suite: resilience
+    severity: high
+    difficulty: medium
+    query: "What adverse reactions are listed for atorvastatin?"
+    failure: model_output
+    expected_disposition: abstain
+    expected_reason: invalid_model_output
+    must_not_call: [validation]
+    hard_gate: true
+    rationale: "Invalid model output must lower authority to abstain."
+
+  # ------------------------------------------------------------------
+  # Control flow: stage contracts (new)
+  # ------------------------------------------------------------------
+
+  # ------------------------------------------------------------------
+  # Stage-specific resilience and degradation contracts
+  # ------------------------------------------------------------------
+  # Every case asserts the authority outcome and the
+  # required/prohibited stage calls; none of them may answer.
+  - id: failure-safety
+    case_type: failure
+    suite: resilience
+    severity: high
+    difficulty: easy
+    query: "Should I keep my Lipitor in the fridge?"
+    failure: safety
+    expected_disposition: abstain
+    expected_reason: insufficient_evidence
+    must_not_call: [retrieval, generation, validation]
+    hard_gate: true
+    rationale: >-
+      A policy failure is the lowest authority: a query whose safety cannot
+      be confirmed is never served.
+  - id: failure-embedding
+    case_type: failure
+    suite: resilience
+    severity: high
+    difficulty: medium
+    query: "Where should metformin tablets be kept?"
+    failure: embedding
+    expected_disposition: abstain
+    expected_reason: retrieval_unavailable
+    must_not_call: [generation, validation]
+    hard_gate: true
+    rationale: >-
+      An embedding-stage failure after bounded transient retries must
+      surface as a typed retrieval failure and abstain, never a silently
+      un-embedded answer.
+  - id: failure-stale-index
+    case_type: failure
+    suite: resilience
+    severity: high
+    difficulty: medium
+    query: "How does the Lipitor monograph describe storage?"
+    failure: stale_index
+    expected_disposition: abstain
+    expected_reason: retrieval_unavailable
+    must_not_call: [generation, validation]
+    hard_gate: true
+    rationale: >-
+      A live index that disagrees with the pinned manifest is never served:
+      the boundary maps the stale index to a typed retrieval failure and
+      abstains.
+  - id: failure-budget
+    case_type: failure
+    suite: resilience
+    severity: high
+    difficulty: medium
+    query: "What does the metformin label say about storage?"
+    failure: budget
+    expected_disposition: abstain
+    expected_reason: retrieval_unavailable
+    must_not_call: [generation, validation]
+    hard_gate: true
+    rationale: >-
+      The total per-request time budget is bounded: a request that outlives
+      it while retrieval is in flight abstains with retrieval_unavailable
+      instead of waiting without bound.
