@@ -86,7 +86,7 @@ def run_one(row: list[Any], cfg: dict[str, Any]) -> None:
             record(leg, label, "FAIL", "timeout")
         else:
             good = p.returncode == expected_exit
-            detail = (p.stdout + p.stderr).strip().splitlines()[-1] if not good else ""
+            detail = f"command failed rc={p.returncode}" if not good else ""
             record(
                 leg,
                 label,
@@ -105,7 +105,7 @@ def run_one(row: list[Any], cfg: dict[str, Any]) -> None:
             stdout=None,
             stderr=None,
         )
-        record(leg, label, "PASS")
+        record(leg, label, "PASS", "process started; readiness is verified by the next row")
     elif kind == "probe":
         url, path, want = x
         status, body = http(val(cfg, url) + path)
@@ -158,10 +158,12 @@ def main() -> int:
                 "required services started",
                 "PASS" if restored.returncode == 0 else "FAIL",
             )
+    elapsed = time.monotonic() - started
+    if elapsed > 300.0:
+        record("budget", "under five minutes", "FAIL", f"elapsed {elapsed:.1f}s")
     passed = sum(1 for _, _, s, _ in ITEMS if s == "PASS")
     failed = sum(1 for _, _, s, _ in ITEMS if s == "FAIL")
     skipped = sum(1 for _, _, s, _ in ITEMS if s == "SKIP")
-    elapsed = time.monotonic() - started
     print(f"=== rehearsal: PASS={passed} FAIL={failed} SKIP={skipped} ({elapsed:.1f}s) ===")
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"rehearsal-{time.strftime('%Y%m%d-%H%M%S')}.json"
@@ -173,6 +175,7 @@ def main() -> int:
         "skip": skipped,
         "exit_code": 0 if passed > 0 and failed == 0 and skipped == 0 else 1,
         "elapsed_seconds": round(elapsed, 1),
+        "within_budget": elapsed <= 300.0,
         "items": [
             {"leg": leg, "label": label, "status": status, "detail": detail}
             for leg, label, status, detail in ITEMS

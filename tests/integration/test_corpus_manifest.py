@@ -1,8 +1,3 @@
-"""Manifest load/validate tests: uniqueness, fingerprint and source consistency. Each test function
-covers one validation family and keeps every per-check assertion, so the loader contract is
-exercised end to end with a compact collected count.
-"""
-
 from __future__ import annotations
 
 import json

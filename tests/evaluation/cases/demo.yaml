@@ -382,7 +382,7 @@ rehearsal:
     - [deepseek-reference, serve reference, serve, deepseek-reference, reference_port, reference]
     - [deepseek-reference, healthz ready, cmd, deepseek-reference, [curl, -fsS, --retry, "60", --retry-delay, "2", --retry-all-errors, --max-time, "5", reference_healthz], 300, null]
     - [deepseek-reference, plan weaviate-hybrid, probe, deepseek-reference, reference_healthz, "", weaviate-hybrid]
-    - [deepseek-reference, plan provider generation, probe, deepseek-reference, reference_healthz, "", provider]
+    - [deepseek-reference, plan provider generation, probe, deepseek-reference, reference_healthz, "", '"generation": "provider"']
     - [deepseek-reference, models exposes healthcare-rag-v1, probe, deepseek-reference, reference_url, /models, healthcare-rag-v1]
     - [deepseek-reference, live DeepSeek json_object answer, chat, deepseek-reference, reference_url, model, final-factual-lipitor-storage, answer, grounded_answer, grounded, b69a6ef858ecdfeed086d10d]
     - [reranker-outage, stop reranker-service, cmd, deepseek-reference, [docker, compose, stop, reranker-service], 120, compose]
