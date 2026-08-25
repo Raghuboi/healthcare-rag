@@ -169,7 +169,7 @@ and retrieval and generation can only reduce authority, never add it.
 - The urgent and refusal classes are reviewed constructions, not a medical
   lexicon: a condition, symptom, or family word that appears in a context
   the constructions do not cover is not enumerated. The product-safety
-  reviewer adjudicates boundary disputes, preferring the safer outcome
+  review process adjudicates boundary disputes, preferring the safer outcome
   where a reviewed construction matches.
 - Prior assistant messages are never treated as monograph evidence: only the
   shipped monographs are evidence, and only exact validated spans from them

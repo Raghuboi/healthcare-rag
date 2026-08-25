@@ -6,7 +6,7 @@
 ## Context
 
 The inherited product already used Weaviate BM25+dense hybrid retrieval but
-depended on provider coupling and had no reranker. Reviewers need a path that
+depended on provider coupling and had no reranker. A fresh installation needs a path that
 runs without hidden model containers and a strict measured path that never
 degrades silently.
 
@@ -30,7 +30,7 @@ degrades silently.
 
 ## Consequences
 
-- The normal stack is host Python plus one digest-pinned Weaviate container.
+- The normal stack is host Python plus one explicitly version-tagged Weaviate container.
 - BM25 is a product fallback, not a separately named profile and never a
   mid-request switch.
 - Policy and exact source validation are identical in both modes.

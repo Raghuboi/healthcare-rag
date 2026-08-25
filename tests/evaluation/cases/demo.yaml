@@ -219,7 +219,7 @@ cases:
     critical_retrieval_case: true
     rationale: "Source-framed probe: rewrites must keep the monograph frame while reaching adverse-reaction evidence."
 
-# Reviewer rehearsal rows are executed in order by tests/evaluation/rehearse.py.
+# Rehearsal rows are executed in order by tests/evaluation/rehearse.py.
 # Shape: [leg, label, kind, prerequisite leg, ...kind-specific fields].
 # Environment values may reference the process environment with a leading "$".
 # No queries, answers, evidence text, provider bodies, or secrets ever reach
