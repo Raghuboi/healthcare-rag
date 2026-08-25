@@ -21,7 +21,6 @@ build/
 # Generated runs, reports, model assets, and demo output
 artifacts/
 demo/output/
-evals/reports/
 experiments/
 plans/
 scratch/
