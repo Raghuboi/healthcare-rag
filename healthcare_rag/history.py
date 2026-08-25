@@ -6,6 +6,7 @@ import json
 import os
 import re
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -37,10 +38,14 @@ class HistoryCorruptError(ValueError):
 
 
 class HistoryEntry(StrictModel):
-    """One persisted turn (user or assistant), bounded in length."""
+    """One timestamped persisted turn (user or assistant), bounded in length."""
 
     role: Literal["user", "assistant"]
     text: str = Field(min_length=1, max_length=MAX_TEXT_LENGTH)
+    timestamp: str = Field(
+        default_factory=lambda: datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$",
+    )
 
 
 def bounded_history_text(value: str) -> str:

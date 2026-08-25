@@ -1,10 +1,3 @@
-"""Hermetic CLI-level tests for the lexical (BM25) index mode.
-
-``--mode lexical`` builds sparse-only with no embedding service, ``auto``
-probes once and degrades with a reason, ``hybrid`` fails closed (exit 1) when
-the embedding service is down or wrong.
-"""
-
 from __future__ import annotations
 
 import json
@@ -46,6 +39,7 @@ def _setup(tmp_path, monkeypatch, gateway=None, hybrid=False) -> tuple[FakeGatew
     paths = build_synthetic_corpus(tmp_path)
     monkeypatch.setenv("DATA_DIR", str(paths.data_dir))
     monkeypatch.setenv("DOCS_DIR", str(paths.docs_dir))
+    monkeypatch.setenv("EMBEDDING_BASE_URL", "http://127.0.0.1:8001")
     gateway = gateway or FakeGateway()
     monkeypatch.setattr("healthcare_rag.retrieval.weaviate.build_gateway", lambda config: gateway)
     if hybrid:

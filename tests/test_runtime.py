@@ -117,7 +117,7 @@ def _probe(**overrides):
 
 
 def test_settings_and_capability_plan_auto_and_reference():
-    assert Settings(_env_file=None).embedding_base_url == "http://127.0.0.1:8001"
+    assert Settings(_env_file=None).embedding_base_url is None
     blank = Settings(_env_file=None, embedding_base_url="")
     assert blank.embedding_base_url is None
     assert Settings(_env_file=None, embedding_base_url="  ").embedding_base_url is None

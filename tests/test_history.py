@@ -45,10 +45,12 @@ def test_append_writes_atomic_json_and_round_trips(tmp_path: Path) -> None:
     stored = append_exchange(path, (), entries)
     assert stored == entries
     assert path.is_file()
-    assert json.loads(path.read_text(encoding="utf-8")) == [
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert [{"role": item["role"], "text": item["text"]} for item in payload] == [
         {"role": "user", "text": "What is the storage instruction for Lipitor?"},
         {"role": "assistant", "text": "Store between 15 and 30 C."},
     ]
+    assert all(item["timestamp"].endswith("Z") for item in payload)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert load_history(path) == entries
     leftovers = [item for item in tmp_path.iterdir() if item.name != "demo.json"]
@@ -82,8 +84,11 @@ def test_append_accumulates_and_prunes_oldest_turns(tmp_path: Path) -> None:
         entries = append_exchange(path, entries, _exchange(f"user-{index}", f"answer-{index}"))
 
     assert len(entries) == MAX_TURNS == MAX_EXCHANGES * 2 == MAX_PRIOR_TURNS
-    assert entries[0] == _entry("user", "user-2")  # exchanges 0 and 1 pruned whole
-    assert entries[-1] == _entry("assistant", f"answer-{MAX_EXCHANGES + 1}")
+    assert (entries[0].role, entries[0].text) == ("user", "user-2")
+    assert (entries[-1].role, entries[-1].text) == (
+        "assistant",
+        f"answer-{MAX_EXCHANGES + 1}",
+    )
     assert load_history(path) == entries
 
 

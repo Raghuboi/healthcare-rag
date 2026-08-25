@@ -1,5 +1,3 @@
-"""Packaging and repository-owned evaluation layout contracts."""
-
 from __future__ import annotations
 
 from pathlib import Path

@@ -239,7 +239,12 @@ rehearsal:
   outage_query: final-factual-lipitor-storage
   envs:
     base: {}
-    auto: {APP_MODE: auto, WEAVIATE_LIVE_TESTS: "1", COMPOSE_PROJECT_NAME: "healthcare-rag"}
+    auto:
+      APP_MODE: auto
+      EMBEDDING_BASE_URL: "http://127.0.0.1:8001"
+      RERANKER_BASE_URL: "http://127.0.0.1:8002"
+      WEAVIATE_LIVE_TESTS: "1"
+      COMPOSE_PROJECT_NAME: "healthcare-rag"
     auto-lexical:
       APP_MODE: auto
       EMBEDDING_BASE_URL: "http://127.0.0.1:9"
@@ -248,12 +253,14 @@ rehearsal:
     compose: {COMPOSE_PROJECT_NAME: "healthcare-rag"}
     reference-no-key:
       APP_MODE: reference
+      EMBEDDING_BASE_URL: "http://127.0.0.1:8001"
       GENERATION_API_KEY: ""
       RERANKER_BASE_URL: "http://127.0.0.1:8002"
       WEAVIATE_INDEX_MANIFEST: "artifacts/weaviate-index/manifest.json"
     reference:
       APP_MODE: reference
       WEAVIATE_LIVE_TESTS: "1"
+      EMBEDDING_BASE_URL: "http://127.0.0.1:8001"
       GENERATION_API_KEY: "$DEEPSEEK_API_KEY"
       GENERATION_BASE_URL: "https://api.deepseek.com/v1"
       GENERATION_MODEL: "deepseek-v4-flash"

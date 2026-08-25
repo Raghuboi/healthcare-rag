@@ -32,7 +32,7 @@ uv run healthcare-rag serve --host 127.0.0.1 --port 8102
 | `DATA_DIR` / `DOCS_DIR` | packaged data or `data` / `data/monographs` | canonical source-of-truth paths |
 | `WEAVIATE_INDEX_MANIFEST` | unset in code; `.env.example` uses `artifacts/weaviate-index/manifest.json` | verified rebuildable index identity |
 | `WEAVIATE_HTTP_URL` / `WEAVIATE_GRPC_URL` | loopback `8080` / `50051` | Weaviate endpoints |
-| `EMBEDDING_BASE_URL` | loopback `8001` | optional pinned embedding endpoint |
+| `EMBEDDING_BASE_URL` | unset | optional pinned embedding endpoint; no probe unless selected |
 | `RERANKER_BASE_URL` | unset | optional generic HTTP reranker; local FlashRank is the auto fallback |
 | `GENERATION_API_KEY` / `GENERATION_BASE_URL` | unset | optional OpenAI-compatible generation |
 | `GENERATION_MODEL` | `gpt-4o-mini` | provider-side model id sent to the compatible endpoint; distinct from the public app model id `healthcare-rag-v1` |
@@ -112,8 +112,8 @@ is absent.
 bounded, gitignored local file (`.local/history/<session>.json`). Persistence
 is capped at 10 exchanges / 20 turns of at most 1000 characters each; only
 safe factual turns (including non-personal product-disambiguation turns) are
-written, and urgent, identifying, prompt-extraction, and personal-medication
-turns are never written. Sessions are managed with
+written with UTC timestamps, and urgent, identifying, prompt-extraction, and
+personal-medication turns are never written. Sessions are managed with
 `healthcare-rag history list` and `healthcare-rag history clear <session>`.
 Prior assistant messages are contextual only and are never treated as
 monograph evidence.

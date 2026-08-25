@@ -519,7 +519,12 @@ def test_history_command_cases(tmp_path, monkeypatch, capsys, kind):
     out = _run_ok(["history", "list", "demo"], monkeypatch, capsys)
     assert f"user: {Q_STORAGE_INSTRUCTION}" in out and f"assistant: {STORE_MSG}" in out
     out = _run_ok(["history", "list", "demo", "--format", "json"], monkeypatch, capsys)
-    assert json.loads(out)[0] == {"role": "user", "text": Q_STORAGE_INSTRUCTION}
+    entry = json.loads(out)[0]
+    assert {key: entry[key] for key in ("role", "text")} == {
+        "role": "user",
+        "text": Q_STORAGE_INSTRUCTION,
+    }
+    assert entry["timestamp"].endswith("Z")
     out = _run_ok(["history", "clear", "demo"], monkeypatch, capsys)
     assert "cleared" in out.casefold() and not (tmp_path / "history" / "demo.json").exists()
     _seed_session(tmp_path, "alpha", "q1", "a1")

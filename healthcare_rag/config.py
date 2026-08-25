@@ -303,7 +303,7 @@ class Settings(BaseSettings):
     # Optional TEI embedding endpoint. Blank/absent env means NOT configured:
     # the runtime then skips probing and degrades to Weaviate BM25 in auto
     # mode (reference rejects startup), per the compose .env.example contract.
-    embedding_base_url: str | None = "http://127.0.0.1:8001"
+    embedding_base_url: str | None = None
     embedding_reported_model_id: str = EMBEDDING_MODEL_ID
     weaviate_collection: str = COLLECTION_NAME
     weaviate_timeout_seconds: float = Field(default=8.0, gt=0)
