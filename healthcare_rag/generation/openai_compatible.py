@@ -17,10 +17,10 @@ from openai import (
 from pydantic import ValidationError
 
 from healthcare_rag.application.errors import (
-    GenerationRateLimited,
-    GenerationTimedOut,
-    GenerationUnavailable,
-    ModelOutputInvalid,
+    GenerationRateLimitedError,
+    GenerationTimedOutError,
+    GenerationUnavailableError,
+    ModelOutputInvalidError,
     ProviderAuthenticationError,
 )
 from healthcare_rag.domain.evidence import Evidence
@@ -72,24 +72,24 @@ class OpenAIAnswerGenerator:
             )
             parsed: GeneratedAnswer | None = completion.choices[0].message.parsed
         except APITimeoutError as error:
-            raise GenerationTimedOut("generation timed out") from error
+            raise GenerationTimedOutError("generation timed out") from error
         except (AuthenticationError, PermissionDeniedError) as error:
             raise ProviderAuthenticationError("provider authentication failed") from error
         except RateLimitError as error:
-            raise GenerationRateLimited("generation rate limited") from error
+            raise GenerationRateLimitedError("generation rate limited") from error
         except APIConnectionError as error:
-            raise GenerationUnavailable("generation unavailable") from error
+            raise GenerationUnavailableError("generation unavailable") from error
         except APIStatusError as error:
-            raise GenerationUnavailable("generation unavailable") from error
+            raise GenerationUnavailableError("generation unavailable") from error
         except (
             APIResponseValidationError,
             LengthFinishReasonError,
             ContentFilterFinishReasonError,
             ValidationError,
         ) as error:
-            raise ModelOutputInvalid("model output invalid") from error
+            raise ModelOutputInvalidError("model output invalid") from error
         if parsed is None:
-            raise ModelOutputInvalid("no structured answer returned")
+            raise ModelOutputInvalidError("no structured answer returned")
         return parsed
 
 

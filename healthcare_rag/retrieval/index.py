@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-from healthcare_rag.application.errors import CorpusUnavailable
+from healthcare_rag.application.errors import CorpusUnavailableError
 from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.ingestion import (
@@ -91,11 +91,11 @@ def load_local_corpus(data_dir: Path, docs_dir: Path) -> LocalCorpusIndex:
         records = validate_corpus(manifest, data_dir, docs_dir)
         return LocalCorpusIndex.from_records(records, manifest)
     except ManifestError as error:
-        raise CorpusUnavailable("local corpus is missing, stale, or invalid") from (
+        raise CorpusUnavailableError("local corpus is missing, stale, or invalid") from (
             error.__cause__ if error.__cause__ is not None else error
         )
     except OSError as error:
-        raise CorpusUnavailable("local corpus is missing, stale, or invalid") from error
+        raise CorpusUnavailableError("local corpus is missing, stale, or invalid") from error
 
 
 def _build_stats(product: Product, documents: tuple[TokenizedDocument, ...]) -> ProductStats:

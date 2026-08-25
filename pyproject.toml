@@ -121,15 +121,11 @@ select = [
   "TRY201",
   "UP",
 ]
-ignore = ["E501"]
-
 [tool.ruff.lint.mccabe]
 max-complexity = 20
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["S101", "S104"]
-"tests/architecture/_import_audit.py" = ["C901"]
-"healthcare_rag/application/errors.py" = ["N818"]
 
 [tool.mypy]
 python_version = "3.12"

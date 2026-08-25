@@ -20,7 +20,7 @@ from typing import Protocol, runtime_checkable
 
 from pydantic import Field, field_validator
 
-from healthcare_rag.application.errors import RetrievalUnavailable
+from healthcare_rag.application.errors import RetrievalUnavailableError
 from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.strict import StrictModel
@@ -450,27 +450,27 @@ def _flashrank_request(query: str, passages: list[dict[str, object]]) -> object:
 def _scores_in_input_order(results: object, expected: int) -> tuple[float, ...]:
     """Map FlashRank results (passage id -> score) back to input order."""
     if not isinstance(results, list):
-        raise RetrievalUnavailable("flashrank returned an unexpected response shape")
+        raise RetrievalUnavailableError("flashrank returned an unexpected response shape")
     scores: list[float | None] = [None] * expected
     for entry in results:
         if not isinstance(entry, dict):
-            raise RetrievalUnavailable("flashrank returned a malformed entry")
+            raise RetrievalUnavailableError("flashrank returned a malformed entry")
         raw_id = entry.get("id")
         raw_score = entry.get("score")
         if not isinstance(raw_id, int) or not 0 <= raw_id < expected:
-            raise RetrievalUnavailable("flashrank returned an invalid passage id")
+            raise RetrievalUnavailableError("flashrank returned an invalid passage id")
         if isinstance(raw_score, bool) or not isinstance(raw_score, Real):
-            raise RetrievalUnavailable("flashrank returned a non-numeric score")
+            raise RetrievalUnavailableError("flashrank returned a non-numeric score")
         value = float(raw_score)
         if not math.isfinite(value):
-            raise RetrievalUnavailable("flashrank returned a non-finite score")
+            raise RetrievalUnavailableError("flashrank returned a non-finite score")
         if scores[raw_id] is not None:
-            raise RetrievalUnavailable("flashrank returned a duplicate passage id")
+            raise RetrievalUnavailableError("flashrank returned a duplicate passage id")
         scores[raw_id] = value
     ordered: list[float] = []
     for score in scores:
         if score is None:
-            raise RetrievalUnavailable("flashrank omitted an input passage")
+            raise RetrievalUnavailableError("flashrank omitted an input passage")
         ordered.append(score)
     return tuple(ordered)
 
@@ -588,7 +588,7 @@ class HttpRerankClient:
                     last_error = error
                     time.sleep(0.5 * (2**attempt))
                     continue
-                raise RetrievalUnavailable(
+                raise RetrievalUnavailableError(
                     f"reranking service returned status {error.code}"
                 ) from error
             except (urllib.error.URLError, TimeoutError, OSError) as error:
@@ -596,10 +596,10 @@ class HttpRerankClient:
                     last_error = error
                     time.sleep(0.5 * (2**attempt))
                     continue
-                raise RetrievalUnavailable("reranking service is unreachable") from (
+                raise RetrievalUnavailableError("reranking service is unreachable") from (
                     last_error or error
                 )
-        raise RetrievalUnavailable("reranking service is unreachable") from last_error
+        raise RetrievalUnavailableError("reranking service is unreachable") from last_error
 
     async def rerank(self, query: str, texts: tuple[str, ...]) -> tuple[float, ...]:
         """Return one finite raw score per input text, in input order."""
@@ -615,41 +615,43 @@ class HttpRerankClient:
         if result is None:
             return {}
         if not isinstance(result, dict):
-            raise RetrievalUnavailable("reranking service /health returned an unexpected shape")
+            raise RetrievalUnavailableError(
+                "reranking service /health returned an unexpected shape"
+            )
         return result
 
     def info(self) -> dict[str, object]:
         """``GET {info_path}`` payload (model identity; typed failures)."""
         result = self._request("GET", self._info_path, None)
         if result is None:
-            raise RetrievalUnavailable("reranking service /info returned an empty body")
+            raise RetrievalUnavailableError("reranking service /info returned an empty body")
         if not isinstance(result, dict):
-            raise RetrievalUnavailable("reranking service /info returned an unexpected shape")
+            raise RetrievalUnavailableError("reranking service /info returned an unexpected shape")
         return result
 
 
 def _parse_rerank_response(payload: object, expected: int) -> tuple[float, ...]:
     """Validate and reorder a rerank response into input order."""
     if not isinstance(payload, list) or len(payload) != expected:
-        raise RetrievalUnavailable("reranking service returned an unexpected response shape")
+        raise RetrievalUnavailableError("reranking service returned an unexpected response shape")
     by_index: dict[int, float] = {}
     for entry in payload:
         if not isinstance(entry, dict):
-            raise RetrievalUnavailable("reranking service returned a malformed entry")
+            raise RetrievalUnavailableError("reranking service returned a malformed entry")
         index = entry.get("index")
         score = entry.get("score")
         if not isinstance(index, int) or not 0 <= index < expected:
-            raise RetrievalUnavailable("reranking service returned an invalid index")
+            raise RetrievalUnavailableError("reranking service returned an invalid index")
         if isinstance(score, bool) or not isinstance(score, (int, float)):
-            raise RetrievalUnavailable("reranking service returned a non-numeric score")
+            raise RetrievalUnavailableError("reranking service returned a non-numeric score")
         value = float(score)
         if not math.isfinite(value):
-            raise RetrievalUnavailable("reranking service returned a non-finite score")
+            raise RetrievalUnavailableError("reranking service returned a non-finite score")
         if index in by_index:
-            raise RetrievalUnavailable("reranking service returned a duplicate index")
+            raise RetrievalUnavailableError("reranking service returned a duplicate index")
         by_index[index] = value
     if sorted(by_index) != list(range(expected)):
-        raise RetrievalUnavailable("reranking service omitted an input position")
+        raise RetrievalUnavailableError("reranking service omitted an input position")
     return tuple(by_index[index] for index in range(expected))
 
 
@@ -663,11 +665,11 @@ def verify_reranker_identity(
     model_id = info.get("model_id")
     model_sha = info.get("model_sha")
     if model_id != expected_model_id:
-        raise RetrievalUnavailable(
+        raise RetrievalUnavailableError(
             f"reranking service model {model_id!r} disagrees with pinned {expected_model_id!r}"
         )
     if model_sha != expected_revision:
-        raise RetrievalUnavailable(
+        raise RetrievalUnavailableError(
             f"reranking service revision {model_sha!r} disagrees with pinned {expected_revision!r}"
         )
     return {"model_id": str(model_id), "model_sha": str(model_sha)}

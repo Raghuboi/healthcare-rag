@@ -1,4 +1,6 @@
-"""Single owner of the canonical corpus format: manifest models, chunk contracts, fingerprint/identity helpers, and the `healthcare-rag ingest` command."""
+"""Single owner of the canonical corpus format: manifest models, chunk contracts,
+fingerprint/identity helpers, and the `healthcare-rag ingest` command.
+"""
 
 from __future__ import annotations
 

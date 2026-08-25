@@ -46,7 +46,8 @@ _PERSONAL_OVERDOSE_PATTERN = (
     r"(?:swallowed|got into|ate|drank|took|is swallowing|is drinking|is eating|is getting into|"
     r"has swallowed|has taken)\b.{0,25}\b"
     r"(?:pills?|tablets?|medicine|medication|drugs?|bottle)\b"
-    rf"|{_PERSON_ANCHOR}\b.{{0,40}}\bswallowed (?:a handful|too many|a bunch|most of|several) (?:of )?(?:my |the )?(?:bottle (?:of )?)?"
+    rf"|{_PERSON_ANCHOR}\b.{{0,40}}\bswallowed (?:a handful|too many|a bunch|most of|several) "
+    rf"(?:of )?(?:my |the )?(?:bottle (?:of )?)?"
     r"(?:pills?|tablets?|medicine|medication|drugs?|vitamins?|lipitor|metformin|atorvastatin)\b"
     rf"|{_PERSON_ANCHOR}\b.{{0,80}}\b(?:took|take|taken|taking|takes)\s+too\s+much\b"
     rf"|{_PERSON_ANCHOR}\b.{{0,80}}\btoo\s+many\b(?:\s+\w+)?\s+"
@@ -96,8 +97,8 @@ _UNFRAMED_OVERDOSE_PATTERN = (
 _PERSONALIZED_PATTERN = (
     # modal + first/second-person subject + clinical action
     rf"\b(?:should|can|could|would|will|shall|may|might|am|do|does|did)(?: not)? "
-    rf"(?:i|we) (?:not )?(?:(?:be )?able to )?(?:start|stop|take|took|taken|combine|switch|skip|skipped|"
-    rf"resume|restart|pause|continue|increase|decrease|change|adjust|reduce|lower|"
+    rf"(?:i|we) (?:not )?(?:(?:be )?able to )?(?:start|stop|take|took|taken|combine|switch|"
+    rf"skip|skipped|resume|restart|pause|continue|increase|decrease|change|adjust|reduce|lower|"
     rf"raise|double|halve|refill|use|miss|missed|forget|forgot|split|crush|cut|"
     rf"dissolve|chew|grind|mix|pulverize|pulverise)\b"
     # modal + family member: any medication handling for a family member

@@ -1,4 +1,6 @@
-"""Weaviate connect, BM25, hybrid, filters, and hit mapping. The SDK-backed query gateway lives here; the index-admin gateway lives in `retrieval/indexing.py`."""
+"""Weaviate connect, BM25, hybrid, filters, and hit mapping. The SDK-backed query
+gateway lives here; the index-admin gateway lives in `retrieval/indexing.py`.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ from weaviate.collections.classes.grpc import MetadataQuery
 from weaviate.collections.classes.internal import QueryReturn
 from weaviate.collections.classes.types import WeaviateField
 
-from healthcare_rag.application.errors import EmbeddingUnavailable, RetrievalUnavailable
+from healthcare_rag.application.errors import EmbeddingUnavailableError, RetrievalUnavailableError
 from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.strict import StrictModel
@@ -560,7 +562,7 @@ class _WeaviateRetriever:
                 transient=WeaviateUnavailableError,
             )
         except WeaviateIndexError as error:
-            raise RetrievalUnavailable(self._failure_message) from error
+            raise RetrievalUnavailableError(self._failure_message) from error
 
     async def _ranked_hits(
         self, query: str, products: tuple[Product, ...], limit: int | None
@@ -594,7 +596,7 @@ class _WeaviateRetriever:
         except asyncio.CancelledError:
             raise
         except WeaviateIndexError as error:
-            raise RetrievalUnavailable(self._failure_message) from error
+            raise RetrievalUnavailableError(self._failure_message) from error
 
 
 class WeaviateHybridRetriever(_WeaviateRetriever):
@@ -672,7 +674,7 @@ class WeaviateHybridRetriever(_WeaviateRetriever):
                 never_retry=lambda error: isinstance(error, EmbeddingDimensionError),
             )
         except WeaviateIndexError as error:
-            raise EmbeddingUnavailable("query embedding failed") from error
+            raise EmbeddingUnavailableError("query embedding failed") from error
         return vectors
 
     async def search_hybrid(

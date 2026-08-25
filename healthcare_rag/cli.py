@@ -13,7 +13,7 @@ from typing import assert_never
 from pydantic import ValidationError
 
 from healthcare_rag.app import ApplicationRuntime
-from healthcare_rag.application.errors import CorpusUnavailable
+from healthcare_rag.application.errors import CorpusUnavailableError
 from healthcare_rag.config import CapabilityResolutionError, Settings
 from healthcare_rag.diagnostics import (
     HealthPayload,
@@ -381,7 +381,7 @@ def _run_doctor(rest: list[str]) -> None:
         message = str(details[0]["msg"]) if details else "invalid configuration"
         print(f"error: {message.removeprefix('Value error, ')}", file=sys.stderr)
         raise SystemExit(2) from error
-    except (OSError, ValueError, CorpusUnavailable) as error:
+    except (OSError, ValueError, CorpusUnavailableError) as error:
         print(f"error: {error}", file=sys.stderr)
         raise SystemExit(2) from error
     except Exception as error:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from healthcare_rag.application.errors import ModelOutputInvalid
+from healthcare_rag.application.errors import ModelOutputInvalidError
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 
@@ -45,5 +45,5 @@ class ExtractiveAnswerGenerator:
                 )
             )
         if not claims:
-            raise ModelOutputInvalid("no claims could be extracted from the evidence")
+            raise ModelOutputInvalidError("no claims could be extracted from the evidence")
         return GeneratedAnswer(claims=tuple(claims))

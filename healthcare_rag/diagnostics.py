@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import TypeAdapter
 
-from healthcare_rag.application.errors import RetrievalUnavailable
+from healthcare_rag.application.errors import RetrievalUnavailableError
 from healthcare_rag.config import (
     REASON_TIMEOUT_LADDER_VIOLATION,
     CapabilityPlan,
@@ -151,7 +151,7 @@ def _reranker_check(settings: Settings) -> tuple[bool, bool, HealthCheck]:
                 max_retries=0,
             ).health()
             external_healthy = True
-        except RetrievalUnavailable:
+        except RetrievalUnavailableError:
             external_healthy = False
     local = flashrank_available()
     if external_healthy:

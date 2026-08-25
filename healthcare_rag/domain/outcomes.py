@@ -1,4 +1,6 @@
-"""Final, validated assistant outcomes: reason vocabulary, discriminated union, strict wire envelope."""
+"""Final, validated assistant outcomes: reason vocabulary, discriminated union,
+strict wire envelope.
+"""
 
 from __future__ import annotations
 

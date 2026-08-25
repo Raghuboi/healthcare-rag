@@ -1,4 +1,9 @@
-"""Single owner of the Weaviate index schema, the index-admin SDK gateway, the index manager (manifest, embed, upsert, prune, reconcile, verify), and the `healthcare-rag index` command. The embedding identity constants and the HTTP embedding client live in `retrieval/embedding.py` (read lazily to keep the import graph acyclic)."""
+"""Single owner of the Weaviate index schema, the index-admin SDK gateway, the index
+manager (manifest, embed, upsert, prune, reconcile, verify), and the
+`healthcare-rag index` command. The embedding identity constants and the HTTP
+embedding client live in `retrieval/embedding.py`
+(read lazily to keep the import graph acyclic).
+"""
 
 from __future__ import annotations
 
@@ -1030,7 +1035,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--manifest",
         type=Path,
         default=None,
-        help="index manifest path (default: $WEAVIATE_INDEX_MANIFEST or artifacts/weaviate-index/manifest.json)",
+        help=(
+            "index manifest path (default: $WEAVIATE_INDEX_MANIFEST or "
+            "artifacts/weaviate-index/manifest.json)"
+        ),
     )
     parser.add_argument(
         "--batch-size",

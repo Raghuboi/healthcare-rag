@@ -1,4 +1,6 @@
-"""Single query-rewriting owner: deterministic variant planning and the stable planner fingerprint."""
+"""Single query-rewriting owner: deterministic variant planning and the stable
+planner fingerprint.
+"""
 
 from __future__ import annotations
 

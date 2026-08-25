@@ -1,4 +1,6 @@
-"""Composition root: probe once, resolve the immutable capability plan, build one runtime graph, own lifecycle."""
+"""Composition root: probe once, resolve the immutable capability plan,
+build one runtime graph, own lifecycle.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from pydantic import SecretStr
 
-from healthcare_rag.application.errors import RetrievalUnavailable
+from healthcare_rag.application.errors import RetrievalUnavailableError
 from healthcare_rag.application.ports import AnswerGenerator, PolicyEvaluator, Retriever
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.config import (
@@ -115,7 +117,7 @@ class _UnavailableRetriever:
 
     async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
         del query, products
-        raise RetrievalUnavailable("weaviate is unreachable")
+        raise RetrievalUnavailableError("weaviate is unreachable")
 
     def close(self) -> None:
         return None
@@ -222,7 +224,7 @@ async def probe_capabilities(
                 RERANKER_MODEL_REVISION,
             )
             external_healthy = True
-        except RetrievalUnavailable:
+        except RetrievalUnavailableError:
             external_healthy = False
     return _StartupProbe(
         capabilities=CapabilityProbe(

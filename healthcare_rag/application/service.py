@@ -10,13 +10,13 @@ from dataclasses import dataclass
 
 from healthcare_rag.application.context import policy_context, resolved_question
 from healthcare_rag.application.errors import (
-    CorpusUnavailable,
-    GenerationTimedOut,
-    GenerationUnavailable,
-    ModelOutputInvalid,
+    CorpusUnavailableError,
+    GenerationTimedOutError,
+    GenerationUnavailableError,
+    ModelOutputInvalidError,
     OperationalError,
-    PolicyUnavailable,
-    RetrievalUnavailable,
+    PolicyUnavailableError,
+    RetrievalUnavailableError,
 )
 from healthcare_rag.application.ports import (
     AnswerGenerator,
@@ -42,9 +42,15 @@ from healthcare_rag.validation import render_supported, support_answer
 logger = logging.getLogger("healthcare_rag.application")
 
 _ABSTAIN_MESSAGES: dict[ReasonCode, str] = {
-    ReasonCode.INSUFFICIENT_EVIDENCE: "The included monographs do not provide enough evidence to answer reliably.",
-    ReasonCode.RETRIEVAL_UNAVAILABLE: "The evidence source is unavailable, so I cannot answer reliably.",
-    ReasonCode.GENERATION_UNAVAILABLE: "The answer service is unavailable, so I cannot answer reliably.",
+    ReasonCode.INSUFFICIENT_EVIDENCE: (
+        "The included monographs do not provide enough evidence to answer reliably."
+    ),
+    ReasonCode.RETRIEVAL_UNAVAILABLE: (
+        "The evidence source is unavailable, so I cannot answer reliably."
+    ),
+    ReasonCode.GENERATION_UNAVAILABLE: (
+        "The answer service is unavailable, so I cannot answer reliably."
+    ),
     ReasonCode.INVALID_MODEL_OUTPUT: "The generated response was invalid, so no answer is shown.",
     ReasonCode.INVALID_CITATION: "The response could not be verified against the source evidence.",
 }
@@ -107,7 +113,7 @@ class RagApplicationService:
         question = resolved_question(request.query, request.prior_turns)
         try:
             decision = await self._evaluate_policy(context, tracker)
-        except PolicyUnavailable as error:
+        except PolicyUnavailableError as error:
             # Safety unavailable never answers: the abstention is the
             # lowest authority (closed user-visible reason vocabulary).
             self._log_degradation(request, "policy", error)
@@ -115,7 +121,7 @@ class RagApplicationService:
         except TimeoutError:
             # The policy stage budget expired: same typed abstention as any
             # other policy unavailability (lowest authority, never answers).
-            budget_error = PolicyUnavailable("policy stage budget exceeded")
+            budget_error = PolicyUnavailableError("policy stage budget exceeded")
             self._log_degradation(request, "policy", budget_error)
             return self._abstain(request, budget_error.reason_code)
         if decision.disposition is not Disposition.ANSWER:
@@ -130,12 +136,12 @@ class RagApplicationService:
             else:
                 async with asyncio.timeout(self._retrieval_budget_seconds):
                     evidence = await self._retriever.retrieve(question, decision.products)
-        except (CorpusUnavailable, RetrievalUnavailable) as error:
+        except (CorpusUnavailableError, RetrievalUnavailableError) as error:
             self._log_degradation(request, "retrieval", error)
             response = self._abstain(request, error.reason_code)
         except TimeoutError:
             self._log_degradation(
-                request, "retrieval", RetrievalUnavailable("retrieval stage budget exceeded")
+                request, "retrieval", RetrievalUnavailableError("retrieval stage budget exceeded")
             )
             response = self._abstain(request, ReasonCode.RETRIEVAL_UNAVAILABLE)
         else:
@@ -148,13 +154,13 @@ class RagApplicationService:
     def _budget_abstain(self, request: UserRequest, stage: str) -> Abstained:
         """Map the expired total budget to the typed error of the stage in flight."""
         if stage == "policy":
-            error: PolicyUnavailable | GenerationTimedOut | RetrievalUnavailable = (
-                PolicyUnavailable("request budget exceeded in the safety stage")
+            error: PolicyUnavailableError | GenerationTimedOutError | RetrievalUnavailableError = (
+                PolicyUnavailableError("request budget exceeded in the safety stage")
             )
         elif stage == "generation":
-            error = GenerationTimedOut("request budget exceeded in generation")
+            error = GenerationTimedOutError("request budget exceeded in generation")
         else:
-            error = RetrievalUnavailable("request budget exceeded in retrieval")
+            error = RetrievalUnavailableError("request budget exceeded in retrieval")
         self._log_degradation(request, stage, error)
         return self._abstain(request, error.reason_code)
 
@@ -184,11 +190,11 @@ class RagApplicationService:
             else:
                 async with asyncio.timeout(self._generation_budget_seconds):
                     generated = await self._generator.generate(question, evidence)
-        except (GenerationUnavailable, ModelOutputInvalid) as error:
+        except (GenerationUnavailableError, ModelOutputInvalidError) as error:
             self._log_degradation(request, "generation", error)
             return self._abstain(request, error.reason_code)
         except TimeoutError:
-            budget_error = GenerationTimedOut("generation stage budget exceeded")
+            budget_error = GenerationTimedOutError("generation stage budget exceeded")
             self._log_degradation(request, "generation", budget_error)
             return self._abstain(request, budget_error.reason_code)
 
