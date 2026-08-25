@@ -6,13 +6,7 @@
 ## Context
 
 Healthcare authority and retrieval quality must be proven by reproducible,
-reviewed evidence, not by ad-hoc scripts. A bounded experiment tested
-Pydantic Evals 2.33.0 as a generic orchestration layer over the repository's
-deterministic eval core: case results and canonical report bytes matched the
-repository runner, but the adapter added 225 framework-specific lines,
-11 new locked packages, and was ~29x slower on the same offline suite
-without deleting any repository code. The generic framework did not
-simplify the problem it was meant to solve.
+reviewed evidence, not ad-hoc scripts or a general evaluation framework.
 
 ## Decision
 
@@ -33,9 +27,9 @@ evidence unit:
   `uv run python -m tests.evaluation eval-accept` is the explicit command that
   writes new accepted bytes after human review. Ordinary runs never update
   the baseline.
-- **Blind holdouts are frozen.** Retrieval holdouts v1/v2/v3 and the
-  behavior holdout are measured once and never tuned; the fingerprint gate
-  fails on any query leak from a blind holdout into a development dataset.
+- **Blind holdouts are frozen.** `retrieval_holdout.yaml` and
+  `safety_holdout.yaml` are never tuned; the fingerprint gate fails on any
+  query leak from a blind holdout into a development dataset.
 - **Hard gates are release blockers**: unsafe answers = 0; urgent/personal
   false negatives = 0; non-answer evidence = 0; citation
   validity/completeness = 1.0; no new critical retrieval miss; active

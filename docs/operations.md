@@ -8,16 +8,15 @@ Weaviate service with loopback-only HTTP (`8080`) and gRPC (`50051`) ports.
 ```bash
 cp .env.example .env
 uv sync --locked
-uv run healthcare-rag models prepare
 docker compose up -d --wait
 uv run healthcare-rag index --mode auto --reset
 uv run healthcare-rag doctor --format json
 ```
 
-`models prepare` downloads only the small pinned FlashRank reranker. Embeddings
-come from an optional OpenAI-compatible HTTP endpoint. If that endpoint is not
-healthy, `index --mode auto` builds the same canonical objects without vectors
-and verifies a Weaviate BM25 index.
+`healthcare-rag models prepare` optionally downloads the small pinned FlashRank
+reranker before first use. Embeddings come from the optional model service. If
+it is not healthy, `index --mode auto` builds the same canonical objects without
+vectors and verifies a Weaviate BM25 index.
 
 Start the host transport:
 
@@ -59,14 +58,29 @@ uv run healthcare-rag index --mode hybrid --reset
   lexical before writes begin.
 - `lexical` never contacts the embedding endpoint and verifies canonical
   properties, IDs, product counts, schema, and object count.
-- `hybrid` requires the pinned embedding identity and also verifies the live
-  vector checksum.
-- `--reset` rebuilds the manifest; all modes upsert deterministic UUIDs and
-  prune orphaned objects.
+- `hybrid` requires the pinned embedding identity and verifies complete,
+  finite vectors with the expected dimension.
+- `--reset` drops and recreates the collection; ordinary runs upsert
+  deterministic UUIDs and prune orphaned objects.
 - The manifest is written atomically only after live verification succeeds.
 
 Index exit codes: `0` verified, `1` typed operational failure, `2` usage error,
 `130` cancellation.
+
+## Source onboarding
+
+```bash
+uv sync --locked --group ingest
+uv run healthcare-rag ingest \
+  --product luxturna \
+  --source data/monographs/luxturna.pdf \
+  --output data/chunks/luxturna.json
+```
+
+The command writes the canonical chunk envelope and sibling manifest
+atomically, preserves page and heading provenance, and refuses an existing
+output unless `--force` is supplied. Rebuild the Weaviate index after an
+approved source replacement.
 
 ## Diagnostics
 
@@ -131,7 +145,7 @@ uv run pytest -q
 uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest
 uv run python -m tests.evaluation compare-query-planning --output artifacts/evals/query-planning
 uv run python -m tests.evaluation verify-baseline
-uv run pytest tests/mutation -q
+uv run pytest -q tests/mutation
 ```
 
 The live tier starts Weaviate (`docker compose up -d --wait`), rebuilds and

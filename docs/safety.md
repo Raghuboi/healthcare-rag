@@ -122,8 +122,10 @@ clinical question.
   prose can never be serialized.
 - Raw health queries, answers, prompts, evidence, identifiers, and secrets
   are never logged (sanitized metadata only).
-- Refusal, urgent, and non-answer outcomes leave no trace and no memory. HTTP
-  and MCP transports are stateless. The interactive CLI may keep a bounded,
+- Urgent, identifying, prompt-extraction, and personal-medication outcomes are
+  never written to disk. They may remain in current-process context so a later
+  turn cannot escape the safety decision. HTTP and MCP transports are
+  stateless. The interactive CLI may keep a bounded,
   gitignored local history (`.local/history`, at most 10 exchanges / 20 turns
   of at most 1000 characters each) of safe factual turns only; urgent,
   identifying, prompt-extraction, and personal-medication turns are never
@@ -148,8 +150,7 @@ and retrieval and generation can only reduce authority, never add it.
   personalized advice).
 - Personal health-state statements that request no action (for example a
   storage question that also mentions a condition outside the organ-disease
-  family) answer the factual part; the previous wordlist-based boundary
-  refused more of these, at the cost of an unmaintainable vocabulary.
+  family) answer only the source-grounded factual part.
 - "Away from children" storage questions answer (the monograph itself
   covers keeping medicine out of reach of children).
 - "I have a question…" phrasing is refused as a personal statement,

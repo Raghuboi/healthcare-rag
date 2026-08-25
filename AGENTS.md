@@ -74,7 +74,7 @@ Before editing, read the relevant records under `docs/adr/`, the matching
 ```bash
 uv python install 3.12
 uv sync --locked
-uv sync --locked --group ingestion-docling   # optional Docling ingestion only
+uv sync --locked --group ingest              # optional Docling ingestion only
 uv run ruff format --check healthcare_rag tests
 uv run ruff check healthcare_rag tests
 uv run mypy healthcare_rag
@@ -93,7 +93,7 @@ The offline gate is formatting, lint, types, the full test suite, the eval
 run, query-planning comparison, and baseline verification; it is hermetic and
 offline after sync. `uv run pip-audit` is the only network-dependent check.
 The OpenAI-compatible SDK (`openai`) is a core dependency; the only optional
-dependency group is `ingestion-docling` (heavy Docling ingestion stack for
+dependency group is `ingest` (heavy Docling ingestion stack for
 `healthcare-rag ingest`), so the default sync, CLI, eval, and wheel smoke run
 fully without it.
 
@@ -121,7 +121,7 @@ exist in the repository.
   bm25 --output artifacts/evals/latest`), verify
   (`uv run python -m tests.evaluation verify-baseline`), accept only via review-gated
   `uv run python -m tests.evaluation eval-accept`. Blind holdouts
-  (`retrieval-holdout-v2/v3`, `behavior-holdout`) are frozen; the fingerprint
+  (`retrieval_holdout.yaml`, `safety_holdout.yaml`) are frozen; the fingerprint
   gate (`uv run python -m tests.evaluation fingerprint --check`) fails on any query
   leak from a blind holdout into a development dataset.
 - Workflow: focused tests first; then the offline gate, fix failures at root

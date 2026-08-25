@@ -38,9 +38,8 @@ corpus, rebuilds an index, or changes backends.
 | Generation | configured OpenAI-compatible provider, else exact-span extractive | configured provider required |
 | Missing Weaviate | runtime starts; factual request yields typed retrieval abstention | startup rejected |
 
-`CapabilityPlan.degraded` and `reasons` are parallel immutable tuples. The plan
-is exposed through `doctor`, `/healthz`, and MCP `health`; it contains model
-identities and status metadata only.
+The selected plan is exposed through `doctor`, `/healthz`, and MCP `health`; it
+contains model identities and status metadata only.
 
 ## Index identity
 
@@ -51,7 +50,7 @@ The Weaviate index is derived.
   requiring vectors; verification covers schema, IDs, product counts, and
   total count.
 - Hybrid mode additionally pins embedding model/revision/dimension and verifies
-  the ordered live vector checksum.
+  complete, finite vectors with the expected dimension.
 - Auto chooses lexical or hybrid before writes begin.
 - The index manifest is written only after live verification succeeds.
 - Reference startup accepts only a hybrid manifest with the current corpus
@@ -80,8 +79,8 @@ The root package is `healthcare_rag/`.
 | `domain/` | products, evidence, requests, five outcomes and wire envelope |
 | `retrieval/` | capability plan, bounded planning, Weaviate, lexical BM25, reranking, embedding, fingerprints, index |
 | `generation/` | extractive and OpenAI-compatible generation |
-| `validation/` | exact evidence/source support |
-| `application/` | budgets and typed failure-to-outcome mapping |
+| `validation.py` | exact evidence/source support |
+| `application/` | request lifecycle and typed failure-to-outcome mapping |
 | `app.py` | the only runtime composition root (probe, capability plan, lifecycle) |
 | `wire.py` | the single public model id `healthcare-rag-v1` |
 | `config.py` / `diagnostics.py` | typed settings / content-free health payload |
@@ -96,8 +95,8 @@ The root package is `healthcare_rag/`.
   run|compare-query-planning|verify-baseline|eval-accept|fingerprint`.
 - HTTP: loopback `/livez`, `/healthz`, `/v1/models`, and
   `/v1/chat/completions`; the transport serves exactly the public model id
-  `healthcare-rag-v1` and rejects every other id; one response per request,
-  no conversation state.
+  `healthcare-rag-v1` and rejects every other id; it consumes bounded client
+  context but keeps no server-side conversation state.
 - MCP: exactly `ask_monograph` and `health`; no write resources or prompts.
 
 Every interface serializes the same typed outcome. Hermes and other clients are

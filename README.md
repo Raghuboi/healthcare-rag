@@ -20,7 +20,6 @@ git clone https://github.com/Raghuboi/healthcare-rag.git
 cd healthcare-rag
 cp .env.example .env
 uv sync --locked
-uv run healthcare-rag models prepare
 docker compose up -d --wait
 uv run healthcare-rag index --mode auto --reset
 uv run healthcare-rag doctor --format json
@@ -36,6 +35,9 @@ Ask directly:
 ```bash
 uv run healthcare-rag ask "How should Lipitor be stored?"
 uv run healthcare-rag ask --format json "What is Luxturna indicated for?"
+uv run healthcare-rag chat --session demo
+uv run healthcare-rag history list
+uv run healthcare-rag history clear demo
 ```
 
 Or expose the same authority through the loopback OpenAI-compatible transport:
@@ -61,6 +63,9 @@ switches a failed reranker.
 | --- | --- | --- | --- | --- |
 | `auto` (default) | hybrid when the pinned embedder and matching hybrid manifest are healthy; otherwise Weaviate BM25 | healthy external endpoint, otherwise local FlashRank, otherwise none | configured OpenAI-compatible provider, otherwise extractive | always starts; fallbacks and reasons are visible in `doctor` and `/healthz` |
 | `reference` | pinned hybrid only | learned reranker required | provider required | rejects startup if any required capability or index identity is missing |
+
+Start the optional embedding and reranking APIs for reference mode with
+`docker compose --profile models up -d --wait`.
 
 ```env
 APP_MODE=auto
@@ -114,6 +119,23 @@ three source PDFs under `data/monographs/` are the canonical source of truth.
 The index command writes its manifest only after schema, count, identity, and
 mode-specific verification pass.
 
+## Source onboarding
+
+Docling is optional and kept out of the default reviewer install:
+
+```bash
+uv sync --locked --group ingest
+uv run healthcare-rag ingest \
+  --product luxturna \
+  --source data/monographs/luxturna.pdf \
+  --output data/chunks/luxturna.json
+```
+
+The command preserves page, heading, product, source revision, and stable
+evidence identity, then updates `data/manifest.json` atomically. It refuses the
+existing canonical output unless `--force` is supplied, so replacement remains
+an explicit reviewed action. Run `healthcare-rag index` after onboarding.
+
 ## Failure behavior
 
 | Failure | Result |
@@ -136,7 +158,7 @@ strictly below the total request deadline.
 uv run ruff format --check healthcare_rag tests
 uv run ruff check healthcare_rag tests
 uv run mypy healthcare_rag
-uv run pytest -q                        # <FROZEN_TEST_COUNT> tests: <FROZEN_PASS> pass + <FROZEN_OPTIN_SKIP> opt-in live skip (freeze-verified)
+uv run pytest -q                        # 164 collected: 157 pass, 7 opt-in integration skips
 uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest
 uv run python -m tests.evaluation compare-query-planning --output artifacts/evals/query-planning
 uv run python -m tests.evaluation verify-baseline

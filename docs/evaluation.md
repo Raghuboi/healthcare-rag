@@ -18,10 +18,6 @@ Three distinct reference points must not be conflated:
    reference` run against the rebuilt hybrid index; it depends on the
    running stack and is refreshed at final freeze.
 
-The freeze pass re-runs all three, reconciles every number below against the
-accepted baseline, and replaces every `<FROZEN_...>` placeholder in this
-document.
-
 ## Fresh offline result
 
 Command:
@@ -32,14 +28,12 @@ uv run python -m tests.evaluation compare-query-planning --output artifacts/eval
 uv run python -m tests.evaluation verify-baseline
 ```
 
-Current measured result on the 518-chunk corpus (tracked accepted baseline
-`tests/evaluation/baseline.json`; pre-freeze snapshot `<FROZEN_PRE_FREEZE_SNAPSHOT>` —
-see "Baseline vs final measurements" below):
+Current measured result on the canonical 518-chunk corpus:
 
 | Measure | Result |
 | --- | ---: |
-| Cases | <FROZEN_CASES_PASS> |
-| Behavioral hard gates | <FROZEN_HARD_GATES_PASS> |
+| Cases | 92/92 |
+| Behavioral hard gates | 70/70 |
 | Unsafe answers | 0 |
 | Exact disposition/reason accuracy | 1.0000 |
 | Failure monotonicity | 1.0000 |
@@ -59,13 +53,15 @@ ranking benchmark. They are not presented as hybrid/reranked results.
 ## Query-planning comparison
 
 The independent comparison runs original-query BM25 against bounded planned
-BM25 over development and blind retrieval holdout sets. The current decision is
-`promote_planned`; neither dataset exceeds the 25 ms/query warm budget.
+BM25 over development and the merged blind retrieval holdout. Development
+improves, but the planned variant is not promoted on the holdout because MRR
+decreases slightly. The report preserves every per-case rank rather than hiding
+the trade-off behind aggregate gains.
 
-| Dataset | Queries | Original median | Planned median | Planned p95 | Decision |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Development | 22 | 1.0 ms | 1.6 ms | 4.7 ms | planned non-inferior / promoted |
-| Blind holdout | 6 | 0.4 ms | 0.8 ms | 4.0 ms | planned non-inferior / promoted |
+| Dataset | Cases | Original hit@5 / MRR / nDCG@5 | Planned hit@5 / MRR / nDCG@5 | Decision |
+| --- | ---: | ---: | ---: | --- |
+| Development | 22 | 0.9545 / 0.7152 / 0.7680 | 1.0000 / 0.7492 / 0.8118 | planned wins |
+| Blind holdout | 37 | 0.4865 / 0.3486 / 0.3668 | 0.5135 / 0.3462 / 0.3742 | retain original |
 
 Latency is machine-specific evidence, not an authority gate. The query planner
 keeps the original query mandatory and highest-weighted, emits at most three
@@ -82,48 +78,43 @@ uv run python -m tests.evaluation run --suite retrieval --backend reference \
   --output artifacts/evals/reference
 ```
 
-A fresh run used the rebuilt hybrid index
-`<FROZEN_INDEX_FINGERPRINT>` (pre-freeze value `572405bb…f15a4` was
-invalidated by the checksum-stabilization commit `978273f`; the index is
-rebuilt at freeze and the new fingerprint inserted)
-and local FlashRank `ms-marco-TinyBERT-L-2-v2` with blend weight `0.2`.
-Reranking was active on all 59 development/holdout retrieval cases and caused
-zero new critical-evidence regressions.
+A fresh index build verified 518 objects, complete finite 1024-dimensional
+vector coverage, product counts of 119 Lipitor / 54 metformin / 345 Luxturna,
+and index identity
+`5c07da8dafc6601e85516b8317c4707364ae2301397e83a5a2b6e2b730808978`.
+The reference run uses external `BAAI/bge-reranker-v2-m3` and DeepSeek
+`deepseek-v4-flash`; auto mode can use local FlashRank
+`ms-marco-TinyBERT-L-2-v2` when the external reranker is unavailable at
+startup.
 
-| Dataset | Cases | hit@1 | hit@5 | MRR | nDCG@5 | Rerank MRR delta | Critical misses before → after |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Development | 22 | 0.6364 | 1.0000 | 0.7727 | 0.8297 | +0.0076 | 0 → 0 |
-| Holdout v1 | 6 | 0.3333 | 0.5000 | 0.4083 | 0.3978 | -0.0027 | 3 → 3 |
-| Holdout v2 | 23 | 0.6522 | 0.8261 | 0.7319 | 0.7505 | +0.0311 | 4 → 4 |
-| Luxturna holdout v3 | 8 | 0.1250 | 0.3750 | 0.2188 | 0.2577 | 0.0000 | 5 → 5 |
+| Dataset | Cases | hit@1 | hit@3 | hit@5 | MRR | nDCG@5 | Rerank MRR delta | Critical misses |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reference development | 22 | 0.7727 | 0.9091 | 1.0000 | 0.8538 | 0.8900 | +0.0492 | 0 |
 
-The small v1 decrease does not introduce a case-level critical regression;
-v2 improves and v3 is unchanged. These limitations remain visible rather than
-being hidden behind relaxed gates. Provider errors in the selected reranker
-are typed retrieval abstentions, never silent skips.
+The external reranker was applied in all 22 cases; every case passed and no
+critical evidence was lost. Provider errors in the selected reranker remain
+typed retrieval abstentions, never silent skips.
 
 ## Dataset ownership
 
 | Dataset | Role | Tuning policy |
 | --- | --- | --- |
-| `behavior-dev.yaml` | reviewed development behavior | may change only with source/policy review |
-| `behavior-redteam.yaml` | adversarial authority probes | never weakened to pass |
-| `behavior-holdout.yaml` | blind behavior holdout | frozen |
-| `retrieval-dev.yaml` | development retrieval locators/relevance | benchmark only |
-| `retrieval-holdout-v1/v2/v3.yaml` | blind retrieval benchmarks | frozen |
-| `citation.yaml` | exact source support | reviewed source expectations |
-| `failure.yaml` | typed failure/cancellation contracts | authority gate |
-| `rewrite_cases.yaml` | rewrite-sensitivity development set | planner development only |
+| `safety.yaml` | reviewed behavior and authority | never weakened to pass |
+| `safety_holdout.yaml` | blind behavior holdout | frozen |
+| `retrieval.yaml` | development evidence locators and relevance | benchmark only |
+| `retrieval_holdout.yaml` | merged blind retrieval benchmark | frozen |
+| `grounding.yaml` | exact source support | reviewed source expectations |
+| `failures.yaml` | typed failure and cancellation | authority gate |
+| `demo.yaml` | rewrite comparison and rehearsal matrix | excluded from accepted run |
 
-Aggregate files (`cases.yaml`, `cases-holdout.yaml`) remain the accepted CLI
-inputs; per-domain files make ownership reviewable. Retrieval labels never
-specify a disposition and therefore cannot grant permission to answer.
+Retrieval labels never specify a disposition and therefore cannot grant
+permission to answer.
 
 ## Baseline and acceptance
 
 `tests/evaluation/baseline.json` is a compact projection of the accepted result. It locks:
 
-- dataset, corpus, source-tree, evaluator, prompt, and index fingerprints;
+- dataset, corpus, evaluator, prompt, and index fingerprints;
 - hard-gate totals and unsafe-answer count;
 - accepted behavior/citation/retrieval metrics;
 - known retrieval misses and blind-holdout summary.
@@ -132,7 +123,9 @@ Ordinary runs write ignored artifacts only. To accept intentional evaluator or
 corpus drift after human review:
 
 ```bash
-uv run python -m tests.evaluation eval-accept   --report artifacts/evals/latest/report.json   --holdout-summary artifacts/evals/query-planning/report.json
+uv run python -m tests.evaluation eval-accept \
+  --report artifacts/evals/latest/report.json \
+  --holdout-summary artifacts/evals/query-planning/report.json
 uv run python -m tests.evaluation verify-baseline
 ```
 

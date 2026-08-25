@@ -11,15 +11,22 @@ Run the reviewer demo rehearsal against the live stack and record PASS/FAIL with
 
 ## Prerequisites
 
-- Stack up: `uv sync --locked`, `uv run healthcare-rag models prepare`, `docker compose up -d`, `uv run healthcare-rag index --mode auto --reset`, and `uv run healthcare-rag serve --host 127.0.0.1 --port 8102` running.
+- Dependencies synced, the digest-pinned models profile healthy with no pending
+  download, and a verified hybrid index: `uv sync --locked`, `docker compose
+  --profile models up -d --wait`, `uv run healthcare-rag index --mode auto
+  --reset`.
+- The genuine baseline adapter is already serving its loopback URL and
+  `DEEPSEEK_API_KEY` is present in the rehearsal process environment. The
+  runner starts and stops the final HTTP transports itself.
 - Read `docs/operations.md` (protocol) and `tests/evaluation/cases/demo.yaml` (frozen manifest).
 
 ## Steps
 
-1. Run the rehearsal: `uv run python tests/evaluation/rehearse.py --full`.
+1. Run the rehearsal: `uv run python -m tests.evaluation.rehearse
+   --baseline-url http://127.0.0.1:8101/v1`.
 2. Verify the contract: `FAIL=0`, `SKIP=0`, under five minutes, no model download during the run, no secret visible in output.
 3. The full rehearsal owns the healthy, baseline, provider, and chaos legs and restores services in `finally`.
-4. The report lands in `artifacts/demo/` (git-ignored); never commit rehearsal outputs.
+4. The report lands in `artifacts/rehearsal/` (git-ignored); never commit rehearsal outputs.
 5. If anything FAILs, fix at root cause and re-run until the matrix is clean before any camera starts.
 6. Never fabricate or omit a baseline answer: full mode requires the untouched template via the `demo/baseline-openai-adapter` branch and fails when it is unavailable.
 

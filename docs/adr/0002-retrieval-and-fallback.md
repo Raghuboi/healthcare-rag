@@ -6,9 +6,9 @@
 ## Context
 
 The inherited product already used Weaviate BM25+dense hybrid retrieval but
-depended on provider coupling and had no reranker. The final submission needs a
-reviewer path that runs without hidden model containers and a strict measured
-path that never degrades silently.
+depended on provider coupling and had no reranker. Reviewers need a path that
+runs without hidden model containers and a strict measured path that never
+degrades silently.
 
 ## Decision
 

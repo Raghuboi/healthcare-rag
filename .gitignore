@@ -18,9 +18,8 @@ htmlcov/
 dist/
 build/
 
-# Generated runs, reports, model assets, and demo output
+# Generated runs, reports, and model assets
 artifacts/
-demo/output/
 experiments/
 plans/
 scratch/
