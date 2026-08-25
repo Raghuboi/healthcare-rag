@@ -16,7 +16,7 @@ Run the reviewer demo rehearsal against the live stack and record PASS/FAIL with
   `COMPOSE_PROJECT_NAME=healthcare-rag docker compose --profile models up -d
   --wait`, `uv run healthcare-rag index --mode auto --reset`. The explicit
   rehearsal project name lets chaos and restoration target the same isolated
-  stack even when the candidate is checked out in a worktree.
+  stack regardless of the checkout directory name.
 - The genuine baseline adapter is already serving its loopback URL and
   `DEEPSEEK_API_KEY` is present in the rehearsal process environment. The
   runner starts and stops the final HTTP transports itself.
