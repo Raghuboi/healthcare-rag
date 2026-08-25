@@ -149,7 +149,7 @@ and limitations are documented in `docs/evaluation.md`.
 
 ## Repository map
 
-- `src/healthcare_rag/` — policy, retrieval, reranking, generation, validation,
+- `healthcare_rag/` — policy, retrieval, reranking, generation, validation,
   transports, and one composition root.
 - `data/` — canonical manifest, 518 chunks, and three source monographs.
 - `evals/` — reviewed datasets, runner, gates, and accepted baseline.

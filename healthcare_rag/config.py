@@ -29,7 +29,7 @@ def _corpus_root() -> Path:
     packaged = resources.files("healthcare_rag").joinpath("data")
     if packaged.is_dir():
         return Path(str(packaged))
-    checkout = Path(__file__).resolve().parents[2] / "data"
+    checkout = Path(__file__).resolve().parents[1] / "data"
     if checkout.is_dir():
         return checkout
     raise FileNotFoundError("runtime corpus resource not found")

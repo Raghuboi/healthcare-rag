@@ -61,7 +61,7 @@ healthcare-rag-mcp = "healthcare_rag.mcp:main"
 healthcare-rag-eval = "evals.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/healthcare_rag", "evals"]
+packages = ["healthcare_rag", "evals"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "data" = "healthcare_rag/data"
@@ -134,7 +134,7 @@ max-complexity = 20
 "tests/**/*.py" = ["S101", "S104"]
 "tests/architecture/_import_audit.py" = ["C901"]
 "evals/models.py" = ["S506"]
-"src/healthcare_rag/application/errors.py" = ["N818"]
+"healthcare_rag/application/errors.py" = ["N818"]
 
 [tool.mypy]
 python_version = "3.12"

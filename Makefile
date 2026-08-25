@@ -8,20 +8,20 @@ sync:
 	uv sync --locked
 
 format:
-	uv run ruff format --check src tests evals demo
+	uv run ruff format --check healthcare_rag tests evals demo
 
 format-fix:
-	uv run ruff format src tests evals demo
-	uv run ruff check --fix src tests evals demo
+	uv run ruff format healthcare_rag tests evals demo
+	uv run ruff check --fix healthcare_rag tests evals demo
 
 import-lint:
 	uv run lint-imports
 
 lint: import-lint
-	uv run ruff check src tests evals demo
+	uv run ruff check healthcare_rag tests evals demo
 
 typecheck:
-	uv run mypy src/healthcare_rag evals
+	uv run mypy healthcare_rag evals
 
 test:
 	uv run pytest -q
@@ -41,7 +41,7 @@ mutation-probes:
 secret-scan:
 	@matches=$$(git grep -nIE \
 		'(api[_-]?key|token|password|secret)[[:space:]]*[:=][[:space:]]*[^[:space:]#]{16,}' \
-		-- 'src/**' 'evals/**' 'docker-compose.yml' '.env.example' || true); \
+		-- 'healthcare_rag/**' 'evals/**' 'docker-compose.yml' '.env.example' || true); \
 	if [[ -n "$$matches" ]]; then \
 		printf '%s\n' "$$matches"; echo 'FAIL: credential-like value found'; exit 1; \
 	else echo 'secret scan: clean'; fi
