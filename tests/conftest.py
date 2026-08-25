@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import pytest
 
+from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
-from healthcare_rag.domain.products import Product
 
 
 @pytest.fixture

@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from healthcare_rag.domain.requests import MAX_PRIOR_TURNS
+from healthcare_rag.domain.models import MAX_PRIOR_TURNS
 from healthcare_rag.history import (
     HISTORY_DIR_ENV,
     MAX_EXCHANGES,
@@ -25,6 +25,7 @@ from healthcare_rag.history import (
     HistoryCorruptError,
     HistoryEntry,
     append_exchange,
+    bounded_history_text,
     clear_history,
     history_path,
     history_root,
@@ -78,6 +79,15 @@ def test_append_accumulates_and_prunes_oldest_turns(tmp_path: Path) -> None:
     assert entries[0] == _entry("user", "user-2")  # exchanges 0 and 1 pruned whole
     assert entries[-1] == _entry("assistant", f"answer-{MAX_EXCHANGES + 1}")
     assert load_history(path) == entries
+
+
+def test_request_sized_turn_is_bounded_for_persistence() -> None:
+    """Live request bounds may exceed the intentionally smaller history bound."""
+    value = "x" * 4_000
+    bounded = bounded_history_text(value)
+
+    assert bounded == value[:MAX_TEXT_LENGTH]
+    assert HistoryEntry(role="user", text=bounded).text == bounded
 
 
 def test_load_missing_file_returns_empty(tmp_path: Path) -> None:
