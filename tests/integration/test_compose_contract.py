@@ -1,12 +1,3 @@
-"""Focused compose contract for the opt-in ``models`` profile. The default stack must stay exactly
-the digest-pinned loopback Weaviate service; the optional ``models`` profile adds the CPU embedding
-and reranker services with the runtime's pinned TEI contracts. These assertions read
-``docker-compose.yml`` directly (hermetic, no Docker daemon needed) and, when the Docker Compose CLI
-is available, re-check the authoritative rendered config. Adding a service to the default roster,
-publishing a port off loopback, dropping a digest pin, or embedding a credential in
-``docker-compose.yml`` fails here before it can silently change the reviewer path.
-"""
-
 from __future__ import annotations
 
 import re

@@ -26,10 +26,10 @@ from healthcare_rag.retrieval.embedding import (
     EMBEDDING_MODEL_REVISION,
     TEIEmbedder,
 )
-from healthcare_rag.retrieval.index import load_local_corpus
 from healthcare_rag.retrieval.indexing import (
     MonographEvidenceSchema,
     WeaviateIndexError,
+    load_corpus,
 )
 from healthcare_rag.retrieval.ranking import (
     RERANKER_MODEL_ID,
@@ -194,15 +194,15 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         checks["config"] = HealthCheck(status="unavailable", detail="timeout-ladder-violation")
         return _unready_payload(settings, reasons=(REASON_TIMEOUT_LADDER_VIOLATION,), checks=checks)
     try:
-        index = load_local_corpus(settings.data_dir, settings.docs_dir)
+        corpus_manifest, records = load_corpus(settings.data_dir, settings.docs_dir)
     except Exception:
         checks["corpus"] = HealthCheck(status="unavailable", detail="corpus-invalid")
         return _unready_payload(settings, reasons=("corpus-invalid",), checks=checks)
-    count = len(index.documents)
+    count = len(records)
     checks["corpus"] = HealthCheck(status="ok", detail="validated", object_count=count)
     embedding_healthy, checks["embedding"] = _embedding_check(settings)
     sparse_ready, hybrid_ready, checks["index"] = _index_check(
-        settings, index.corpus_fingerprint, count
+        settings, corpus_manifest.corpus_fingerprint, count
     )
     external_healthy, local_reranker, checks["reranker"] = _reranker_check(settings)
     provider = settings.generation_api_key is not None
@@ -241,7 +241,7 @@ def build_health_payload(settings: Settings) -> HealthPayload:
             plan=None,
             degraded_stages=(),
             reasons=error.reasons,
-            corpus_fingerprint=index.corpus_fingerprint,
+            corpus_fingerprint=corpus_manifest.corpus_fingerprint,
             document_count=count,
             checks=checks,
         )
@@ -253,7 +253,7 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         plan=plan,
         degraded_stages=tuple(plan.degraded),
         reasons=plan.reasons,
-        corpus_fingerprint=index.corpus_fingerprint,
+        corpus_fingerprint=corpus_manifest.corpus_fingerprint,
         document_count=count,
         checks=checks,
     )

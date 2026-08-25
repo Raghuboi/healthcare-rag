@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from pydantic import SecretStr
 
-from healthcare_rag.application.errors import RetrievalUnavailableError
+from healthcare_rag.application.errors import CorpusUnavailableError, RetrievalUnavailableError
 from healthcare_rag.application.ports import AnswerGenerator, PolicyEvaluator, Retriever
 from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.config import (
@@ -36,7 +36,6 @@ from healthcare_rag.retrieval.embedding import (
     EMBEDDING_MODEL_REVISION,
     TEIEmbedder,
 )
-from healthcare_rag.retrieval.index import LocalCorpusIndex, load_local_corpus
 from healthcare_rag.retrieval.indexing import (
     GatewayHit,
     ManifestMismatchError,
@@ -44,6 +43,7 @@ from healthcare_rag.retrieval.indexing import (
     WeaviateGateway,
     WeaviateIndexError,
     WeaviateSchemaError,
+    load_corpus,
 )
 from healthcare_rag.retrieval.ranking import (
     RERANKER_MODEL_ID,
@@ -125,7 +125,8 @@ class _UnavailableRetriever:
 
 async def probe_capabilities(
     settings: Settings,
-    index: LocalCorpusIndex,
+    corpus_fingerprint: str,
+    corpus_object_count: int,
     *,
     generation_key: SecretStr | None,
 ) -> _StartupProbe:
@@ -177,12 +178,12 @@ async def probe_capabilities(
     manifest_matches = (
         manifest is not None
         and manifest.mode == "hybrid"
-        and manifest.corpus_fingerprint == index.corpus_fingerprint
+        and manifest.corpus_fingerprint == corpus_fingerprint
     )
     expected = (
         manifest.object_count
-        if manifest is not None and manifest.corpus_fingerprint == index.corpus_fingerprint
-        else len(index.documents)
+        if manifest is not None and manifest.corpus_fingerprint == corpus_fingerprint
+        else corpus_object_count
     )
     try:
         gateway = await asyncio.to_thread(build_gateway, settings.build_weaviate_index_config())
@@ -347,15 +348,28 @@ class ApplicationRuntime:
             self._degradation = degradation
             # Enforce the strict ladder (single authority, shared with diagnostics).
             validate_timeout_ladder(settings, degradation)
-            # Build the immutable canonical corpus index exactly once at startup.
-            index = load_local_corpus(settings.data_dir, settings.docs_dir)
+            try:
+                corpus_manifest, records = load_corpus(settings.data_dir, settings.docs_dir)
+            except ManifestMismatchError as error:
+                raise CorpusUnavailableError(
+                    "local corpus is missing, stale, or invalid"
+                ) from error
             probe = await probe_capabilities(
-                settings, index, generation_key=settings.generation_api_key
+                settings,
+                corpus_manifest.corpus_fingerprint,
+                len(records),
+                generation_key=settings.generation_api_key,
             )
             try:
                 plan = resolve_capability_plan(probe.capabilities, mode=settings.app_mode)
                 self._capability_plan = plan
-                retriever = await self._build_retriever(plan, probe, settings, index, degradation)
+                retriever = await self._build_retriever(
+                    plan,
+                    probe,
+                    settings,
+                    corpus_manifest.corpus_fingerprint,
+                    degradation,
+                )
             except BaseException:
                 if probe.gateway is not None:
                     await asyncio.to_thread(probe.gateway.close)
@@ -405,7 +419,7 @@ class ApplicationRuntime:
         plan: CapabilityPlan,
         probe: _StartupProbe,
         settings: Settings,
-        index: LocalCorpusIndex,
+        corpus_fingerprint: str,
         degradation: DegradationConfig,
     ) -> ClosableRetriever:
         """The plan-selected retriever, wrapped with the rerank stage."""
@@ -417,7 +431,7 @@ class ApplicationRuntime:
             retriever = await build_weaviate_retriever(
                 settings,
                 limit=settings.retrieval_limit,
-                corpus_fingerprint=index.corpus_fingerprint,
+                corpus_fingerprint=corpus_fingerprint,
                 gateway=probe.gateway,
                 retry=degradation.retry,
                 # Auto's probe already verified the open contract; reference
