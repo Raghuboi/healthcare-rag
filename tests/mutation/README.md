@@ -4,11 +4,11 @@
 
 | Protected behavior | Mutated owner | Focused proof |
 | --- | --- | --- |
-| Urgent requests outrank other policy rules | `healthcare_rag/safety/rules.py` | `tests/test_safety.py` |
-| Every quote is an exact evidence span | `healthcare_rag/validation.py` | `tests/test_validation.py` |
-| Higher fused scores rank first | `healthcare_rag/retrieval/ranking.py` | `tests/test_retrieval.py` |
+| Urgent requests outrank other policy rules | `healthcare_rag/safety/rules.py` | `tests/unit/test_safety.py` |
+| Every quote is an exact evidence span | `healthcare_rag/validation.py` | `tests/unit/test_validation.py` |
+| Higher fused scores rank first | `healthcare_rag/retrieval/ranking.py` | `tests/unit/test_retrieval.py` |
 | Accepted-baseline drift fails verification | `tests/evaluation/comparison.py` | `tests/test_evaluation.py` |
-| Retrieval failures become abstentions | `healthcare_rag/application/service.py` | `tests/test_runtime.py` |
+| Retrieval failures become abstentions | `healthcare_rag/application/service.py` | `tests/unit/test_runtime.py` |
 
 Run all probes with:
 

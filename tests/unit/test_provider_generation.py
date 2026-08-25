@@ -27,8 +27,7 @@ from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.generation.openai_compatible import OpenAIAnswerGenerator
 
 VALID_JSON = (
-    '{"claims":[{"text":"Lipitor should be stored between 15 and 30 degrees Celsius.",'
-    '"citations":[{"evidence_id":"evidence-12345678",'
+    '{"claims":[{"citations":[{"evidence_id":"evidence-12345678",'
     '"quote":"between 15 and 30 degrees Celsius"}]}]}'
 )
 
@@ -93,8 +92,8 @@ async def test_generate_requests_json_object_with_full_evidence(evidence: Eviden
 _INVALID_OUTPUTS = [
     {"content": "{not json"},
     {"content": '{"claims":42}'},
-    {"content": '{"claims":[{"text":"x"}],"extra":1}'},
-    {"content": '{"claims":[{"text":"x","citations":[]}]}'},
+    {"content": '{"claims":[{}],"extra":1}'},
+    {"content": '{"claims":[{"citations":[]}]}'},
     {"content": None},
     {"content": ""},
     {"content": 123},

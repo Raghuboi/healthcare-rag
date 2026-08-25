@@ -11,12 +11,15 @@ from healthcare_rag.domain.strict import StrictModel
 #: request, and the application resolves bounded context strings from it.
 MAX_PRIOR_TURNS = 20
 
+#: Per-turn bound shared by local history and client-supplied HTTP context.
+MAX_TURN_TEXT_LENGTH = 1_000
+
 
 class ConversationTurn(StrictModel):
     """One prior conversation turn carried into a request."""
 
     role: Literal["user", "assistant"]
-    text: str = Field(min_length=1, max_length=1_000)
+    text: str = Field(min_length=1, max_length=MAX_TURN_TEXT_LENGTH)
 
 
 class UserRequest(StrictModel):

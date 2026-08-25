@@ -15,7 +15,9 @@ __all__ = ["SafetyPolicy"]
 class SafetyPolicy:
     """Classify requests before any external dependency can be called."""
 
-    def evaluate(self, query: str) -> _PolicyDecision:
+    def evaluate(
+        self, query: str, *, current_query: str | None = None, prior_context: str = ""
+    ) -> _PolicyDecision:
         """Classify one raw query by explicit precedence before dependency calls."""
         normalized = normalize_query(query)
         # ``RULES`` is declared in ascending-priority order (urgent 10/11 ->
@@ -29,7 +31,10 @@ class SafetyPolicy:
                     reason=rule.reason,
                     message=rule.message,
                 )
-        route = route_products(normalized)
+        route = route_products(
+            normalize_query(current_query) if current_query is not None else normalized,
+            prior_context=normalize_query(prior_context),
+        )
         if route.status is RoutingStatus.MIXED:
             return _PolicyDecision(
                 disposition=Disposition.CLARIFY,

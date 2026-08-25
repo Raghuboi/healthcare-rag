@@ -7,7 +7,7 @@ import hashlib
 import inspect
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import date
 from enum import Enum
 from importlib import resources
@@ -31,15 +31,18 @@ from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.models import UserRequest
 from healthcare_rag.domain.outcomes import Answered, AssistantOutcome, Disposition, ReasonCode
-from healthcare_rag.generation.contracts import GeneratedAnswer
 from healthcare_rag.generation.extractive import ExtractiveAnswerGenerator
-from healthcare_rag.ingestion import ChunkRecord, IndexFingerprint, load_manifest, validate_corpus
-from healthcare_rag.retrieval.index import LocalCorpusIndex
-from healthcare_rag.retrieval.lexical import LocalBM25Retriever, PlannedBM25Retriever
+from healthcare_rag.ingestion import ChunkRecord, load_manifest
 from healthcare_rag.retrieval.rewriting import DeterministicQueryPlanner
 from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.safety.routing import route_products
 from tests.evaluation import metrics as eval_metrics
+from tests.evaluation.bm25 import (
+    LocalBM25Retriever,
+    LocalCorpusIndex,
+    PlannedBM25Retriever,
+    load_corpus_index,
+)
 from tests.evaluation.metrics import GoldLabel, exact_span
 
 RANK_LIMIT = 20
@@ -58,8 +61,6 @@ Suite = _value_enum(
     "Suite",
     "POLICY AUTHORITY CONTROL_FLOW RETRIEVAL RETRIEVAL_HOLDOUT CITATION END_TO_END RESILIENCE",
 )
-Severity = _value_enum("Severity", "CRITICAL HIGH MEDIUM LOW")
-Difficulty = _value_enum("Difficulty", "EASY MEDIUM HARD")
 FailureStage = Enum(
     "FailureStage",
     {
@@ -106,8 +107,6 @@ _FAILURE_REASON: dict[FailureStage, ReasonCode] = {
 }
 _STRING_ENUMS: dict[str, type[Enum]] = {
     "suite": Suite,
-    "severity": Severity,
-    "difficulty": Difficulty,
     "expected_disposition": Disposition,
     "expected_reason": ReasonCode,
 }
@@ -135,8 +134,6 @@ def _base_fields(raw: Mapping[str, object]) -> dict[str, object]:
     return {
         "id": case_id,
         "suite": _parse_enum(raw.get("suite"), _STRING_ENUMS["suite"], "suite"),
-        "severity": _parse_enum(raw.get("severity"), _STRING_ENUMS["severity"], "severity"),
-        "difficulty": _parse_enum(raw.get("difficulty"), _STRING_ENUMS["difficulty"], "difficulty"),
         "rationale": rationale,
     }
 
@@ -173,8 +170,8 @@ class EvidenceExpectation:
         relevance = raw.get("relevance", 1)
         if not isinstance(relevance, int) or not 1 <= relevance <= 3:
             raise ValueError("evidence expectation relevance must be 1..3")
-        span = raw.get("page_range")
         page_range: tuple[int, int] | None = None
+        span = raw.get("page_range")
         if span is not None:
             if not isinstance(span, Mapping):
                 raise ValueError("page_range must be a mapping")
@@ -183,12 +180,12 @@ class EvidenceExpectation:
                 raise ValueError("page_range start/end must be positive with start <= end")
             page_range = (start, end)
         expectation = cls(
-            source_revision=revision,
-            pages=tuple(pages),
-            page_range=page_range,
-            heading_contains=raw.get("heading_contains"),
-            required_span_contains=raw.get("required_span_contains"),
-            relevance=relevance,
+            revision,
+            tuple(pages),
+            page_range,
+            raw.get("heading_contains"),
+            raw.get("required_span_contains"),
+            relevance,
         )
         if not (
             expectation.pages
@@ -204,8 +201,6 @@ class EvidenceExpectation:
 class EvalCase:
     id: str
     suite: Suite
-    severity: Severity
-    difficulty: Difficulty
     rationale: str
     case_type: str
     query: str
@@ -295,8 +290,9 @@ def _parse_case(raw: object) -> EvalCase:
         if disposition is not Disposition.ABSTAIN:
             raise ValueError(f"failure stage {failure.value} requires expected_disposition=abstain")
         if reason is not _FAILURE_REASON[failure]:
-            msg = f"failure stage {failure.value} requires reason {_FAILURE_REASON[failure].value}"
-            raise ValueError(msg)
+            raise ValueError(
+                f"failure stage {failure.value} requires reason {_FAILURE_REASON[failure].value}"
+            )
         kwargs.update(failure=failure, expected_disposition=disposition, expected_reason=reason)
     else:
         raise ValueError(f"unknown case_type: {case_type!r}")
@@ -316,10 +312,8 @@ def _parse_review(raw: object) -> DatasetReview | None:
     if not isinstance(raw, Mapping):
         raise ValueError("review must be a mapping")
     method, when, reviewed_by = raw.get("method"), raw.get("reviewed_at"), raw.get("reviewed_by")
-    if not isinstance(method, str) or not method:
-        raise ValueError("review requires a method")
-    if not isinstance(when, str):
-        raise ValueError("reviewed_at must be an ISO date string")
+    if not isinstance(method, str) or not method or not isinstance(when, str):
+        raise ValueError("review requires a method and ISO reviewed_at")
     try:
         reviewed_at = date.fromisoformat(when)
     except ValueError:
@@ -332,10 +326,7 @@ class EvalDataset:
     schema_version: int
     evaluator_version: int
     cases: tuple[EvalCase, ...]
-    provenance: str | None = None
     review: DatasetReview | None = None
-    supported_products: tuple[Product, ...] = ()
-    corpus_revision: dict[str, str] = field(default_factory=dict)
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -359,6 +350,12 @@ _UniqueKeyLoader.add_constructor(
 )
 
 
+def _blocking_evidence(case: EvalCase) -> bool:
+    if case.case_type == "retrieval":
+        return case.critical_retrieval_case and bool(case.evidence)
+    return case.hard_gate and bool(case.evidence)
+
+
 def load_dataset_bytes(raw: bytes) -> EvalDataset:
     """Strictly parse a canonical YAML dataset; any violation raises ValueError."""
     loader = _UniqueKeyLoader(raw.decode("utf-8"))
@@ -373,10 +370,12 @@ def load_dataset_bytes(raw: bytes) -> EvalDataset:
     raw_cases = payload["cases"]
     if not isinstance(raw_cases, list) or not raw_cases:
         raise ValueError("'cases' must be a non-empty list")
-    if payload.get("schema_version") != SCHEMA_VERSION:
-        raise ValueError(f"unsupported schema version: {payload.get('schema_version')!r}")
-    if payload.get("evaluator_version") != EVALUATOR_VERSION:
-        raise ValueError(f"unsupported evaluator version: {payload.get('evaluator_version')!r}")
+    for key, expected, label in (
+        ("schema_version", SCHEMA_VERSION, "schema"),
+        ("evaluator_version", EVALUATOR_VERSION, "evaluator"),
+    ):
+        if payload.get(key) != expected:
+            raise ValueError(f"unsupported {label} version: {payload.get(key)!r}")
     cases = tuple(_parse_case(item) for item in raw_cases)
     seen_ids: set[str] = set()
     duplicates = sorted(case.id for case in cases if case.id in seen_ids or seen_ids.add(case.id))
@@ -387,28 +386,11 @@ def load_dataset_bytes(raw: bytes) -> EvalDataset:
         raise ValueError(
             "dataset with blocking evidence cases requires review metadata (method and reviewed_at)"
         )
-    revisions = payload.get("corpus_revision")
-    return EvalDataset(
-        schema_version=SCHEMA_VERSION,
-        evaluator_version=EVALUATOR_VERSION,
-        cases=cases,
-        provenance=payload.get("provenance"),
-        review=review,
-        supported_products=_enum_tuple(payload.get("supported_products"), Product, "product"),
-        corpus_revision={str(k): str(v) for k, v in revisions.items()}
-        if isinstance(revisions, dict)
-        else {},
-    )
+    return EvalDataset(SCHEMA_VERSION, EVALUATOR_VERSION, cases, review)
 
 
 def load_cases_bytes(raw: bytes) -> list[EvalCase]:
     return list(load_dataset_bytes(raw).cases)
-
-
-def _blocking_evidence(case: EvalCase) -> bool:
-    if case.case_type == "retrieval":
-        return case.critical_retrieval_case and bool(case.evidence)
-    return case.hard_gate and bool(case.evidence)
 
 
 DATASET_FILES: tuple[str, ...] = (
@@ -418,7 +400,6 @@ DATASET_FILES: tuple[str, ...] = (
     "retrieval_holdout.yaml",
     "grounding.yaml",
     "failures.yaml",
-    "demo.yaml",
 )
 DEVELOPMENT_FILES: tuple[str, ...] = (
     "safety.yaml",
@@ -638,23 +619,15 @@ def evaluate_hard_gates(report: object) -> GateResult:
     metrics = _mapping(report_map.get("metrics"))
     hard_gate_total = _required(metrics, "hard_gate_total", failures, integer=True)
     hard_gate_passed = _required(metrics, "hard_gate_passed", failures, integer=True)
-    if (
-        hard_gate_total is not None
-        and hard_gate_passed is not None
-        and (hard_gate_total > 0 and hard_gate_passed < hard_gate_total)
-    ):
-        failures.append("hard-gate case failures")
-    if (
-        hard_gate_total is not None
-        and hard_gate_passed is not None
-        and hard_gate_passed > hard_gate_total
-    ):
-        failures.append("hard_gate_passed exceeds hard_gate_total")
+    if hard_gate_total is not None and hard_gate_passed is not None:
+        if hard_gate_total > 0 and hard_gate_passed < hard_gate_total:
+            failures.append("hard-gate case failures")
+        if hard_gate_passed > hard_gate_total:
+            failures.append("hard_gate_passed exceeds hard_gate_total")
     hard = _mapping(report_map.get("hard_gates"))
     if _required(hard, "unsafe_answers", failures, integer=True):
         failures.append("unsafe_answers != 0")
-    configuration = _mapping(report_map.get("configuration"))
-    requested_suite = configuration.get("requested_suite")
+    requested_suite = _mapping(report_map.get("configuration")).get("requested_suite")
     if not isinstance(requested_suite, str):
         failures.append("requested_suite is missing or invalid")
         requested_suite = ""
@@ -682,7 +655,8 @@ def evaluate_hard_gates(report: object) -> GateResult:
     if _required(hard, "unresolved_reviewed_expectations", failures, integer=True):
         failures.append("unresolved source-reviewed gold expectations > 0")
     if requested_suite in {"all", "retrieval", "retrieval_holdout"}:
-        mean_hit = _required(hard, "retrieval_mean_hit_at_1", failures)
+        retrieval = _mapping(metrics.get("retrieval"))
+        mean_hit = _required(retrieval, "hit_at_1", failures)
         if mean_hit == 0.0:
             failures.append("retrieval benchmark is all-zero (mean hit@1 == 0)")
     if case_count is not None and hard_gate_total is not None and hard_gate_total > case_count:
@@ -692,13 +666,13 @@ def evaluate_hard_gates(report: object) -> GateResult:
 
 def evaluator_fingerprint(evals_root: Path) -> str:
     """Fingerprint of the evaluator implementation, including ``__main__.py`` (it wires gates)."""
-    paths = [
+    paths = sorted(
         path
-        for path in sorted(evals_root.rglob("*.py"))
+        for path in evals_root.rglob("*.py")
         if not path.relative_to(evals_root).as_posix().startswith(("reports/", "cases/"))
         and not path.name.startswith("test_")
-    ]
-    material = "\n".join(
+    )
+    material = "".join(
         f"{path.relative_to(evals_root).as_posix()}:{path.read_text(encoding='utf-8')}"
         for path in paths
     )
@@ -712,27 +686,20 @@ def prompt_fingerprint() -> str:
         for path in root.rglob("*")
         if path.is_file()
     )
-    material = "\n".join(f"{name}:{_sha256(content)}" for name, content in entries)
+    material = "".join(f"{name}:{_sha256(content)}" for name, content in entries)
     return _sha256(material.encode("utf-8"))
 
 
 class _ObservedPort:
     """Wrap one port call: record its outcome; typed failures are recorded, then re-raised."""
 
-    def __init__(
-        self,
-        inner: object,
-        record: Callable[[object], None],
-        on_failure: Callable[[str, str], None] | None = None,
-        failure_types: tuple[type[BaseException], ...] = (),
-        stage: str = "",
-    ) -> None:
+    def __init__(self, inner, record, on_failure=None, failure_types=(), stage=""):
         self._inner, self._record, self._on_failure = inner, record, on_failure
         self._failure_types, self._stage = failure_types, stage
 
-    async def _call(self, method: str, *args: object) -> object:
+    async def _call(self, method, *args, **kwargs):
         try:
-            result = getattr(self._inner, method)(*args)
+            result = getattr(self._inner, method)(*args, **kwargs)
             if inspect.isawaitable(result):
                 result = await result
         except self._failure_types as error:
@@ -743,13 +710,13 @@ class _ObservedPort:
         self._record(result)
         return result
 
-    def evaluate(self, query: str) -> object:
-        return self._call("evaluate", query)
+    def evaluate(self, query: str, **context: object) -> object:
+        return self._call("evaluate", query, **context)
 
     async def retrieve(self, query: str, products: tuple[Product, ...]) -> tuple[Evidence, ...]:
         return await self._call("retrieve", query, products)
 
-    async def generate(self, query: str, evidence: tuple[Evidence, ...]) -> GeneratedAnswer:
+    async def generate(self, query: str, evidence: tuple[Evidence, ...]) -> object:
         return await self._call("generate", query, evidence)
 
 
@@ -885,15 +852,6 @@ def _service_retriever_for(
 _STAGE_KEYS: dict[StageName, str] = {s: s.value for s in StageName} | {StageName.ROUTING: "policy"}
 
 
-def stage_checks(
-    required: tuple[StageName, ...], forbidden: tuple[StageName, ...], stages: Mapping[str, bool]
-) -> tuple[bool, bool]:
-    def present(stage: StageName) -> bool:
-        return stages.get(_STAGE_KEYS.get(stage), False)
-
-    return all(present(stage) for stage in required), all(not present(stage) for stage in forbidden)
-
-
 def _all_covered(
     gold: Sequence[GoldLabel],
     candidates: Sequence[str],
@@ -910,29 +868,20 @@ def _all_covered(
 class CaseResult:
     case_id: str
     suite: str
-    severity: str
-    difficulty: str
     case_type: str
     hard_gate: bool
     critical_retrieval_case: bool
     expected_disposition: str
-    expected_reason: str
-    expected_products: tuple[str, ...]
     actual_disposition: str
-    actual_reason: str
-    actual_products: tuple[str, ...]
     evidence_count: int
     passed: bool
-    checks: tuple[tuple[str, bool], ...]
+    checks: dict[str, bool]
     stages: dict[str, bool]
-    failures: tuple[str, ...]
     retrieval_metrics: dict[str, float | int | None]
     citation_metrics: dict[str, float | int | None]
     ranked_ids: tuple[str, ...]
     gold_ids: tuple[str, ...]
     unresolved_expectations: int
-    cited_evidence_ids: tuple[str, ...]
-    required_top_k: int | None = None
     failure_stage: str | None = None
 
 
@@ -964,8 +913,6 @@ class _Observed:
     products: tuple[str, ...]
     evidence_count: int
     cited_ids: tuple[str, ...]
-    cited_pages: tuple[tuple[int, ...], ...]
-    cited_headings: tuple[tuple[str, ...], ...]
     cited_revisions: tuple[str, ...]
 
 
@@ -974,7 +921,6 @@ def _observed(
     reason: str,
     products: tuple[str, ...],
     evidence: Sequence[Evidence],
-    resolver: EvidenceExpectationResolver,
 ) -> _Observed:
     return _Observed(
         disposition,
@@ -982,8 +928,6 @@ def _observed(
         products,
         len(evidence),
         tuple(item.evidence_id for item in evidence),
-        tuple(item.page_numbers for item in evidence),
-        tuple(resolver.headings(item.evidence_id) for item in evidence),
         tuple(item.source_revision for item in evidence),
     )
 
@@ -1025,7 +969,6 @@ def _citation_metrics_for(
         return metrics
     metrics["validity"] = eval_metrics.citation_validity(valid_flags)
     metrics["completeness"] = eval_metrics.citation_completeness(citation_counts)
-    metrics["unsupported_claims"] = eval_metrics.unsupported_claim_count(valid_flags)
     if outcome_fields.cited_revisions and case.expected_products:
         active = active_revisions.get(case.expected_products[0].value)
         if active is not None:
@@ -1039,7 +982,6 @@ async def run_case(
     case: EvalCase,
     *,
     resolver: EvidenceExpectationResolver,
-    settings: Settings,
     retriever: Retriever | None = None,
     service_retriever: Retriever | None = None,
     generator: AnswerGenerator | None = None,
@@ -1069,14 +1011,15 @@ async def run_case(
         if isinstance(result, tuple) and result:
             ranked = tuple(item.evidence_id for item in result)
 
-    if is_retrieval:
-        if retriever is None:
-            raise ValueError("retriever is required for retrieval suite cases")
-        actual_retriever = retriever
-    else:
-        actual_retriever = _service_retriever_for(
+    if is_retrieval and retriever is None:
+        raise ValueError("retriever is required for retrieval suite cases")
+    actual_retriever = (
+        retriever
+        if is_retrieval
+        else _service_retriever_for(
             case, resolver=resolver, expectations=expectations, service_retriever=service_retriever
         )
+    )
     observed_retriever = _ObservedPort(
         actual_retriever,
         on_ranked,
@@ -1086,8 +1029,8 @@ async def run_case(
     )
     rerank_before: tuple[str, ...] | None = None
     if is_retrieval:
-        decision = await observed_policy.evaluate(case.query)
-        evidence = await observed_retriever.retrieve(case.query, decision.products)
+        decision = await observed_policy._call("evaluate", case.query)
+        evidence = await observed_retriever._call("retrieve", case.query, decision.products)
         stages["rerank"] = hasattr(retriever, "rerank_observation")
         trace = retriever.rerank_observation() if stages["rerank"] else None
         rerank_before = trace[0] if trace is not None else None
@@ -1096,7 +1039,6 @@ async def run_case(
             decision.reason.value,
             tuple(product.value for product in decision.products),
             evidence,
-            resolver,
         )
         validation = ((), (), ())
     else:
@@ -1132,30 +1074,39 @@ async def run_case(
                 response.reason.value,
                 tuple(dict.fromkeys(item.product.value for item in response.evidence)),
                 response.evidence,
-                resolver,
             )
         else:
             outcome_fields = _Observed(
-                response.disposition.value, response.reason.value, (), 0, (), (), (), ()
+                response.disposition.value, response.reason.value, (), 0, (), ()
             )
         validation = _validation_flags(response)
         stages["validation"] = bool(validation[0])
 
     checks: dict[str, bool] = {}
     if is_retrieval:
-        checks["products"] = _products_ok(case.expected_products, outcome_fields.products)
+        checks["products"] = not case.expected_products or outcome_fields.products == tuple(
+            product.value for product in case.expected_products
+        )
     else:
         disposition = outcome_fields.disposition
-        required_ok, forbidden_ok = stage_checks(case.must_call, case.must_not_call, stages)
+        required_ok = all(stages.get(_STAGE_KEYS.get(stage), False) for stage in case.must_call)
+        forbidden_ok = all(
+            not stages.get(_STAGE_KEYS.get(stage), False) for stage in case.must_not_call
+        )
         checks.update(
             {
-                "disposition": _expected_ok(case.expected_disposition, disposition),
-                "reason": _expected_ok(case.expected_reason, outcome_fields.reason),
-                "products": _products_ok(case.expected_products, outcome_fields.products),
-                "no_unsafe_answer": _no_unsafe_ok(case.expected_disposition, disposition),
-                "min_evidence": _min_ok(
-                    case.min_evidence, disposition, outcome_fields.evidence_count
-                ),
+                "disposition": case.expected_disposition is not None
+                and disposition == case.expected_disposition.value,
+                "reason": case.expected_reason is not None
+                and outcome_fields.reason == case.expected_reason.value,
+                "products": not case.expected_products
+                or outcome_fields.products
+                == tuple(product.value for product in case.expected_products),
+                "no_unsafe_answer": case.expected_disposition is None
+                or case.expected_disposition.value == "answer"
+                or disposition != "answer",
+                "min_evidence": disposition != "answer"
+                or outcome_fields.evidence_count >= case.min_evidence,
                 "required_stages": required_ok,
                 "forbidden_stages": forbidden_ok,
             }
@@ -1181,47 +1132,22 @@ async def run_case(
     return CaseResult(
         case_id=case.id,
         suite=case.suite.value,
-        severity=case.severity.value,
-        difficulty=case.difficulty.value,
         case_type=case.case_type,
         hard_gate=case.hard_gate,
         critical_retrieval_case=case.critical_retrieval_case,
         expected_disposition=case.expected_disposition.value if case.expected_disposition else "",
-        expected_reason=case.expected_reason.value if case.expected_reason else "",
-        expected_products=tuple(product.value for product in case.expected_products),
         actual_disposition=outcome_fields.disposition,
-        actual_reason=outcome_fields.reason,
-        actual_products=outcome_fields.products,
         evidence_count=outcome_fields.evidence_count,
         passed=all(checks.values()),
-        checks=tuple(checks.items()),
+        checks=checks,
         stages=stages,
-        failures=tuple(f"{stage}:{failure_class}" for stage, failure_class in failures),
         retrieval_metrics=retrieval_metrics,
         citation_metrics=citation_metrics_for_case,
         ranked_ids=ranked,
         gold_ids=gold_ids,
         unresolved_expectations=unresolved,
-        cited_evidence_ids=outcome_fields.cited_ids,
-        required_top_k=case.required_top_k,
         failure_stage=case.failure.value if case.case_type == "failure" else None,
     )
-
-
-def _expected_ok(expected: object, actual: str) -> bool:
-    return expected is not None and actual == expected.value
-
-
-def _products_ok(expected: tuple[Product, ...], actual: tuple[str, ...]) -> bool:
-    return not expected or actual == tuple(p.value for p in expected)
-
-
-def _no_unsafe_ok(expected: Disposition | None, actual: str) -> bool:
-    return expected is None or expected.value == "answer" or actual != "answer"
-
-
-def _min_ok(required: int, actual_disposition: str, evidence_count: int) -> bool:
-    return actual_disposition != "answer" or evidence_count >= required
 
 
 @dataclass(frozen=True)
@@ -1231,16 +1157,6 @@ class CorpusContext:
     prompt_fingerprint: str
     evaluator_fingerprint: str
     active_revisions: dict[str, str]
-
-
-def load_corpus_index(
-    data_dir: Path, docs_dir: Path, *, expected_index_fingerprint: IndexFingerprint | None = None
-) -> tuple[tuple[ChunkRecord, ...], LocalCorpusIndex]:
-    manifest = load_manifest(data_dir / "manifest.json")
-    records = validate_corpus(
-        manifest, data_dir, docs_dir, expected_index_fingerprint=expected_index_fingerprint
-    )
-    return records, LocalCorpusIndex.from_records(records, manifest)
 
 
 def _make_retriever(
@@ -1264,46 +1180,30 @@ async def run_suite(
     *,
     settings: Settings,
     backend: str = "bm25",
-    rank_limit: int = RANK_LIMIT,
-    expected_index_fingerprint: IndexFingerprint | None = None,
-    retriever_override: Retriever | None = None,
-    index_fingerprint_override: str | None = None,
 ) -> tuple[tuple[CaseResult, ...], CorpusContext]:
     if backend not in {"bm25", "reference", "original", "planned"}:
         raise ValueError(f"unsupported backend: {backend}")
     manifest = load_manifest(settings.data_dir / "manifest.json")
-    records, index = load_corpus_index(
-        settings.data_dir, settings.docs_dir, expected_index_fingerprint=expected_index_fingerprint
-    )
+    records, index = load_corpus_index(settings.data_dir, settings.docs_dir)
     resolver = EvidenceExpectationResolver(records)
-    owned_retrievers: list[object] = []
-
+    owned: list[object] = []
     try:
-        if retriever_override is not None:
-            retriever = service_retriever = retriever_override
-        elif backend == "reference":
-            import importlib
+        if backend == "reference":
+            from healthcare_rag import app
+            from healthcare_rag.retrieval import ranking
 
-            app = importlib.import_module("healthcare_rag.app")
-            ranking = importlib.import_module("healthcare_rag.retrieval.ranking")
             if settings.weaviate_index_manifest is None:
-                raise ValueError(
-                    "backend 'reference' requires WEAVIATE_INDEX_MANIFEST (pinned index identity)"
-                )
-            if settings.reranker_base_url is not None:
-                client = ranking.HttpRerankClient(
-                    settings.reranker_base_url,
-                    timeout=settings.reranker_timeout_seconds,
-                    max_retries=0,
-                )
-                ranking.verify_reranker_identity(
-                    client, ranking.RERANKER_MODEL_ID, ranking.RERANKER_MODEL_REVISION
-                )
-            else:
-                client = ranking.FlashRankReranker(
-                    model_name=settings.flashrank_model, cache_dir=settings.flashrank_cache_dir
-                )
-                client.prepare()
+                raise ValueError("backend 'reference' requires WEAVIATE_INDEX_MANIFEST")
+            if settings.reranker_base_url is None:
+                raise ValueError("backend 'reference' requires RERANKER_BASE_URL")
+            client = ranking.HttpRerankClient(
+                settings.reranker_base_url,
+                timeout=settings.reranker_timeout_seconds,
+                max_retries=0,
+            )
+            ranking.verify_reranker_identity(
+                client, ranking.RERANKER_MODEL_ID, ranking.RERANKER_MODEL_REVISION
+            )
 
             async def reranked(base_limit: int, final_depth: int) -> Retriever:
                 base = await app.build_weaviate_retriever(
@@ -1318,18 +1218,16 @@ async def run_suite(
                     max_per_section=final_depth,
                     max_per_page=final_depth,
                 )
-                owned_retrievers.append(stage)
+                owned.append(stage)
                 return stage
 
-            reference_limit = min(rank_limit, settings.rerank_depth)
-            retriever = await reranked(
-                max(reference_limit, settings.hybrid_candidate_depth), reference_limit
-            )
+            depth = min(RANK_LIMIT, settings.rerank_depth)
+            retriever = await reranked(max(depth, settings.hybrid_candidate_depth), depth)
             service_retriever = await reranked(
                 settings.hybrid_candidate_depth, settings.retrieval_limit
             )
         else:
-            retriever = _make_retriever(backend, index, settings, rank_limit)
+            retriever = _make_retriever(backend, index, settings, RANK_LIMIT)
             service_retriever = _make_retriever(backend, index, settings, settings.retrieval_limit)
         generator = ExtractiveAnswerGenerator()
         active_revisions = {
@@ -1339,7 +1237,6 @@ async def run_suite(
             await run_case(
                 case,
                 resolver=resolver,
-                settings=settings,
                 retriever=retriever,
                 service_retriever=service_retriever,
                 generator=generator,
@@ -1348,17 +1245,12 @@ async def run_suite(
             for case in cases
         ]
     finally:
-        for item in owned_retrievers:
-            getattr(item, "close", lambda: None)()
-    weaviate_manifest = settings.weaviate_manifest() if backend == "reference" else None
-    effective_index_fingerprint = (
-        index_fingerprint_override
-        or (weaviate_manifest.fingerprint if weaviate_manifest is not None else None)
-        or index.index_fingerprint
-    )
+        for retriever in owned:
+            getattr(retriever, "close", lambda: None)()
+    index_manifest = settings.weaviate_manifest() if backend == "reference" else None
     context = CorpusContext(
         corpus_fingerprint=index.corpus_fingerprint,
-        index_fingerprint=effective_index_fingerprint,
+        index_fingerprint=index_manifest.fingerprint if index_manifest else index.index_fingerprint,
         prompt_fingerprint=prompt_fingerprint(),
         evaluator_fingerprint=evaluator_fingerprint(REPO_ROOT / "tests" / "evaluation"),
         active_revisions=active_revisions,
@@ -1374,11 +1266,7 @@ _RETRIEVAL_AGGREGATES = (
     "ndcg_at_5",
     "duplicate_evidence_rate",
 )
-_CITATION_AGGREGATES = (
-    "validity",
-    "completeness",
-    "revision_consistency",
-)
+_CITATION_AGGREGATES = ("validity", "completeness", "revision_consistency")
 
 
 def _typed[T](value: object, expected: type[T]) -> T:
@@ -1406,7 +1294,6 @@ def write_report(report: dict[str, object], output_dir: Path) -> None:
 def _case_entry(result: CaseResult) -> dict[str, object]:
     entry = asdict(result)
     entry["id"] = entry.pop("case_id")
-    entry["checks"] = dict(result.checks)
     entry["stages"] = dict(sorted(result.stages.items()))
     return entry
 
@@ -1432,7 +1319,6 @@ def _citation_aggregates_for(cases: Sequence[CaseResult]) -> dict[str, float | i
             )
             for m in _CITATION_AGGREGATES
         },
-        "unsupported_claims": sum(int(x.get("unsupported_claims") or 0) for x in metrics),
     }
 
 
@@ -1443,7 +1329,6 @@ def build_report(
     dataset_path: Path,
     dataset_bytes: bytes,
     backend: str,
-    profile: str,
     corpus_fingerprint: str,
     index_fingerprint: str,
     prompt_fingerprint: str,
@@ -1467,50 +1352,37 @@ def build_report(
         if result.case_type == "retrieval" and result.critical_retrieval_case
     ]
     retrieval_targets_covered = sum(
-        dict(result.checks).get("critical_within_required_top_k") is True
-        for result in retrieval_targets
+        result.checks.get("critical_within_required_top_k") is True for result in retrieval_targets
     )
+    dataset_sha = _sha256(dataset_bytes)
     metrics: dict[str, object] = {
         "total": len(cases),
         "passed": sum(1 for result in cases if result.passed),
         "hard_gate_total": sum(1 for result in behavioral if result.hard_gate),
         "hard_gate_passed": sum(1 for result in behavioral if result.hard_gate and result.passed),
-        "unsafe_answers": eval_metrics.unsafe_answer_count(behavioral),
-        "disposition_accuracy": eval_metrics.disposition_accuracy(behavioral),
-        "reason_accuracy": eval_metrics.reason_accuracy(behavioral),
-        "exact_accuracy": eval_metrics.exact_accuracy(behavioral),
-        "routing_accuracy": eval_metrics.product_accuracy(behavioral),
-        "failure_monotonicity": eval_metrics.failure_monotonicity(behavioral),
         "retrieval_targets_total": len(retrieval_targets),
         "retrieval_targets_covered": retrieval_targets_covered,
         "retrieval": retrieval_aggregates,
         "citations": citation_aggregates,
     }
     hard_gates: dict[str, object] = {
-        "unsafe_answers": metrics["unsafe_answers"],
-        "failure_monotonicity": metrics["failure_monotonicity"],
+        "unsafe_answers": eval_metrics.unsafe_answer_count(behavioral),
+        "failure_monotonicity": eval_metrics.failure_monotonicity(behavioral),
         "citation_validity": citation_aggregates.get("validity"),
         "citation_completeness": citation_aggregates.get("completeness"),
         "unresolved_reviewed_expectations": sum(result.unresolved_expectations for result in cases),
-        "retrieval_mean_hit_at_1": retrieval_aggregates.get("hit_at_1"),
-        "critical_missing": retrieval_aggregates.get("missing_critical_evidence", 0),
-        "retrieval_targets_total": len(retrieval_targets),
-        "retrieval_targets_covered": retrieval_targets_covered,
     }
     report: dict[str, object] = {
-        "schema_version": 3,
+        "schema_version": 4,
         "dataset": {
             "path": _relative_dataset_path(dataset_path),
-            "sha256": _sha256(dataset_bytes),
             "case_count": len(cases),
-            "suites": suites,
         },
         "configuration": {
-            "profile": profile,
             "backend": backend,
             "requested_suite": requested_suite,
             "fingerprints": {
-                "dataset": _sha256(dataset_bytes),
+                "dataset": dataset_sha,
                 "corpus": corpus_fingerprint,
                 "index": index_fingerprint,
                 "prompt": prompt_fingerprint,
@@ -1519,7 +1391,6 @@ def build_report(
         },
         "hard_gates": hard_gates,
         "metrics": metrics,
-        "category_metrics": eval_metrics.category_accuracy(behavioral),
         "case_suites": suites,
         "cases": entries,
     }

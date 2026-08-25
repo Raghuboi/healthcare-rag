@@ -88,16 +88,30 @@ def support_answer(
     return SupportedAnswer(claims=tuple(supported))
 
 
-def render_supported(supported: SupportedAnswer) -> str:
-    """Render supported content deterministically."""
+def _source_marker(evidence: Evidence) -> str:
+    """Render one human provenance marker without exposing an opaque evidence id."""
+    product = evidence.product.value.capitalize()
+    pages = evidence.page_numbers
+    if not pages:
+        return f"[Source: {product} monograph]"
+    page_label = "p." if len(pages) == 1 else "pp."
+    page_text = ", ".join(str(page) for page in pages)
+    return f"[Source: {product} monograph, {page_label} {page_text}]"
+
+
+def render_supported(supported: SupportedAnswer, evidence: tuple[Evidence, ...]) -> str:
+    """Render concise evidence-first blocks with human-readable source markers."""
+    evidence_by_id = {item.evidence_id: item for item in evidence}
     lines: list[str] = []
     for claim in supported.claims:
         quotes = " ".join(dict.fromkeys(citation.quote for citation in claim.citations))
-        markers = " ".join(
-            f"[{evidence_id}]"
-            for evidence_id in dict.fromkeys(citation.evidence_id for citation in claim.citations)
-        )
-        lines.append(f"{quotes} {markers}")
+        cited_ids = tuple(dict.fromkeys(citation.evidence_id for citation in claim.citations))
+        try:
+            cited = tuple(evidence_by_id[evidence_id] for evidence_id in cited_ids)
+        except KeyError as error:
+            raise ValueError("supported answer references unavailable evidence") from error
+        markers = " ".join(dict.fromkeys(_source_marker(item) for item in cited))
+        lines.append(f"“{quotes}”\n{markers}")
     return "\n\n".join(lines)
 
 

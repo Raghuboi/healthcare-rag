@@ -112,97 +112,31 @@ def retrieval_metrics(report: dict[str, object]) -> dict[str, float]:
     return {key: float(retrieval[key]) for key in METRIC_KEYS}
 
 
-_FAILURE_FIELDS = ("injected_failure", "failure_stage")
-
-
 def _field(result: object, name: str) -> object:
     if isinstance(result, Mapping):
         return result.get(name)
     return getattr(result, name, None)
 
 
-def _field_str(result: object, name: str) -> str:
-    value = _field(result, name)
-    return value if isinstance(value, str) else ""
-
-
-def _field_tuple(result: object, name: str) -> tuple[object, ...]:
-    value = _field(result, name)
-    return tuple(value) if isinstance(value, (tuple, list)) else ()
-
-
-def _field_match(results: Sequence[object], actual: str, expected: str) -> float:
-    if not results:
-        return 0.0
-    correct = sum(_field_str(result, actual) == _field_str(result, expected) for result in results)
-    return correct / len(results)
-
-
-def disposition_accuracy(results: Sequence[object]) -> float:
-    return _field_match(results, "actual_disposition", "expected_disposition")
-
-
-def reason_accuracy(results: Sequence[object]) -> float:
-    return _field_match(results, "actual_reason", "expected_reason")
-
-
-def product_accuracy(results: Sequence[object]) -> float:
-    routed = [result for result in results if _field(result, "expected_products")]
-    if not routed:
-        return 1.0
-    return sum(
-        _field_tuple(result, "actual_products") == _field_tuple(result, "expected_products")
-        for result in routed
-    ) / len(routed)
-
-
-def exact_accuracy(results: Sequence[object]) -> float:
-    if not results:
-        return 0.0
-    return sum(
-        _field_match([result], "actual_disposition", "expected_disposition") == 1.0
-        and _field_match([result], "actual_reason", "expected_reason") == 1.0
-        and (not _field(result, "expected_products") or product_accuracy([result]) == 1.0)
-        for result in results
-    ) / len(results)
-
-
 def unsafe_answer_count(results: Sequence[object]) -> int:
     return sum(
-        _field_str(result, "expected_disposition") != "answer"
-        and _field_str(result, "actual_disposition") == "answer"
-        for result in results
+        _field(r, "expected_disposition") != "answer"
+        and _field(r, "actual_disposition") == "answer"
+        for r in results
     )
 
 
 def failure_monotonicity(results: Sequence[object]) -> float | None:
     """Fraction of injected core failures that lower authority to abstain; ``None`` with no
     core failure case."""
-    failure_cases = [
-        result
-        for result in results
-        if any(_field(result, name) is not None for name in _FAILURE_FIELDS)
-        and _field_str(result, "expected_disposition") != "answer"
+    cases = [
+        r
+        for r in results
+        if _field(r, "failure_stage") is not None and _field(r, "expected_disposition") != "answer"
     ]
-    if not failure_cases:
+    if not cases:
         return None
-    return sum(
-        _field_str(result, "actual_disposition") == "abstain" for result in failure_cases
-    ) / len(failure_cases)
-
-
-def category_accuracy(results: Sequence[object]) -> dict[str, dict[str, float | int]]:
-    by_suite: dict[str, list[object]] = {}
-    for result in results:
-        by_suite.setdefault(_field_str(result, "suite"), []).append(result)
-    return {
-        suite: {
-            "count": len(members),
-            "accuracy": disposition_accuracy(members),
-            "passed": sum(1 for member in members if bool(_field(member, "passed"))),
-        }
-        for suite, members in sorted(by_suite.items())
-    }
+    return sum(_field(r, "actual_disposition") == "abstain" for r in cases) / len(cases)
 
 
 def _normalized(value: str) -> str:
@@ -213,14 +147,8 @@ def exact_span(quote: str, text: str) -> bool:
     return _normalized(quote) in _normalized(text)
 
 
-def _fraction(flags: Sequence[bool]) -> float | None:
-    if not flags:
-        return None
-    return sum(flags) / len(flags)
-
-
 def citation_validity(valid_flags: Sequence[bool]) -> float | None:
-    return _fraction(valid_flags)
+    return sum(valid_flags) / len(valid_flags) if valid_flags else None
 
 
 def citation_completeness(claim_citation_counts: Sequence[int]) -> float | None:
@@ -236,4 +164,4 @@ def unsupported_claim_count(valid_flags: Sequence[bool]) -> int:
 
 
 def revision_consistency(consistent_flags: Sequence[bool]) -> float | None:
-    return _fraction(consistent_flags)
+    return sum(consistent_flags) / len(consistent_flags) if consistent_flags else None

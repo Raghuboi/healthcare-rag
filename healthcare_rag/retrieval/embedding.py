@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import time
 import urllib.error
@@ -141,17 +140,6 @@ class SyncEmbedder(Protocol):
     def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]: ...
 
 
-class TEIEmbeddingClient:
-    """Async ``EmbeddingClient`` protocol implementation over the TEI embedder."""
-
-    def __init__(self, embedder: SyncEmbedder) -> None:
-        self._embedder = embedder
-
-    async def embed(self, texts: tuple[str, ...]) -> tuple[tuple[float, ...], ...]:
-        """Return one finite, normalized vector per input text, in order."""
-        return await asyncio.to_thread(self._embedder.embed, texts)
-
-
 __all__ = [
     "EMBEDDED_FIELD",
     "EMBEDDING_DIMENSION",
@@ -163,5 +151,4 @@ __all__ = [
     "EmbeddingServiceError",
     "SyncEmbedder",
     "TEIEmbedder",
-    "TEIEmbeddingClient",
 ]

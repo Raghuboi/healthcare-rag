@@ -40,7 +40,6 @@ class ExtractiveAnswerGenerator:
             seen_quotes.add(normalized)
             claims.append(
                 GeneratedClaim(
-                    text=f"The {item.product.value} monograph states: {quote}",
                     citations=(Citation(evidence_id=item.evidence_id, quote=quote),),
                 )
             )

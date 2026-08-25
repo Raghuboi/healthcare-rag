@@ -42,13 +42,6 @@ def test_wheel_packages_prompt_and_corpus_but_not_eval(wheel_path: Path) -> None
         names = set(wheel.namelist())
     missing = _REQUIRED_RESOURCE_PATHS - names
     assert not missing, f"wheel missing prompt resources: {sorted(missing)}"
-    assert not any(
-        "evals" in name
-        or name
-        in {
-            "healthcare_rag/retrieval/index.py",
-            "healthcare_rag/retrieval/lexical.py",
-            "healthcare_rag/retrieval/models.py",
-        }
-        for name in names
-    ), "evaluation code must not be packaged"
+    assert not any(name.startswith("tests/") or "evals" in name for name in names), (
+        "test and evaluation code must not be packaged"
+    )

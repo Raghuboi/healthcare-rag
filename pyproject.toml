@@ -25,12 +25,12 @@ dependencies = [
 [dependency-groups]
 dev = [
   "httpx>=0.28,<1",
+  "httpx2>=2.12,<3",
   "hypothesis>=6.165,<7",
   "mypy>=1.20,<2",
   "pip-audit>=2.10,<3",
   "pytest>=9.1,<10",
   "pytest-asyncio>=1.4,<2",
-  "pytest-cov>=6.3,<7",
   "ruff>=0.16,<1",
   "types-PyYAML>=6,<7",
 ]
@@ -60,11 +60,6 @@ healthcare-rag-mcp = "healthcare_rag.mcp:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["healthcare_rag"]
-exclude = [
-  "/healthcare_rag/retrieval/index.py",
-  "/healthcare_rag/retrieval/lexical.py",
-  "/healthcare_rag/retrieval/models.py",
-]
 
 [tool.hatch.build.targets.wheel.force-include]
 "data" = "healthcare_rag/data"
@@ -142,11 +137,3 @@ addopts = "--import-mode=importlib --strict-markers --strict-config"
 asyncio_mode = "strict"
 testpaths = ["tests"]
 xfail_strict = true
-
-[tool.coverage.run]
-branch = true
-source = ["healthcare_rag"]
-
-[tool.coverage.report]
-show_missing = true
-skip_covered = true

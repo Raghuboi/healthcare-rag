@@ -14,8 +14,8 @@ uv run healthcare-rag index --mode auto --reset
 uv run healthcare-rag doctor --format json
 ```
 
-`healthcare-rag models prepare` optionally downloads the small pinned FlashRank
-reranker before first use. Embeddings come from the optional model service. If
+`healthcare-rag models prepare` is the only command that downloads the local
+FlashRank reranker. Embeddings come from the optional model service. If
 it is not healthy, `index --mode auto` builds the same canonical objects without
 vectors and verifies a Weaviate BM25 index.
 
@@ -34,9 +34,11 @@ uv run healthcare-rag serve --host 127.0.0.1 --port 8102
 | `WEAVIATE_INDEX_MANIFEST` | unset in code; `.env.example` uses `artifacts/weaviate-index/manifest.json` | verified rebuildable index identity |
 | `WEAVIATE_HTTP_URL` / `WEAVIATE_GRPC_URL` | loopback `8080` / `50051` | Weaviate endpoints |
 | `EMBEDDING_BASE_URL` | unset | optional pinned embedding endpoint; no probe unless selected |
-| `RERANKER_BASE_URL` | unset | optional generic HTTP reranker; local FlashRank is the auto fallback |
-| `GENERATION_API_KEY` / `GENERATION_BASE_URL` | unset | optional OpenAI-compatible generation |
-| `GENERATION_MODEL` | `gpt-4o-mini` | provider-side model id sent to the compatible endpoint; distinct from the public app model id `healthcare-rag-v1` |
+| `RERANKER_BASE_URL` | unset | optional HTTP reranker; prepared local FlashRank is the auto fallback |
+| `RERANKER_TIMEOUT_SECONDS` | `14` | bounded client timeout below the 15-second retrieval-stage budget |
+| `GENERATION_API_KEY` | unset | optional DeepSeek credential; no provider call without it |
+| `GENERATION_BASE_URL` | `https://api.deepseek.com/v1` | DeepSeek's OpenAI-compatible endpoint |
+| `GENERATION_MODEL` | `deepseek-v4-flash` | provider-side model id; distinct from the public app model id `healthcare-rag-v1` |
 | `FLASHRANK_CACHE_DIR` | provider default; `.env.example` uses `.cache/models/flashrank` | local reranker cache |
 | `HTTP_HOST` / `HTTP_PORT` | `127.0.0.1` / `8102` | application transport |
 
@@ -125,7 +127,7 @@ monograph evidence.
 | --- | --- | --- |
 | Weaviate unavailable | factual requests abstain with `retrieval_unavailable`; urgent/refused requests still short-circuit | `docker compose up -d --wait`, then re-index |
 | Embedding endpoint unavailable | auto starts/indexes BM25; reference rejects startup | restore endpoint or use auto/lexical |
-| External reranker unavailable at startup | auto selects local FlashRank and reports degradation | restore endpoint or accept visible local fallback |
+| External reranker unavailable at startup | auto selects prepared local FlashRank, or no reranker when the cache is absent; both are visible | restore endpoint, prepare FlashRank explicitly, or accept the visible fallback |
 | Selected reranker fails during a request | typed retrieval abstention; no silent un-reranked result | repair the selected reranker and restart |
 | Provider unconfigured | auto uses extractive generation; reference rejects startup | configure provider or use auto |
 | Provider fails during request | typed generation abstention | repair endpoint/key and restart |

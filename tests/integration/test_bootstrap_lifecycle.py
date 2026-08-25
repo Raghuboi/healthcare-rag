@@ -83,28 +83,46 @@ async def test_reference_uses_one_plan_and_closes_only_owned_retriever(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     retriever = _Retriever()
-    borrowed = _Generator()
+    current_gateway = _Retriever()
+    required = {
+        "embedding_healthy": True,
+        "index_compatible": True,
+        "external_reranker_configured": True,
+        "provider_generation_configured": True,
+    }
+    probes = [
+        _probe(gateway=_Retriever(), external_reranker_healthy=True, **required),
+        _probe(
+            gateway=current_gateway,
+            external_reranker_healthy=False,
+            local_reranker_available=True,
+            **required,
+        ),
+    ]
 
     async def probe(*args: object, **kwargs: object) -> app_module._StartupProbe:
-        return _probe(
-            gateway=object(),
-            expected_object_count=6,
-            embedding_healthy=True,
-            index_compatible=True,
-            local_reranker_available=True,
-            provider_generation_configured=True,
-        )
+        return probes.pop(0)
 
     async def build(*args: object, **kwargs: object) -> _Retriever:
         return retriever
 
     monkeypatch.setattr(app_module, "probe_capabilities", probe)
     monkeypatch.setattr(app_module, "build_weaviate_retriever", build)
-    monkeypatch.setattr(app_module.FlashRankReranker, "prepare", lambda self: None)
-    settings = _settings(tmp_path, app_mode="reference", generation_api_key="test-key")
-    runtime = ApplicationRuntime(settings, generator=borrowed)
+    settings = _settings(
+        tmp_path,
+        app_mode="reference",
+        generation_api_key="test-key",
+        reranker_base_url="http://127.0.0.1:8002",
+    )
+    runtime = ApplicationRuntime(settings, generator=_Generator())
     await runtime.start()
-    assert runtime.capability_plan.mode == "reference"
+    assert runtime.capability_plan.reranking == "external"
+    payload = await runtime.health_payload()
+    plan, checks = payload["plan"], payload["checks"]
+    assert isinstance(plan, dict) and plan["reranking"] == "external"
+    assert isinstance(checks, dict)
+    assert checks["reranker"]["detail"] == "selected-external-unavailable"
+    assert payload["ready"] is False and current_gateway.closed
     await runtime.close()
     assert retriever.closed
     # A misconfigured timeout ladder fails before any capability probes run.

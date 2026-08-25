@@ -53,7 +53,6 @@ def _cmd_run(args: argparse.Namespace) -> int:
         dataset_path=dataset_path,
         dataset_bytes=dataset_bytes,
         backend=args.backend,
-        profile="reference" if args.backend == "reference" else "offline-bm25",
         corpus_fingerprint=context.corpus_fingerprint,
         index_fingerprint=context.index_fingerprint,
         prompt_fingerprint=context.prompt_fingerprint,
@@ -96,8 +95,7 @@ def _cmd_verify_baseline(args: argparse.Namespace) -> int:
     if comparison["matched"]:
         print("baseline verification: OK")
         return 0
-    failures = comparison["failures"]
-    for failure in failures:
+    for failure in comparison["failures"]:
         print(f"  - {failure}", file=sys.stderr)
     print("baseline verification: DRIFT; accepted baseline moves only by review", file=sys.stderr)
     return 1
@@ -140,23 +138,23 @@ def _cmd_fingerprint(args: argparse.Namespace) -> int:
 
 
 def _cmd_compare_query_planning(args: argparse.Namespace) -> int:
-    comparison, runtime = asyncio.run(
+    comparison = asyncio.run(
         run_query_planning_comparison(
             output=Path(args.output),
             dataset_path=Path(args.dataset),
             holdout_dataset_path=Path(args.holdout_dataset),
         )
     )
-    write_query_planning_comparison(comparison, runtime, Path(args.output))
+    write_query_planning_comparison(comparison, Path(args.output))
     print(json.dumps(comparison, indent=2, sort_keys=True))
     return 0
 
 
 _OPTIONS: dict[str, tuple[tuple[str, dict[str, object]], ...]] = {
     "run": (
-        ("--suite", {"default": "all", "help": "suite name or 'all'"}),
-        ("--backend", {"choices": ("bm25", "reference"), "default": "bm25", "help": "backend"}),
-        ("--dataset", {"type": Path, "default": None, "help": "override the development dataset"}),
+        ("--suite", {"default": "all"}),
+        ("--backend", {"choices": ("bm25", "reference"), "default": "bm25"}),
+        ("--dataset", {"type": Path, "default": None}),
         ("--output", {"type": Path, "default": _DEFAULT_OUTPUT}),
     ),
     "verify-baseline": (
@@ -164,9 +162,7 @@ _OPTIONS: dict[str, tuple[tuple[str, dict[str, object]], ...]] = {
         ("--baseline", {"type": Path, "default": EVAL_ROOT / "baseline.json"}),
         ("--holdout-summary", {"type": Path, "default": _DEFAULT_COMPARE_OUTPUT / "report.json"}),
     ),
-    "fingerprint": (
-        ("--check", {"action": "store_true", "help": "exit nonzero on integrity violations"}),
-    ),
+    "fingerprint": (("--check", {"action": "store_true"}),),
     "compare-query-planning": (
         ("--output", {"type": Path, "default": _DEFAULT_COMPARE_OUTPUT}),
         ("--dataset", {"type": Path, "default": EVAL_ROOT / "cases" / "retrieval.yaml"}),
@@ -175,15 +171,12 @@ _OPTIONS: dict[str, tuple[tuple[str, dict[str, object]], ...]] = {
 }
 _OPTIONS["eval-accept"] = _OPTIONS["verify-baseline"]
 
-_COMMANDS: dict[str, tuple[object, str]] = {
-    "run": (_cmd_run, "run the development evaluation suite"),
-    "verify-baseline": (_cmd_verify_baseline, "verify a report against the accepted baseline"),
-    "eval-accept": (_cmd_eval_accept, "write a human-reviewed report as the accepted baseline"),
-    "fingerprint": (_cmd_fingerprint, "print dataset-catalog fingerprints and integrity checks"),
-    "compare-query-planning": (
-        _cmd_compare_query_planning,
-        "compare original vs planned BM25 retrieval",
-    ),
+_COMMANDS: dict[str, object] = {
+    "run": _cmd_run,
+    "verify-baseline": _cmd_verify_baseline,
+    "eval-accept": _cmd_eval_accept,
+    "fingerprint": _cmd_fingerprint,
+    "compare-query-planning": _cmd_compare_query_planning,
 }
 
 
@@ -192,8 +185,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="tests.evaluation", description="Deterministic offline evaluation core"
     )
     subparsers = parser.add_subparsers(dest="command")
-    for name, (_handler, help_text) in _COMMANDS.items():
-        subparser = subparsers.add_parser(name, help=help_text)
+    for name, _handler in _COMMANDS.items():
+        subparser = subparsers.add_parser(name)
         for option, kwargs in _OPTIONS[name]:
             subparser.add_argument(option, **kwargs)
     return parser
@@ -205,7 +198,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command is None:
         return main(["run", *(argv or [])])
     try:
-        code = _COMMANDS[args.command][0](args)
+        code = _COMMANDS[args.command](args)
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         code = 2

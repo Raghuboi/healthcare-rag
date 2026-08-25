@@ -49,6 +49,17 @@ _PRODUCT_PATTERNS: dict[Product, re.Pattern[str]] = {
 #: plus one of these -> unsupported (never answer).
 _KNOWN_UNSUPPORTED_PRODUCT = _compile_pattern(KNOWN_UNSUPPORTED_PRODUCTS)
 
+# A supported monograph can be queried for its own exact interaction statement
+# about another medicine. Other mixed supported/unsupported requests abstain;
+# there is no general partial-answer contract.
+_SUPPORTED_INTERACTION = re.compile(r"\binteract(?:s|ed|ing|ion|ions)?\b", re.IGNORECASE)
+
+_REFERENTIAL_FOLLOW_UP = re.compile(
+    r"\b(?:it|its|they|them|their|this|that|these|those|what about|how about|"
+    r"the (?:drug|medicine|medication|pill|tablet|product|monograph))\b",
+    re.IGNORECASE,
+)
+
 
 def _validate_non_aliases_never_route() -> None:
     """Catalog ``non_aliases`` must never match any product's alias matcher."""
@@ -66,15 +77,26 @@ def _validate_non_aliases_never_route() -> None:
 _validate_non_aliases_never_route()
 
 
-def route_products(normalized: str) -> ProductRoute:
+def route_products(normalized: str, *, prior_context: str = "") -> ProductRoute:
     """Classify a normalized query against the supported-product boundary."""
     products = tuple(
         product for product, pattern in _PRODUCT_PATTERNS.items() if pattern.search(normalized)
     )
+    unsupported = _KNOWN_UNSUPPORTED_PRODUCT.search(normalized) is not None
+    if unsupported and not (len(products) == 1 and _SUPPORTED_INTERACTION.search(normalized)):
+        return ProductRoute(status=RoutingStatus.UNSUPPORTED)
     if len(products) > 1:
         return ProductRoute(status=RoutingStatus.MIXED)
-    if not products and _KNOWN_UNSUPPORTED_PRODUCT.search(normalized):
-        return ProductRoute(status=RoutingStatus.UNSUPPORTED)
     if not products:
+        if prior_context and _REFERENTIAL_FOLLOW_UP.search(normalized):
+            prior_products = tuple(
+                product
+                for product, pattern in _PRODUCT_PATTERNS.items()
+                if pattern.search(prior_context)
+            )
+            if len(prior_products) == 1:
+                return ProductRoute(status=RoutingStatus.SUPPORTED, products=prior_products)
+            if len(prior_products) > 1:
+                return ProductRoute(status=RoutingStatus.MIXED)
         return ProductRoute(status=RoutingStatus.AMBIGUOUS)
     return ProductRoute(status=RoutingStatus.SUPPORTED, products=products)

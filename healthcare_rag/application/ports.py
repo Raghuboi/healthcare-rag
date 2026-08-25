@@ -15,7 +15,9 @@ from healthcare_rag.safety.decisions import PolicyDecision
 class PolicyEvaluator(Protocol):
     """Classify a request before any external dependency can be called."""
 
-    def evaluate(self, query: str) -> PolicyDecision | Awaitable[PolicyDecision]: ...
+    def evaluate(
+        self, query: str, *, current_query: str | None = None, prior_context: str = ""
+    ) -> PolicyDecision | Awaitable[PolicyDecision]: ...
 
 
 class Retriever(Protocol):

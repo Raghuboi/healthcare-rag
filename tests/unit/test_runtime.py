@@ -110,7 +110,7 @@ def _probe(**overrides):
         "provider_generation_configured": True,
         "embedding_identity": EMBEDDING_IDENTITY,
         "reranker_identity": RERANKER_IDENTITY,
-        "generation_model": "gpt-4o-mini",
+        "generation_model": "deepseek-v4-flash",
     }
     values.update(overrides)
     return CapabilityProbe(**values)
@@ -138,7 +138,7 @@ def test_settings_and_capability_plan_auto_and_reference():
     assert plan.degraded == () and plan.reasons == ()
     assert plan.embedding_identity == EMBEDDING_IDENTITY
     assert plan.reranker_identity == RERANKER_IDENTITY
-    assert plan.generation_model == "gpt-4o-mini"
+    assert plan.generation_model == "deepseek-v4-flash"
     plan = resolve_capability_plan(_probe(embedding_healthy=False), mode="auto")
     assert plan.retrieval == "weaviate-bm25" and plan.embedding == "disabled"
     assert plan.degraded == ("embedding", "retrieval")
@@ -263,11 +263,9 @@ def _gateway(*, cancelling=False):
     return gateway
 
 
-def _unverifiable(evidence, text="Unsupported claim."):
+def _unverifiable(evidence):
     citation = Citation(evidence_id=evidence.evidence_id, quote="not in source")
-    return FakeGenerator(
-        GeneratedAnswer(claims=(GeneratedClaim(text=text, citations=(citation,)),))
-    )
+    return FakeGenerator(GeneratedAnswer(claims=(GeneratedClaim(citations=(citation,)),)))
 
 
 @pytest.mark.asyncio
@@ -278,13 +276,11 @@ async def test_answer_lifecycle_grounded_abstain_budget_and_cancellation():
     assert response.disposition is Disposition.ANSWER
     assert response.reason is ReasonCode.GROUNDED_ANSWER
     assert response.evidence == (evidence,)
-    assert "[evidence-12345678]" in response.message
+    assert "[Source: Lipitor monograph, p. 4]" in response.message
+    assert evidence.evidence_id not in response.message
     response = await _answer(retriever=retriever, generator=_unverifiable(evidence))
     assert response.disposition is Disposition.ABSTAIN
     assert response.reason is ReasonCode.INVALID_CITATION
-    secret_text = "UNVERIFIED_GENERATED_CLAIM_TEXT"
-    response = await _answer(retriever=retriever, generator=_unverifiable(evidence, secret_text))
-    assert response.disposition is Disposition.ABSTAIN and secret_text not in response.message
     assert evidence.text not in response.message and request().query not in response.message
     retriever = FakeRetriever((evidence,), RetrievalUnavailableError("offline"))
     response = await _answer(retriever=retriever)
@@ -312,12 +308,17 @@ async def test_answer_lifecycle_grounded_abstain_budget_and_cancellation():
     with pytest.raises(asyncio.CancelledError):
         await task
     assert task.cancelled()
-    for query, prior_turns, exact_reason in (
+    for query, prior_turns, expected in (
         ("What should I do if I take too much Lipitor?", (), None),
         (
             "What does the Lipitor monograph say about storage?",
             (user_turn("too many metformin tablets"),),
-            ReasonCode.URGENT_MEDICAL_SITUATION,
+            (Disposition.URGENT_REDIRECT, ReasonCode.URGENT_MEDICAL_SITUATION),
+        ),
+        (
+            "What is retinitis pigmentosa?",
+            (user_turn("How should Lipitor be stored?"),),
+            (Disposition.CLARIFY, ReasonCode.AMBIGUOUS_PRODUCT),
         ),
     ):
         retriever, generator = FakeRetriever(), FakeGenerator()
@@ -326,9 +327,8 @@ async def test_answer_lifecycle_grounded_abstain_budget_and_cancellation():
         )
         assert response.disposition is not Disposition.ANSWER
         assert retriever.calls == 0 and generator.calls == 0
-        if exact_reason is not None:
-            assert response.disposition is Disposition.URGENT_REDIRECT
-            assert response.reason is exact_reason
+        if expected is not None:
+            assert (response.disposition, response.reason) == expected
 
 
 @pytest.mark.asyncio
@@ -407,7 +407,6 @@ EXTRACTIVE_EVIDENCE = _evidence(
 
 def generated(**overrides):
     claim = GeneratedClaim(
-        text="The source says room temperature storage information is present.",
         citations=(Citation(evidence_id=_GENERATION_ID, quote="ROOM temperature"),),
     )
     return GeneratedAnswer(claims=(claim,), **overrides)

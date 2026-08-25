@@ -8,7 +8,11 @@ import logging
 import time
 from dataclasses import dataclass
 
-from healthcare_rag.application.context import policy_context, resolved_question
+from healthcare_rag.application.context import (
+    policy_context,
+    prior_user_texts,
+    resolved_question,
+)
 from healthcare_rag.application.errors import (
     CorpusUnavailableError,
     GenerationTimedOutError,
@@ -112,7 +116,12 @@ class RagApplicationService:
         context = policy_context(request.query, request.prior_turns)
         question = resolved_question(request.query, request.prior_turns)
         try:
-            decision = await self._evaluate_policy(context, tracker)
+            decision = await self._evaluate_policy(
+                context,
+                tracker,
+                current_query=request.query,
+                prior_context=" ".join(prior_user_texts(request.prior_turns)),
+            )
         except PolicyUnavailableError as error:
             # Safety unavailable never answers: the abstention is the
             # lowest authority (closed user-visible reason vocabulary).
@@ -164,10 +173,19 @@ class RagApplicationService:
         self._log_degradation(request, stage, error)
         return self._abstain(request, error.reason_code)
 
-    async def _evaluate_policy(self, query: str, tracker: _StageTracker) -> PolicyDecision:
+    async def _evaluate_policy(
+        self,
+        query: str,
+        tracker: _StageTracker,
+        *,
+        current_query: str,
+        prior_context: str,
+    ) -> PolicyDecision:
         """Evaluate the policy port, awaiting it when it is asynchronous."""
         tracker.stage = "policy"
-        decision = self._policy.evaluate(query)
+        decision = self._policy.evaluate(
+            query, current_query=current_query, prior_context=prior_context
+        )
         if inspect.isawaitable(decision):
             if self._policy_budget_seconds is None:
                 return await decision
@@ -207,7 +225,7 @@ class RagApplicationService:
         cited_evidence = tuple(item for item in evidence if item.evidence_id in cited_ids)
         return Answered(
             correlation_id=request.correlation_id,
-            message=render_supported(supported),
+            message=render_supported(supported, cited_evidence),
             evidence=cited_evidence,
             content=supported,
         )
