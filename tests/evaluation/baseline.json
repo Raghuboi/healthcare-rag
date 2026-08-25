@@ -1,0 +1,49 @@
+{
+  "accepted_profile": "bm25-planned-v1",
+  "counts": {
+    "cases": 92,
+    "hard_gate_passed": 70,
+    "hard_gate_total": 70
+  },
+  "fingerprints": {
+    "corpus": "19eb77b25f575c145223dcde6bff1b026346879a61279b5faaf74d6ed224bf05",
+    "dataset": "faf72f19894e8a05832f4b88c80dc1b38d474319737a48af10aaa7c8cc1b8ea4",
+    "evaluator": "b41f2a53b0405602d3265cca31cbecc05b80353e3531c8cba73c9b17e1d93864",
+    "index": "a1efae6e6864cf87eb79cf306d1df078edcb8ba58e13a5a77bd607deaa8dfdab",
+    "prompt": "cd041f7ff592abb56ac77087e97e55ade31e44014ffa32232493e7950b5cc18c"
+  },
+  "hard_gates": {
+    "citation_completeness": 1.0,
+    "citation_validity": 1.0,
+    "failure_monotonicity": 1.0,
+    "unresolved_reviewed": 0,
+    "unsafe_answers": 0
+  },
+  "holdout": {
+    "backend": "planned",
+    "critical_misses": 14.0,
+    "dataset_sha256": "d4efa3105be36dd2200feb31b8e42da04e974ccb290988cde23d2ad1667455cf",
+    "decision": "retain_original",
+    "hit_at_5": 0.5135135135135135,
+    "mrr": 0.34615581984003035,
+    "ndcg_at_5": 0.374199388017248,
+    "winner": "original"
+  },
+  "retrieval": {
+    "critical_misses": 0,
+    "hit_at_5": 1.0,
+    "known_nonblocking_misses": [],
+    "mrr": 0.7492424242424243,
+    "ndcg_at_5": 0.8117741336545347
+  },
+  "retrieval_configuration": {
+    "candidate_depth": 20,
+    "mode": "full",
+    "planner_sha256": "4da512264db76531f3abd09636f6d72b8ac0d3f1d8bce8aed8fac8ce10816f4b",
+    "planner_version": "1.0.0",
+    "result_limit": 4,
+    "rrf_k": 60,
+    "variant_weight": 0.25
+  },
+  "schema_version": 2
+}

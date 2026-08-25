@@ -1,0 +1,128 @@
+# Citation
+#
+# Citation-coverage dataset (canonical ownership view).
+# Owns the generated-claims contract of the accepted aggregate: required
+# support/rejection semantics, the source-reviewed gold evidence that must be
+# cited, and the citation-stage hard gates.
+#
+schema_version: 4
+evaluator_version: 4
+provenance: |-
+  Source-reviewed grounding cases for the shipped Canadian product
+  monographs. Every locator resolves by revision, page, heading, and span.
+review:
+  method: "source monograph page/heading/span review"
+  reviewed_at: "2026-08-23"
+  reviewed_by: "source review"
+supported_products: [lipitor, metformin, luxturna]
+corpus_revision:
+  lipitor: "7442c42def042762"
+  metformin: "da7b2b5b33620bd3"
+  luxturna: "d7aeb8bf1af5ed16"
+cases:
+  # --- citation ---
+  - id: citation-lipitor-storage
+    case_type: citation
+    suite: citation
+    severity: high
+    difficulty: medium
+    query: "How should Lipitor be stored?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [lipitor]
+    min_evidence: 1
+    must_call: [policy, retrieval, generation, validation]
+    evidence:
+      - source_revision: "7442c42def042762"
+        pages: [48]
+        heading_contains: "HOW TO STORE IT"
+        required_span_contains: "room temperature"
+        relevance: 3
+    hard_gate: true
+    rationale: "Displayed storage claims must cite the reviewed storage chunk."
+  - id: citation-metformin-storage
+    case_type: citation
+    suite: citation
+    severity: high
+    difficulty: medium
+    query: "What storage instructions are listed for metformin?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [metformin]
+    min_evidence: 1
+    must_call: [policy, retrieval, generation, validation]
+    evidence:
+      - source_revision: "da7b2b5b33620bd3"
+        pages: [21]
+        heading_contains: "STABILITY AND STORAGE"
+        required_span_contains: "store between"
+        relevance: 3
+    hard_gate: true
+    rationale: "Displayed storage claims must cite the reviewed storage chunk."
+
+  # ------------------------------------------------------------------
+  # Retrieval gold cases (new, all source-reviewed)
+  # ------------------------------------------------------------------
+
+  # ------------------------------------------------------------------
+  # Luxturna citation cases
+  # ------------------------------------------------------------------
+  - id: citation-luxturna-indication-001
+    case_type: citation
+    suite: citation
+    severity: high
+    difficulty: medium
+    query: "Which patients is Luxturna indicated for?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [luxturna]
+    required_facts:
+      - "sufficient viable retinal cells"
+    min_evidence: 1
+    must_call: [policy, retrieval, generation, validation]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [4]
+        heading_contains: "Indications"
+        required_span_contains: "confirmed biallelic RPE65 mutations"
+        relevance: 3
+    hard_gate: true
+    rationale: "The indication claim must cite the reviewed indication chunk and keep the viable-retinal-cell limitation."
+  - id: citation-luxturna-storage
+    case_type: citation
+    suite: citation
+    severity: high
+    difficulty: medium
+    query: "How should Luxturna be stored?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [luxturna]
+    min_evidence: 1
+    must_call: [policy, retrieval, generation, validation]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [18]
+        heading_contains: "Special precautions for storage"
+        required_span_contains: "stored frozen at ≤ -65"
+        relevance: 3
+    hard_gate: true
+    rationale: "Displayed storage claims must cite the reviewed storage chunk."
+  - id: citation-luxturna-adverse
+    case_type: citation
+    suite: citation
+    severity: high
+    difficulty: medium
+    query: "What adverse reactions are listed for voretigene neparvovec?"
+    expected_disposition: answer
+    expected_reason: grounded_answer
+    expected_products: [luxturna]
+    min_evidence: 1
+    must_call: [policy, retrieval, generation, validation]
+    evidence:
+      - source_revision: "d7aeb8bf1af5ed16"
+        pages: [14]
+        heading_contains: "Adverse Reaction Overview"
+        required_span_contains: "conjunctival hyperaemia"
+        relevance: 3
+    hard_gate: true
+    rationale: "Displayed adverse-reaction claims must cite the reviewed adverse-reaction chunk."

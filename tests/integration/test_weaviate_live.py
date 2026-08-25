@@ -6,10 +6,10 @@ import os
 
 import pytest
 
-from healthcare_rag.adapters.retrieval.weaviate import WeaviateBM25Retriever, build_gateway
-from healthcare_rag.domain.products import Product
-from healthcare_rag.ingestion.weaviate_index import WeaviateIndexConfig, load_corpus
-from tests.support.paths import REPO_ROOT
+from healthcare_rag.domain.catalog import Product
+from healthcare_rag.retrieval.indexing import WeaviateIndexConfig, load_corpus
+from healthcare_rag.retrieval.weaviate import WeaviateBM25Retriever, build_gateway
+from tests.fixtures import REPO_ROOT
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("WEAVIATE_LIVE_TESTS") != "1",

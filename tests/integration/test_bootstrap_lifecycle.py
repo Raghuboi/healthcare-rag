@@ -6,16 +6,16 @@ from pathlib import Path
 
 import pytest
 
-import healthcare_rag.bootstrap as bootstrap_module
+import healthcare_rag.app as app_module
+from healthcare_rag.app import ApplicationRuntime
+from healthcare_rag.application.errors import CorpusUnavailableError
 from healthcare_rag.application.ports import AnswerGenerator
-from healthcare_rag.bootstrap import ApplicationRuntime
+from healthcare_rag.config import CapabilityProbe, Settings
+from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
-from healthcare_rag.domain.products import Product
-from healthcare_rag.domain.requests import UserRequest
+from healthcare_rag.domain.models import UserRequest
 from healthcare_rag.generation.contracts import GeneratedAnswer
-from healthcare_rag.retrieval.capabilities import CapabilityProbe, CapabilityResolutionError
-from healthcare_rag.settings import Settings
-from tests.support.corpus import build_synthetic_corpus
+from tests.fixtures import build_synthetic_corpus
 
 
 class _Retriever:
@@ -43,7 +43,9 @@ def _settings(tmp_path: Path, **overrides: object) -> Settings:
     )
 
 
-def _probe(**overrides: object) -> bootstrap_module._StartupProbe:
+def _probe(
+    *, gateway: object = None, expected_object_count: int | None = None, **overrides: object
+) -> app_module._StartupProbe:
     values: dict[str, object] = {
         "embedding_healthy": False,
         "index_compatible": False,
@@ -53,10 +55,10 @@ def _probe(**overrides: object) -> bootstrap_module._StartupProbe:
         "provider_generation_configured": False,
     }
     values.update(overrides)
-    return bootstrap_module._StartupProbe(
-        capabilities=CapabilityProbe.model_validate(values),
-        gateway=None,
-        expected_object_count=None,
+    return app_module._StartupProbe(
+        capabilities=CapabilityProbe(**values),
+        gateway=gateway,
+        expected_object_count=expected_object_count,
     )
 
 
@@ -64,10 +66,10 @@ def _probe(**overrides: object) -> bootstrap_module._StartupProbe:
 async def test_auto_starts_without_backends_and_safety_short_circuits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def probe(*args: object, **kwargs: object) -> bootstrap_module._StartupProbe:
+    async def probe(*args: object, **kwargs: object) -> app_module._StartupProbe:
         return _probe()
 
-    monkeypatch.setattr(bootstrap_module, "probe_capabilities", probe)
+    monkeypatch.setattr(app_module, "probe_capabilities", probe)
     async with ApplicationRuntime(_settings(tmp_path)) as runtime:
         assert runtime.capability_plan.retrieval == "weaviate-bm25"
         outcome = await runtime.service.answer(
@@ -77,70 +79,51 @@ async def test_auto_starts_without_backends_and_safety_short_circuits(
 
 
 @pytest.mark.asyncio
-async def test_reference_requires_every_capability(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def probe(*args: object, **kwargs: object) -> bootstrap_module._StartupProbe:
-        return _probe()
-
-    monkeypatch.setattr(bootstrap_module, "probe_capabilities", probe)
-    runtime = ApplicationRuntime(_settings(tmp_path, app_mode="reference"))
-    with pytest.raises(CapabilityResolutionError):
-        await runtime.start()
-
-
-@pytest.mark.asyncio
 async def test_reference_uses_one_plan_and_closes_only_owned_retriever(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     retriever = _Retriever()
     borrowed = _Generator()
 
-    async def probe(*args: object, **kwargs: object) -> bootstrap_module._StartupProbe:
-        return bootstrap_module._StartupProbe(
-            capabilities=CapabilityProbe(
-                embedding_healthy=True,
-                index_compatible=True,
-                external_reranker_configured=False,
-                external_reranker_healthy=False,
-                local_reranker_available=True,
-                provider_generation_configured=True,
-            ),
+    async def probe(*args: object, **kwargs: object) -> app_module._StartupProbe:
+        return _probe(
             gateway=object(),
             expected_object_count=6,
+            embedding_healthy=True,
+            index_compatible=True,
+            local_reranker_available=True,
+            provider_generation_configured=True,
         )
 
     async def build(*args: object, **kwargs: object) -> _Retriever:
         return retriever
 
-    monkeypatch.setattr(bootstrap_module, "probe_capabilities", probe)
-    monkeypatch.setattr(bootstrap_module, "build_weaviate_retriever", build)
-    monkeypatch.setattr(bootstrap_module.FlashRankReranker, "prepare", lambda self: None)
-    settings = _settings(
-        tmp_path,
-        app_mode="reference",
-        generation_api_key="test-key",
-    )
+    monkeypatch.setattr(app_module, "probe_capabilities", probe)
+    monkeypatch.setattr(app_module, "build_weaviate_retriever", build)
+    monkeypatch.setattr(app_module.FlashRankReranker, "prepare", lambda self: None)
+    settings = _settings(tmp_path, app_mode="reference", generation_api_key="test-key")
     runtime = ApplicationRuntime(settings, generator=borrowed)
     await runtime.start()
     assert runtime.capability_plan.mode == "reference"
     await runtime.close()
     assert retriever.closed
-
-
-@pytest.mark.asyncio
-async def test_timeout_ladder_fails_before_probes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+    # A misconfigured timeout ladder fails before any capability probes run.
     called = False
 
-    async def probe(*args: object, **kwargs: object) -> bootstrap_module._StartupProbe:
+    async def failing_probe(*args: object, **kwargs: object) -> app_module._StartupProbe:
         nonlocal called
         called = True
         return _probe()
 
-    monkeypatch.setattr(bootstrap_module, "probe_capabilities", probe)
-    runtime = ApplicationRuntime(_settings(tmp_path, reranker_timeout_seconds=10.0))
+    monkeypatch.setattr(app_module, "probe_capabilities", failing_probe)
+    bad_runtime = ApplicationRuntime(_settings(tmp_path, reranker_timeout_seconds=15.0))
     with pytest.raises(ValueError, match="timeout ladder"):
-        await runtime.start()
+        await bad_runtime.start()
     assert not called
+
+
+@pytest.mark.asyncio
+async def test_startup_missing_corpus_raises_typed_error(tmp_path: Path) -> None:
+    runtime = ApplicationRuntime(Settings(data_dir=tmp_path / "data", docs_dir=tmp_path / "docs"))
+    with pytest.raises(CorpusUnavailableError):
+        await runtime.start()

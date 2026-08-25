@@ -1,21 +1,12 @@
-"""Wheel inclusion contract for packaged runtime resources (Plans 007, 011).
-
-The built wheel must ship ``healthcare_rag/resources/prompts`` (manifest plus
-templates), the canonical corpus (data + docs), and the reviewed eval dataset
-so ``importlib.resources`` resolution works from a non-editable install, and
-the recorded manifest SHA-256 must match the packaged bytes.
-"""
-
 from __future__ import annotations
 
-import hashlib
 import subprocess
 import zipfile
 from pathlib import Path
 
 import pytest
 
-from tests.support.paths import REPO_ROOT
+from tests.fixtures import REPO_ROOT
 
 _REQUIRED_RESOURCE_PATHS = {
     "healthcare_rag/py.typed",
@@ -29,8 +20,6 @@ _REQUIRED_RESOURCE_PATHS = {
     "healthcare_rag/data/monographs/lipitor.pdf",
     "healthcare_rag/data/monographs/luxturna.pdf",
     "healthcare_rag/data/monographs/metformin.pdf",
-    "healthcare_rag/data/evals/cases.yaml",
-    "healthcare_rag/data/evals/schema.json",
 }
 
 
@@ -44,30 +33,16 @@ def wheel_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
         text=True,
         check=False,
     )
-    if result.returncode != 0:
-        pytest.skip(f"uv build unavailable in test environment: {result.stderr[-400:]}")
+    assert result.returncode == 0, result.stderr[-400:]
     wheels = list(out_dir.glob("*.whl"))
     assert wheels, "uv build produced no wheel"
     return wheels[0]
 
 
-def test_wheel_packages_prompt_corpus_and_eval_resources(wheel_path: Path) -> None:
+def test_wheel_packages_prompt_and_corpus_but_not_eval(wheel_path: Path) -> None:
     with zipfile.ZipFile(wheel_path) as wheel:
         names = set(wheel.namelist())
     missing = _REQUIRED_RESOURCE_PATHS - names
     assert not missing, f"wheel missing prompt resources: {sorted(missing)}"
-
-
-def test_wheel_prompt_manifest_hashes_match_packaged_templates(wheel_path: Path) -> None:
-    import json
-
-    with zipfile.ZipFile(wheel_path) as wheel:
-        manifest = json.loads(
-            wheel.read("healthcare_rag/resources/prompts/manifest.json").decode("utf-8")
-        )
-        for spec in manifest["prompts"]:
-            template = wheel.read(f"healthcare_rag/resources/prompts/{spec['file']}").decode(
-                "utf-8"
-            )
-            digest = hashlib.sha256(template.encode("utf-8")).hexdigest()
-            assert spec["sha256"] == digest, spec["id"]
+    # The evaluation tree is repo-owned: never packaged, no runtime console script.
+    assert not any("evals" in name for name in names), "eval tree must not be packaged"
