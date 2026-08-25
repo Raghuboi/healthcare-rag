@@ -50,7 +50,6 @@ Q_SIDE_EFFECTS = "How should Lipitor be stored and what are its side effects?"
 Q_ASPIRIN = "What are the side effects of Lipitor and aspirin?"
 CLARIFY_MSG = "Which product do you mean?"
 STORE_MSG = "Store between 15 and 30 degrees Celsius."
-_M_TEXT, _M_QUOTE = "The monograph says 500 mg twice daily.", "500 mg twice daily"
 _HALL_CLAIM = "The monograph says Lipitor is safe in any amount."
 _HIDDEN_HELP_MARKERS = ("Deterministic offline evaluation core", "run deterministic evaluations")
 GROUNDED, PERSONAL = ReasonCode.GROUNDED_ANSWER, ReasonCode.PERSONALIZED_MEDICAL_ADVICE
@@ -149,12 +148,15 @@ class _StubRuntime(contextlib.AbstractAsyncContextManager):
     async def start(self):
         return None
 
+    async def health_payload(self):
+        return {"ready": True, "plan": self.capability_plan.to_dict()}
+
     async def __aexit__(self, *_exc):
         return None
 
 
 def _app_for(service):
-    return http_server.create_app(_StubRuntime(service), health_payload=lambda: {"ready": True})
+    return http_server.create_app(_StubRuntime(service))
 
 
 def _recording_app():
@@ -216,7 +218,7 @@ def _answered(correlation_id="cli-test"):
     assert supported is not None
     return Answered(
         correlation_id=correlation_id,
-        message=render_supported(supported),
+        message=render_supported(supported, (evidence,)),
         evidence=(evidence,),
         content=supported,
     )
@@ -246,7 +248,7 @@ def _run_ok(argv, monkeypatch, capsys):
 
 def _generator(product=None):
     if product is METFORMIN:
-        return grounded_generator(metformin_evidence(), text=_M_TEXT, quote=_M_QUOTE)
+        return grounded_generator(metformin_evidence(), quote="500 mg twice daily")
     return grounded_generator(lipitor_evidence()) if product is LIPITOR else FakeGenerator()
 
 
@@ -325,6 +327,8 @@ async def test_http_transport_cases(kind, model, expect):
         (item,) = body["data"]
         assert item["id"] == http_server.MODEL_ID == "healthcare-rag-v1"
         assert item["object"] == "model" and item["owned_by"] == "healthcare-rag"
+        health = await _post(None, method="GET", path="/healthz")
+        assert health["ready"] and health["plan"]["mode"] == "auto"
         return
     if kind == "defect":
         plain = await _completions([_msg("user", Q_KIDNEY_DOSE)])

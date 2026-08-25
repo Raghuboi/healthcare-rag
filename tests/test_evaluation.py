@@ -310,7 +310,6 @@ def _answer_citing() -> GeneratedAnswer:
     return GeneratedAnswer(
         claims=(
             GeneratedClaim(
-                text="Store at controlled room temperature 20-25C.",
                 citations=(
                     Citation(
                         evidence_id="chunk-aaaa-0000000000001",

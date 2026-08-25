@@ -9,7 +9,7 @@ import logging
 import os
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 
 import uvicorn
 from fastapi import FastAPI, Request
@@ -148,7 +148,7 @@ async def _sse_stream(
     yield "data: [DONE]\n\n"
 
 
-def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, object]]) -> FastAPI:
+def create_app(runtime: RuntimeLike) -> FastAPI:
     """Build the FastAPI app over one runtime."""
     app = FastAPI(
         title="healthcare-rag",
@@ -167,7 +167,7 @@ def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, o
     async def healthz() -> Response:
         """Return the doctor readiness payload; 200 when ready, else 503."""
         try:
-            payload = await asyncio.to_thread(health_payload)
+            payload = await runtime.health_payload()
         except Exception as error:
             logger.error("unexpected_http_failure error_type=%s", type(error).__name__)
             return JSONResponse(
@@ -298,14 +298,10 @@ async def _serve(args: argparse.Namespace) -> None:
     """Run one runtime for the whole server session, then close it."""
     from healthcare_rag.app import ApplicationRuntime
     from healthcare_rag.config import Settings
-    from healthcare_rag.diagnostics import build_health_payload
 
     settings = Settings()
     async with ApplicationRuntime(settings) as runtime:
-        app = create_app(
-            runtime,
-            health_payload=lambda: build_health_payload(settings).model_dump(mode="json"),
-        )
+        app = create_app(runtime)
         config = uvicorn.Config(
             app,
             host=args.host,

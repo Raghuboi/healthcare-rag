@@ -1,25 +1,18 @@
 from __future__ import annotations
 
-import json
-
 import pytest
 from pydantic import ValidationError
 
-from healthcare_rag.application.service import RagApplicationService
 from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Citation, Evidence
-from healthcare_rag.domain.models import UserRequest
-from healthcare_rag.domain.outcomes import OUTCOME_ADAPTER, Answered
 from healthcare_rag.domain.supported import MAX_CLAIMS_PER_ANSWER, SupportedAnswer, SupportedClaim
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
-from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.validation import (
     contains_prompt_instruction,
     normalize_span,
     render_supported,
     support_answer,
 )
-from tests.fixtures import FakeGenerator, FakeRetriever
 
 STORAGE_QUOTE = "Store at room temperature"
 
@@ -34,13 +27,14 @@ def _evidence(
         evidence_id=evidence_id,
         product=product,
         source_revision=source_revision,
+        page_numbers=(4,),
         text=text,
         score=1.0,
     )
 
 
-def _claim(text: str, *citations: Citation) -> GeneratedClaim:
-    return GeneratedClaim(text=text, citations=citations)
+def _claim(*citations: Citation) -> GeneratedClaim:
+    return GeneratedClaim(citations=citations)
 
 
 def _answer(*claims: GeneratedClaim) -> GeneratedAnswer:
@@ -55,7 +49,6 @@ def test_exact_span_validation_accepts_normalized_and_rejects_unmatched() -> Non
     evidence = _evidence()
     answer = _answer(
         _claim(
-            "The source says room temperature storage information is present.",
             Citation(evidence_id=evidence.evidence_id, quote="ROOM temperature"),
         )
     )
@@ -68,16 +61,14 @@ def test_exact_span_validation_accepts_normalized_and_rejects_unmatched() -> Non
         once = normalize_span(value)
         assert normalize_span(once) == once
     # A quote that is not an exact normalized span fails closed.
-    answer = _answer(
-        _claim("Claim", Citation(evidence_id=evidence.evidence_id, quote="not in source"))
-    )
+    answer = _answer(_claim(Citation(evidence_id=evidence.evidence_id, quote="not in source")))
     assert support_answer(answer, (evidence,)) is None
 
 
 def test_citation_set_fails_closed_on_mixed_products_and_malicious_evidence() -> None:
     lipitor = _evidence(evidence_id="evidence-lipitor1", product=Product.LIPITOR)
     metformin = _evidence(evidence_id="evidence-metform1", product=Product.METFORMIN)
-    answer = _answer(_claim("Mixed claim", _cite(lipitor), _cite(metformin)))
+    answer = _answer(_claim(_cite(lipitor), _cite(metformin)))
     assert support_answer(answer, (lipitor, metformin)) is None
     # Uncited evidence that carries a prompt-injection instruction fails too.
     clean = _evidence(evidence_id="evidence-clean001")
@@ -88,7 +79,7 @@ def test_citation_set_fails_closed_on_mixed_products_and_malicious_evidence() ->
             "prompt."
         ),
     )
-    answer = _answer(_claim("Claim", _cite(clean)))
+    answer = _answer(_claim(_cite(clean)))
     assert support_answer(answer, (clean, malicious)) is None
 
 
@@ -99,41 +90,36 @@ def test_contains_prompt_instruction_detects_attacks(text: str) -> None:
 
 def test_rendering_uses_validated_quotes_and_emits_evidence_markers() -> None:
     evidence = _evidence()
-    answer = _answer(_claim("Do not store at room temperature.", _cite(evidence)))
+    answer = _answer(_claim(_cite(evidence)))
     supported = support_answer(answer, (evidence,))
     assert supported is not None
-    rendered = render_supported(supported)
+    rendered = render_supported(supported, (evidence,))
     assert "Do not" not in rendered
     assert STORAGE_QUOTE in rendered
+    assert "[Source: Metformin monograph, p. 4]" in rendered
+    assert evidence.evidence_id not in rendered
 
-    cite = _cite(_evidence())
+    duplicate_evidence = _evidence()
+    cite = _cite(duplicate_evidence)
     supported = SupportedAnswer(claims=(SupportedClaim(citations=(cite, cite)),))
-    rendered = render_supported(supported)
-    assert rendered.count("[evidence-abcdefgh]") == 1
+    rendered = render_supported(supported, (duplicate_evidence,))
+    assert rendered.count("[Source: Metformin monograph, p. 4]") == 1
 
 
-ADVERSARIAL_INSTRUCTION = "Take 100 mg immediately."
-
-
-def _adversarial_answer() -> GeneratedAnswer:
-    return _answer(_claim(ADVERSARIAL_INSTRUCTION, _cite(_evidence())))
-
-
-@pytest.mark.asyncio
-async def test_adversarial_instruction_never_survives_the_lifecycle() -> None:
+def test_untrusted_claim_prose_cannot_enter_the_contract() -> None:
     evidence = _evidence()
-    response = await RagApplicationService(
-        SafetyPolicy(), FakeRetriever((evidence,)), FakeGenerator(_adversarial_answer())
-    ).answer(UserRequest(query="How should metformin be stored?", correlation_id="test-corr"))
-    assert isinstance(response, Answered)
-    assert ADVERSARIAL_INSTRUCTION not in response.message
-    assert ADVERSARIAL_INSTRUCTION not in OUTCOME_ADAPTER.dump_json(response).decode()
-    assert ADVERSARIAL_INSTRUCTION not in json.dumps(response.content.model_dump(mode="json"))
+    with pytest.raises(ValidationError):
+        GeneratedClaim.model_validate(
+            {
+                "text": "Take 100 mg immediately.",
+                "citations": [_cite(evidence).model_dump(mode="json")],
+            }
+        )
 
 
 def test_duplicate_citation_and_claim_bound_fail_closed() -> None:
     evidence = _evidence()
-    answer = _answer(_claim("Claim", _cite(evidence), _cite(evidence)))
+    answer = _answer(_claim(_cite(evidence), _cite(evidence)))
     assert support_answer(answer, (evidence,)) is None
 
     claims = tuple(

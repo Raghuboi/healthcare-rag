@@ -207,7 +207,7 @@ class RagApplicationService:
         cited_evidence = tuple(item for item in evidence if item.evidence_id in cited_ids)
         return Answered(
             correlation_id=request.correlation_id,
-            message=render_supported(supported),
+            message=render_supported(supported, cited_evidence),
             evidence=cited_evidence,
             content=supported,
         )

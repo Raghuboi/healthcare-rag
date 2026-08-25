@@ -3,11 +3,11 @@
   "prompts": [
     {
       "id": "answer.system",
-      "version": 1,
+      "version": 2,
       "file": "answer/system.txt",
-      "sha256": "4c7d7083e7f8d0617d1e555bcd106b67893ec9414fceb6de110b19c8d776856e",
+      "sha256": "81f7bd07cf4a1fddb615a4a3a5358a17925d2c272cc9bf800e9a8578fda33b6c",
       "required_variables": [],
-      "output_schema_version": 1
+      "output_schema_version": 2
     },
     {
       "id": "answer.user",
@@ -18,7 +18,7 @@
         "query",
         "evidence"
       ],
-      "output_schema_version": 1
+      "output_schema_version": 2
     }
   ]
 }

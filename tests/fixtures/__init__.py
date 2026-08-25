@@ -174,11 +174,10 @@ def metformin_evidence() -> Evidence:
 def grounded_generator(
     evidence: Evidence,
     *,
-    text: str = "The monograph says between 15 and 30 degrees Celsius.",
     quote: str = "between 15 and 30 degrees Celsius",
 ) -> FakeGenerator:
     citation = Citation(evidence_id=evidence.evidence_id, quote=quote)
-    claim = GeneratedClaim(text=text, citations=(citation,))
+    claim = GeneratedClaim(citations=(citation,))
     return FakeGenerator(GeneratedAnswer(claims=(claim,)))
 
 

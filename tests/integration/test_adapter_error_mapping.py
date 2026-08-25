@@ -40,7 +40,6 @@ def _generated() -> GeneratedAnswer:
     return GeneratedAnswer(
         claims=(
             GeneratedClaim(
-                text="The monograph says between 15 and 30 degrees Celsius.",
                 citations=(
                     Citation(
                         evidence_id="evidence-12345678",

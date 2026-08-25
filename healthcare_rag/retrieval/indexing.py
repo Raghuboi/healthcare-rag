@@ -222,7 +222,7 @@ class WeaviateIndexConfig(StrictModel):
     weaviate_http_url: str = "http://127.0.0.1:8080"
     weaviate_grpc_url: str = "127.0.0.1:50051"
     # None means the embedding service is not configured (see Settings).
-    embedding_base_url: str | None = "http://127.0.0.1:8001"
+    embedding_base_url: str | None = None
     embedding_reported_model_id: str = Field(default_factory=_default_reported_model_id)
     batch_size: int = Field(default=8, ge=1, le=64)
     max_retries: int = Field(default=3, ge=0, le=10)

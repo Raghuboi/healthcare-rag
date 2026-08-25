@@ -81,6 +81,8 @@ class RuntimeLike(Protocol):
     @property
     def capability_plan(self) -> CapabilityPlan: ...
 
+    async def health_payload(self) -> dict[str, object]: ...
+
     async def start(self) -> None: ...
 
 
@@ -335,6 +337,16 @@ class ApplicationRuntime:
         if self._closed or self._capability_plan is None:
             raise RuntimeError("ApplicationRuntime has not been started")
         return self._capability_plan
+
+    async def health_payload(self) -> dict[str, object]:
+        """Report current checks against this runtime's immutable startup plan."""
+        from healthcare_rag.diagnostics import build_health_payload_async
+
+        payload = await build_health_payload_async(
+            self._settings,
+            selected_plan=self.capability_plan,
+        )
+        return payload.model_dump(mode="json")
 
     async def start(self) -> None:
         """Probe once, resolve the plan, build the graph (idempotent)."""
