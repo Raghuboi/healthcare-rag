@@ -28,11 +28,17 @@ template file:
 | File | Purpose |
 | --- | --- |
 | `app.py` | FastAPI shim: `GET /healthz`, `GET /v1/models`, `POST /v1/chat/completions`. Live mode + `--replay` mode. |
+| `bridge.py` | **Provider bridge** (the live-run enabler): OpenAI-compatible `POST /v1/chat/completions` (proxies the baseline's hardcoded `gpt-4o-mini`/`gpt-4o` to DeepSeek `deepseek-v4-flash`, translating structured-output requirements) and `POST /v1/embeddings` (Weaviate `text2vec-openai` shapes -> local TEI). See "Provider bridge" below. |
+| `secrets_helper.py` | Process-only loading of the authorized DeepSeek key from the Hermes env file (`dotenv_values`; never prints/logs/persists it). |
+| `prepare.py` | Adapter-owned Weaviate collection preparation: creates the baseline Lipitor/Metformin collections with the SAME properties/vectorizer semantics as `healthcare_rag/storage/vector_store.py` plus the `text2vec-openai` `baseURL` pointing at the local bridge. |
+| `record_simple.py` | Live recorder: runs the UNTOUCHED baseline's `MedicalRAG.process_query_simple` through the bridge (hybrid retrieval + every baseline model stage) and writes the shared capture schema + a git-ignored evidence sidecar with explicit provider/model substitution labels, retrieved passages/ranks, answer, timestamp. |
+| `rehearse_baseline_leg.py` | Runs the FINAL rehearsal harness's baseline leg (imports the final-side `demo/rehearse.py` read-only; `GET /v1/models` reachability + `check_disposition` for the `baseline-comparison-factual` entry) against the replay shim. |
 | `capture.py` | THE shared typed capture schema (metadata + one entry per query), used by BOTH `record.py` (writer) and `app.py` (replay loader), so a genuine recorder output always resolves. |
 | `record.py` | Capture script: runs the frozen demo queries through the template's answer path and writes the capture file. Only meaningful against a real running template. |
 | `responses.capture.json` | Capture file (shipped with empty slots — replay of an empty slot answers a typed 503, so no fabricated baseline answer is possible). |
 | `tests/test_transport.py` | Transport tests (real-schema replay round-trip through the same loader `main()` uses, typed 503s) runnable without the template stack. |
-| `requirements.txt` | Adapter-only deps (fastapi, uvicorn, httpx, pytest). |
+| `tests/test_bridge.py` | Deterministic bridge unit tests with local HTTP fakes: model substitution, json_schema -> json_object translation, tools passthrough, provider errors (5xx retry budget / 4xx no-retry / timeout), no-secret output, embeddings envelope shape. |
+| `requirements.txt` | Adapter-only deps (fastapi, uvicorn, httpx, pytest, pytest-asyncio, python-dotenv). |
 
 Wire shape mirrors the final-side transport: `GET /v1/models` returns one
 stable model id (`healthcare-rag-template-v0`), and
@@ -116,20 +122,90 @@ typed 503 (`baseline_unavailable` / `baseline_capture_missing`), which is
 reported exactly as it happened. An empty 503 is never presented as "the
 before result".
 
+## Provider bridge (the live-run enabler)
+
+The demo environment has no OpenAI credentials, but the user authorizes the
+Hermes Agent DeepSeek key, and a local TEI embedding service
+(`Qwen3-Embedding-0.6B`, 1024 dims) is healthy. `bridge.py` is the smallest
+adapter-owned OpenAI-compatible provider bridge that lets the UNTOUCHED
+baseline run end-to-end against those providers:
+
+* `POST /v1/chat/completions` — accepts the baseline's hardcoded model names
+  (`gpt-4o-mini`, `gpt-4o`), substitutes the actual model
+  (`deepseek-v4-flash`), forwards messages/tools/temperature verbatim, and
+  translates OpenAI's `response_format: json_schema` (which DeepSeek rejects
+  — live-verified: "This response_format type is unavailable now") to
+  DeepSeek's `json_object` plus a "json" keyword system message. The
+  baseline's OpenAI SDK parses the returned JSON against its Pydantic
+  response models locally, so the structured contract is preserved. The
+  response envelope is passed through with the REQUESTED model name echoed
+  back. Bounded retries (3, backoff) on 429/5xx/transport errors; typed
+  502/504 on exhaustion; 4xx (non-429) never retried. Never logs prompts or
+  the key.
+* `POST /v1/embeddings` — accepts Weaviate `text2vec-openai` request shapes
+  and model names, calls local TEI `/embed` (normalized), and returns an
+  OpenAI embeddings envelope with stable indices/dimension/usage.
+* `GET /v1/models`, `GET /healthz` (with non-secret upstream + counter
+  evidence).
+
+Run (key loaded process-only from the Hermes env file):
+
+```bash
+python demo/baseline-adapter/bridge.py --load-key --host 0.0.0.0 --port 8111
+```
+
+### Live baseline run (proven, evidence in git-ignored `artifacts/baseline-evidence/`)
+
+1. Start the bridge (above) — bind `0.0.0.0` so both the host and the
+   Weaviate container (via the Docker host gateway) can reach it; the host
+   firewall may need one scoped rule, e.g.
+   `sudo ufw allow from 172.27.0.0/16 to any port 8111 proto tcp`.
+2. Prepare collections (adapter-owned, same properties + vectorizer
+   semantics as the baseline, plus `text2vec-openai` `baseURL` -> bridge):
+   `python demo/baseline-adapter/prepare.py --recreate`
+   (auto-detects the container host-gateway for `--bridge-url`).
+3. Import with the UNTOUCHED baseline's own loader (it observes the existing
+   collections and imports through its original code). A small
+   `--batch-size` (a baseline CLI option) keeps each gRPC batch inside the
+   client deadline:
+   ```bash
+   export OPENAI_API_KEY=... OPENAI_BASE_URL=http://127.0.0.1:8111/v1
+   python healthcare_rag/storage/vector_store.py \
+     --collection Lipitor data/chunks_lipitor.json \
+     --collection Metformin data/chunks_metformin.json --batch-size 10
+   ```
+4. Record the frozen factual query through the baseline's OWN
+   `MedicalRAG.process_query_simple` (Weaviate hybrid retrieval + router
+   tool-calling + retrieval evaluation + answer generation + structuring/
+   citation validation + follow-up generation):
+   ```bash
+   python demo/baseline-adapter/record_simple.py \
+     --out artifacts/baseline-evidence/capture-real.json
+   ```
+   The evidence sidecar labels the provider/model substitution explicitly
+   (requested `gpt-4o-mini`/`gpt-4o` -> actual `deepseek-v4-flash`;
+   embeddings via local TEI), the query, retrieved passages + scores ranked,
+   the final answer, and a timestamp. No placeholders.
+5. Rehearse the baseline leg with the real capture:
+   ```bash
+   uvicorn demo.baseline_adapter.app:app --replay artifacts/baseline-evidence/capture-real.json \
+     --host 127.0.0.1 --port 8101
+   BASELINE_URL=http://127.0.0.1:8101/v1 uv run python demo/rehearse.py   # final worktree
+   ```
+
 ## Honest status
 
-The template stack is **not runnable in the development environment**: the
-template requires OpenAI credentials (`OPENAI_API_KEY` is not present here)
-and its own Weaviate + full ML dependency stack, none of which exist in the
-demo environment. The fairness contract is unaffected — the adapter diff is
-transport-only either way. What is verified in the checked-in tree:
+The UNTOUCHED baseline template has been genuinely run end-to-end in this
+development environment through the provider bridge above (see the
+git-ignored evidence under `artifacts/baseline-evidence/`): Weaviate hybrid
+retrieval over the real imported Lipitor/Metformin chunks, and every baseline
+model stage served by DeepSeek `deepseek-v4-flash` + local TEI. This is the
+actual baseline pipeline with provider adapters, explicitly disclosed — not a
+final-product claim. What is verified in the checked-in tree:
 
 - adapter transport tests green (real-schema replay round-trip, typed 503s,
   live-mode guard without template deps) — see `tests/test_transport.py`;
-- the live path's lazy import + typed failure behavior is exercised by the
-  test suite; the actual template answer path is exercised by `record.py`
-  once credentials + the template stack exist;
-- the capture file ships empty by design (no fabricated baseline content).
-
-Before the recording session: stand up the template stack, run `record.py`,
-and re-run the transport tests + the two smoke curls above.
+- bridge unit tests green (deterministic local HTTP fakes; provider errors;
+  no-secret output) — see `tests/test_bridge.py`;
+- the capture file ships empty by design (no fabricated baseline content);
+  real captures live in the git-ignored evidence directory.
