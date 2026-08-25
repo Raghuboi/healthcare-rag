@@ -11,7 +11,7 @@ Run the reviewer demo rehearsal against the live stack and record PASS/FAIL with
 
 ## Prerequisites
 
-- Stack up: `uv sync --locked`, `uv run healthcare-rag models prepare`, `docker compose up -d`, `uv run healthcare-rag index sync`, and `uv run healthcare-rag-http --host 127.0.0.1 --port 8102` running.
+- Stack up: `uv sync --locked`, `uv run healthcare-rag models prepare`, `docker compose up -d`, `uv run healthcare-rag index --mode auto --reset`, and `uv run healthcare-rag serve --host 127.0.0.1 --port 8102` running.
 - Read `demo/README.md` (protocol) and `demo/queries.yaml` (frozen manifest).
 
 ## Steps

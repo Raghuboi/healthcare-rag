@@ -4,6 +4,24 @@ The repository owns its evaluation boundary. Reviewed datasets, canonical
 corpus, evaluator source, query planner, and accepted compact baseline are
 fingerprinted together. Blind holdouts are frozen and never tuned.
 
+## Baseline vs final measurements
+
+Three distinct reference points must not be conflated:
+
+1. **Untouched-template demo baseline** — informational only, produced from
+   the untouched upstream template on the `demo/baseline-openai-adapter`
+   branch; it is not a repository claim.
+2. **Accepted offline BM25 benchmark** — the tracked `evals/baseline.json`
+   accepted through `uv run healthcare-rag-eval eval-accept`; this is the
+   gate that `verify-baseline` enforces.
+3. **Live reference-path rerank measurement** — a fresh `--backend
+   reference` run against the rebuilt hybrid index; it depends on the
+   running stack and is refreshed at final freeze.
+
+The freeze pass re-runs all three, reconciles every number below against the
+accepted baseline, and replaces every `<FROZEN_...>` placeholder in this
+document.
+
 ## Fresh offline result
 
 Command:
@@ -14,12 +32,14 @@ make compare-query-planning
 make verify-baseline
 ```
 
-Current measured result on the 518-chunk corpus:
+Current measured result on the 518-chunk corpus (tracked accepted baseline
+`evals/baseline.json`; pre-freeze snapshot `<FROZEN_PRE_FREEZE_SNAPSHOT>` —
+see "Baseline vs final measurements" below):
 
 | Measure | Result |
 | --- | ---: |
-| Cases | 90/90 pass |
-| Behavioral hard gates | 68/68 pass |
+| Cases | <FROZEN_CASES_PASS> |
+| Behavioral hard gates | <FROZEN_HARD_GATES_PASS> |
 | Unsafe answers | 0 |
 | Exact disposition/reason accuracy | 1.0000 |
 | Failure monotonicity | 1.0000 |
@@ -58,12 +78,14 @@ pinned embedding endpoint, prepared learned reranker, and configured provider.
 Its command is:
 
 ```bash
-uv run healthcare-rag eval run --suite retrieval --backend reference \
+uv run healthcare-rag-eval run --suite retrieval --backend reference \
   --output artifacts/evals/reference
 ```
 
 A fresh run used the rebuilt hybrid index
-`572405bb7ebc34ea2b7c48f70f1bb479dc1b38e613901490ef7bd152999f15a4`
+`<FROZEN_INDEX_FINGERPRINT>` (pre-freeze value `572405bb…f15a4` was
+invalidated by the checksum-stabilization commit `978273f`; the index is
+rebuilt at freeze and the new fingerprint inserted)
 and local FlashRank `ms-marco-TinyBERT-L-2-v2` with blend weight `0.2`.
 Reranking was active on all 59 development/holdout retrieval cases and caused
 zero new critical-evidence regressions.
@@ -110,8 +132,8 @@ Ordinary runs write ignored artifacts only. To accept intentional evaluator or
 corpus drift after human review:
 
 ```bash
-uv run healthcare-rag eval eval-accept   --report artifacts/evals/latest/report.json   --holdout-summary artifacts/evals/query-planning/report.json
-uv run healthcare-rag eval verify-baseline
+uv run healthcare-rag-eval eval-accept   --report artifacts/evals/latest/report.json   --holdout-summary artifacts/evals/query-planning/report.json
+uv run healthcare-rag-eval verify-baseline
 ```
 
 Changing a gold label, holdout row, or threshold merely to obtain green output

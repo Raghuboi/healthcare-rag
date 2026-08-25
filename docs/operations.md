@@ -92,6 +92,18 @@ factual retrieval is currently available; safety short-circuits remain usable
 when it is false. Reference mode reports not-ready when any required capability
 is absent.
 
+## Local CLI history
+
+`healthcare-rag chat --session NAME` may persist prior-turn context to a
+bounded, gitignored local file (`.local/history/<session>.json`). Persistence
+is capped at 10 exchanges / 20 turns of at most 1000 characters each; only
+safe factual turns (including non-personal product-disambiguation turns) are
+written, and urgent, identifying, prompt-extraction, and personal-medication
+turns are never written. Sessions are managed with
+`healthcare-rag history list` and `healthcare-rag history clear <session>`.
+Prior assistant messages are contextual only and are never treated as
+monograph evidence.
+
 ## Failure recovery
 
 | Failure | Runtime behavior | Recovery |
@@ -112,18 +124,23 @@ budget `<` total request budget.
 ## Verification
 
 ```bash
-make check-fast
-make check
-make package-smoke
-make check-live
-make release-check
-make audit
+uv run ruff format --check healthcare_rag tests
+uv run ruff check healthcare_rag tests
+uv run mypy healthcare_rag
+uv run pytest -q
+uv run healthcare-rag-eval run --suite all --backend bm25 --output artifacts/evals/latest
+uv run healthcare-rag-eval compare-query-planning --output artifacts/evals/query-planning
+uv run healthcare-rag-eval verify-baseline
+uv run pytest tests/mutation -q
 ```
 
-`make check-live` starts Weaviate, rebuilds and verifies the index, runs the
-opt-in live integration roster, starts the loopback HTTP transport, waits on
-`/healthz`, and runs the frozen demo rehearsal. Generated reports and logs are
-ignored under `artifacts/` and `demo/output/`.
+The live tier starts Weaviate (`docker compose up -d --wait`), rebuilds and
+verifies the index (`uv run healthcare-rag index --mode auto --reset`), runs
+the opt-in live integration roster (`WEAVIATE_LIVE_TESTS=1 uv run pytest -q
+tests/integration/test_weaviate_live.py
+tests/integration/test_resilience_live.py`), starts the loopback HTTP
+transport, waits on `/healthz`, and runs the frozen demo rehearsal. Generated
+reports and logs are ignored under `artifacts/`.
 
 ## Security and privacy
 
@@ -131,6 +148,13 @@ ignored under `artifacts/` and `demo/output/`.
 - `.env` is ignored; no credentials belong in images, Git, diagnostics, or
   reports.
 - Weaviate anonymous access is acceptable only because all ports are loopback.
-- No conversation state is retained and the application persists no query.
-- `make secret-scan` and package/privacy tests are release gates.
-- Routine `make down` preserves the Weaviate volume.
+- HTTP and MCP transports are stateless. The interactive CLI may keep a
+  bounded, gitignored local history (`.local/history`, at most 10 exchanges /
+  20 turns of at most 1000 characters each) of safe factual turns only; urgent,
+  identifying, prompt-extraction, and personal-medication turns are never
+  written; `healthcare-rag history list|clear` manages sessions. Prior
+  assistant messages are never treated as monograph evidence.
+- A credential grep over `healthcare_rag/`, `evals/`, `docker-compose.yml`,
+  and `.env.example` plus the package/privacy tests are release gates.
+- Routine `docker compose down --remove-orphans` preserves the Weaviate
+  volume.

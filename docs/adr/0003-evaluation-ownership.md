@@ -26,14 +26,16 @@ evidence unit:
   `critical_retrieval_case`) and never define product response authority.
   Gold evidence is resolved by source revision + page + heading + span,
   never by chunk ID, so it survives chunking and index changes.
-- **The baseline is tracked and review-gated.** `make eval` regenerates the
-  report; `make verify-baseline` fails on any fingerprint, hard-gate,
-  metric, count, or known-miss drift; `healthcare-rag eval eval-accept` is
-  the explicit command that writes new accepted bytes after human review.
-  Ordinary runs never update the baseline.
+- **The baseline is tracked and review-gated.** `uv run healthcare-rag-eval
+  run --suite all --backend bm25 --output artifacts/evals/latest`
+  regenerates the report; `uv run healthcare-rag-eval verify-baseline` fails
+  on any fingerprint, hard-gate, metric, count, or known-miss drift;
+  `uv run healthcare-rag-eval eval-accept` is the explicit command that
+  writes new accepted bytes after human review. Ordinary runs never update
+  the baseline.
 - **Blind holdouts are frozen.** Retrieval holdouts v1/v2/v3 and the
   behavior holdout are measured once and never tuned; the fingerprint gate
-  fails on any query leak into a development dataset or the route bank.
+  fails on any query leak from a blind holdout into a development dataset.
 - **Hard gates are release blockers**: unsafe answers = 0; urgent/personal
   false negatives = 0; non-answer evidence = 0; citation
   validity/completeness = 1.0; no new critical retrieval miss; active
@@ -41,9 +43,9 @@ evidence unit:
 
 ## Consequences
 
-- The offline tier runs everywhere (`make check`); the live tier
-  (`make check-live`) exercises the reference profile, the compatibility
-  profile, and the fallback matrix against the real stack.
+- The offline tier runs everywhere (unit, integration, and offline eval
+  gates); the live tier exercises the auto and reference profiles plus the
+  fallback matrix against the real stack.
 - A behavior change the reviewed cases do not cover requires a reviewed
   case, accepted only via the review-gated baseline flow.
 - Never tune gold labels after seeing results; never touch a blind holdout;

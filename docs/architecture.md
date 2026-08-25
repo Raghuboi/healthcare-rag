@@ -72,22 +72,28 @@ provider/reranker SDK timeout < retrieval or generation stage < request total
 
 ## Modules
 
+The root package is `healthcare_rag/`.
+
 | Path | Owner |
 | --- | --- |
 | `safety/` | deterministic policy, precedence, reviewed fixed copy |
 | `domain/` | products, evidence, requests, five outcomes and wire envelope |
-| `retrieval/` | capability plan, bounded planning, rerank stage |
-| `adapters/retrieval/` | Weaviate, generic HTTP reranker, local FlashRank, offline eval BM25 |
-| `adapters/generation/` | extractive and OpenAI-compatible generation |
+| `retrieval/` | capability plan, bounded planning, Weaviate, lexical BM25, reranking, embedding, fingerprints, index |
+| `generation/` | extractive and OpenAI-compatible generation |
 | `validation/` | exact evidence/source support |
 | `application/` | budgets and typed failure-to-outcome mapping |
-| `bootstrap.py` | the only runtime composition root |
-| `ingestion/` | canonical/index manifest and idempotent Weaviate reconciliation |
-| `cli/` and `adapters/agent/` | CLI, HTTP, and read-only MCP adapters |
+| `app.py` | the only runtime composition root (probe, capability plan, lifecycle) |
+| `wire.py` | the single public model id `healthcare-rag-v1` |
+| `config.py` / `diagnostics.py` | typed settings / content-free health payload |
+| `history.py` | bounded, gitignored local CLI session history |
+| `ingestion.py` | optional Docling ingestion for the canonical corpus |
+| `cli.py`, `http.py`, `mcp.py` | CLI, loopback HTTP, and read-only MCP transports |
 
 ## Interfaces
 
-- CLI: `healthcare-rag ask|doctor|index|serve|eval|models`.
+- CLI: `healthcare-rag ask|chat|doctor|history|index|ingest|serve|models`.
+  Evaluation is a separate entrypoint: `healthcare-rag-eval
+  run|compare-query-planning|verify-baseline|eval-accept|validate|schema|compare`.
 - HTTP: loopback `/livez`, `/healthz`, `/v1/models`, and
   `/v1/chat/completions`; the transport serves exactly the public model id
   `healthcare-rag-v1` and rejects every other id; one response per request,
@@ -99,7 +105,12 @@ faces over the product authority, never a second policy engine.
 
 ## Privacy
 
-The application is stateless. Logs and diagnostics include correlation IDs,
-stage/reason codes, durations, fingerprints, model identities, and counts —
-never raw queries, prompts, evidence text, provider output, or credentials.
-All published ports are loopback only.
+HTTP and MCP transports are stateless. The interactive CLI may keep a bounded,
+gitignored local history (`.local/history`, at most 10 exchanges / 20 turns of
+at most 1000 characters each) of safe factual turns only; urgent, identifying,
+prompt-extraction, and personal-medication turns are never written, and
+`healthcare-rag history list|clear` manages sessions. Prior assistant messages
+are never treated as monograph evidence. Logs and diagnostics include
+correlation IDs, stage/reason codes, durations, fingerprints, model
+identities, and counts — never raw queries, prompts, evidence text, provider
+output, or credentials. All published ports are loopback only.

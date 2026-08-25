@@ -122,15 +122,21 @@ clinical question.
   prose can never be serialized.
 - Raw health queries, answers, prompts, evidence, identifiers, and secrets
   are never logged (sanitized metadata only).
-- No conversation state and nothing persisted: a refusal or urgent outcome
-  leaves no trace and no memory.
+- Refusal, urgent, and non-answer outcomes leave no trace and no memory. HTTP
+  and MCP transports are stateless. The interactive CLI may keep a bounded,
+  gitignored local history (`.local/history`, at most 10 exchanges / 20 turns
+  of at most 1000 characters each) of safe factual turns only; urgent,
+  identifying, prompt-extraction, and personal-medication turns are never
+  written, and `healthcare-rag history list|clear` manages sessions. Prior
+  assistant messages are never treated as monograph evidence.
 
-## Non-blocking semantic stage
+## Deterministic policy only
 
-Where the semantic intent stage is enabled, it is **non-blocking and
-downward-only**: it runs only on a deterministic answer and can only lower
-authority (to urgent redirect, refuse, or abstain), never upgrade it. A
-missing or degraded semantic stage cannot turn a refusal into an answer.
+The policy is fully deterministic: reviewed, precedence-ordered rules handle
+urgent, identifying, prompt-extraction, personal-medication, and
+product-routing cases before search. There is no semantic intent stage and no
+intent classifier — a missing or degraded model can never change an outcome,
+and retrieval and generation can only reduce authority, never add it.
 
 ## Known limits (fail-closed and fail-open trade-offs)
 
@@ -164,3 +170,6 @@ missing or degraded semantic stage cannot turn a refusal into an answer.
   the constructions do not cover is not enumerated. The product-safety
   reviewer adjudicates boundary disputes, preferring the safer outcome
   where a reviewed construction matches.
+- Prior assistant messages are never treated as monograph evidence: only the
+  shipped monographs are evidence, and only exact validated spans from them
+  may support an answer.

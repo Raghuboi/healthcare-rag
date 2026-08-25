@@ -18,7 +18,7 @@
 ## Evidence
 
 - [ ] Exact commands run, with exit codes and outputs:
-- [ ] `make check` green at this commit
+- [ ] Offline gate green at this commit: `uv run ruff format --check healthcare_rag tests`, `uv run ruff check healthcare_rag tests`, `uv run mypy healthcare_rag`, `uv run pytest -q`, `uv run healthcare-rag-eval run --suite all --backend bm25 --output artifacts/evals/latest`, `uv run healthcare-rag-eval verify-baseline`
 - [ ] Focused tests/evals run:
 - [ ] Before/after eval or baseline report, if behavior changed:
 

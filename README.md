@@ -133,18 +133,26 @@ strictly below the total request deadline.
 ## Evaluation and quality gates
 
 ```bash
-make check-fast       # formatting, imports, lint, types, focused tests
-make check            # full 246-test suite, evals, baseline, mutation, privacy
-make check-live       # real Weaviate index, live tests, HTTP rehearsal
-make package-smoke    # wheel build + isolated installed CLI
-make release-check    # complete release gate on a clean tree
-make audit            # explicit network-dependent dependency audit
+uv run ruff format --check healthcare_rag tests
+uv run ruff check healthcare_rag tests
+uv run mypy healthcare_rag
+uv run pytest -q                        # <FROZEN_TEST_COUNT> tests: <FROZEN_PASS> pass + <FROZEN_OPTIN_SKIP> opt-in live skip (freeze-verified)
+uv run healthcare-rag-eval run --suite all --backend bm25 --output artifacts/evals/latest
+uv run healthcare-rag-eval compare-query-planning --output artifacts/evals/query-planning
+uv run healthcare-rag-eval verify-baseline
 ```
 
-The reviewed behavior, retrieval, grounding, and failure datasets live under
-`evals/`. Blind holdouts are frozen and never tuned. `evals/baseline.json`
-locks dataset, evaluator, corpus, and accepted-result fingerprints; quality
-thresholds are never weakened to obtain a green run. Fresh measured results
+The offline gate is formatting, lint, types, the full test suite, the eval run,
+query-planning comparison, and accepted-baseline verification. The live tier
+(`WEAVIATE_LIVE_TESTS=1 uv run pytest -q tests/integration/test_weaviate_live.py
+tests/integration/test_resilience_live.py` against a rebuilt index) exercises
+the real stack. Wheel build/smoke and the release gate are separate release
+commands.
+
+The reviewed behavior, retrieval, grounding, and failure datasets are frozen
+evidence; `evals/baseline.json` locks dataset, evaluator, corpus, and
+accepted-result fingerprints. Quality thresholds are never weakened to obtain
+a green run. Blind holdouts are never tuned. Fresh measured results
 and limitations are documented in `docs/evaluation.md`.
 
 ## Repository map
@@ -152,13 +160,17 @@ and limitations are documented in `docs/evaluation.md`.
 - `healthcare_rag/` — policy, retrieval, reranking, generation, validation,
   transports, and one composition root.
 - `data/` — canonical manifest, 518 chunks, and three source monographs.
-- `evals/` — reviewed datasets, runner, gates, and accepted baseline.
 - `tests/` — compact unit/integration/mutation proof.
-- `demo/` — frozen queries and deterministic rehearsal runner.
 - `docs/` — architecture, operations, safety, evaluation, and four ADRs.
 
-No conversation state is retained. Diagnostics and logs contain metadata only,
-never raw queries, prompts, evidence text, provider output, or credentials.
+HTTP and MCP transports are stateless. The interactive CLI (`chat`) may keep a
+bounded, gitignored local history (`.local/history`, at most 10 exchanges /
+20 turns of at most 1000 characters each) of safe factual turns only; urgent,
+identifying, prompt-extraction, and personal-medication turns are never
+written, and `healthcare-rag history list|clear` manages sessions. Prior
+assistant messages are never treated as monograph evidence. Diagnostics and
+logs contain metadata only, never raw queries, prompts, evidence text, provider
+output, or credentials.
 
 ## Documentation
 
@@ -166,6 +178,4 @@ never raw queries, prompts, evidence text, provider output, or credentials.
 - [`docs/operations.md`](docs/operations.md)
 - [`docs/evaluation.md`](docs/evaluation.md)
 - [`docs/safety.md`](docs/safety.md)
-- [`docs/adr/README.md`](docs/adr/README.md)
-- [`demo/README.md`](demo/README.md)
 - [`AGENTS.md`](AGENTS.md)
