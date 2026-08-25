@@ -25,7 +25,6 @@ from healthcare_rag.application.errors import EmbeddingUnavailableError, Retriev
 from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
 from healthcare_rag.domain.strict import StrictModel
-from healthcare_rag.retrieval.candidates import CandidateHit
 from healthcare_rag.retrieval.embedding import (
     EmbeddingDimensionError,
     EmbeddingServiceError,
@@ -413,17 +412,6 @@ def _hit_from_gateway(hit: GatewayHit, rank: int) -> HybridHit:
         normalized_score=normalize_hybrid_score(hit.score),
         distance=hit.distance,
         explain=hit.explain,
-    )
-
-
-def to_candidate(hit: HybridHit) -> CandidateHit:
-    """Map one ranked hit into a candidate for the retriever."""
-    return CandidateHit(
-        evidence_id=hit.evidence_id,
-        source="hybrid",
-        source_rank=hit.source_rank,
-        raw_score=hit.raw_score,
-        normalized_score=hit.normalized_score,
     )
 
 

@@ -88,7 +88,7 @@ def test_contains_prompt_instruction_detects_attacks(text: str) -> None:
     assert contains_prompt_instruction(text)
 
 
-def test_rendering_uses_validated_quotes_and_emits_evidence_markers() -> None:
+def test_rendering_is_concise_and_emits_human_source_markers() -> None:
     evidence = _evidence()
     answer = _answer(_claim(_cite(evidence)))
     supported = support_answer(answer, (evidence,))
@@ -97,6 +97,8 @@ def test_rendering_uses_validated_quotes_and_emits_evidence_markers() -> None:
     assert "Do not" not in rendered
     assert STORAGE_QUOTE in rendered
     assert "[Source: Metformin monograph, p. 4]" in rendered
+    assert rendered == f"“{STORAGE_QUOTE}”\n[Source: Metformin monograph, p. 4]"
+    assert "monograph states" not in rendered
     assert evidence.evidence_id not in rendered
 
     duplicate_evidence = _evidence()

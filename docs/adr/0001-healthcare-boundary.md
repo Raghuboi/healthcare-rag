@@ -36,6 +36,19 @@ product-routing cases before search. There is no semantic intent stage and no
 intent classifier; retrieval and generation can only reduce authority, never
 add it.
 
+Safety rules inspect bounded prior user context so urgent and personalized
+context cannot be escaped with a follow-up. Product routing evaluates the
+current turn and carries a prior product forward only for explicit
+referential follow-ups; a complete new topic never inherits old evidence.
+Person-anchored self-harm intent is an urgent event, while an impersonal
+source-framed concept question is not.
+
+Known unsupported products stop before search even when the same request also
+names a supported product; there is no implicit partial-answer contract. The
+narrow exception is an explicit factual interaction question, which may quote
+the supported product's own monograph without claiming coverage of the other
+product.
+
 ## Consequences
 
 - The tool does not diagnose, select treatment, recommend starting or

@@ -16,11 +16,17 @@ from healthcare_rag.ingestion import tokenize
 from healthcare_rag.retrieval import ranking, rewriting
 from healthcare_rag.retrieval.candidates import CandidateHit
 from healthcare_rag.retrieval.embedding import TEIEmbedder
-from healthcare_rag.retrieval.index import LocalCorpusIndex, load_local_corpus
 from healthcare_rag.retrieval.indexing import WeaviateUnavailableError
-from healthcare_rag.retrieval.lexical import PlannedBM25Retriever, bm25_score, rank
-from healthcare_rag.retrieval.models import ProductStats, TokenizedDocument
 from healthcare_rag.retrieval.weaviate import _retry_transient
+from tests.evaluation.bm25 import (
+    LocalCorpusIndex,
+    PlannedBM25Retriever,
+    ProductStats,
+    TokenizedDocument,
+    bm25_score,
+    load_corpus_index,
+    rank,
+)
 from tests.fixtures import FakeRetriever, build_synthetic_corpus
 
 
@@ -136,7 +142,7 @@ def test_rrf_matches_hand_calculation_and_weights() -> None:
 @pytest.mark.asyncio
 async def test_planned_retriever_returns_canonical_bounded_evidence(tmp_path: Path) -> None:
     paths = build_synthetic_corpus(tmp_path)
-    index = load_local_corpus(paths.data_dir, paths.docs_dir)
+    _, index = load_corpus_index(paths.data_dir, paths.docs_dir)
     evidence = await PlannedBM25Retriever(index, limit=4).retrieve("storage", (Product.LIPITOR,))
     assert evidence and len(evidence) <= 4
     assert len({item.evidence_id for item in evidence}) == len(evidence)

@@ -1,23 +1,23 @@
-"""Single owner of the Weaviate index schema, the index-admin SDK gateway, the index
-manager (manifest, embed, upsert, prune, reconcile, verify), and the
-`healthcare-rag index` command. The embedding identity constants and the HTTP
-embedding client live in `retrieval/embedding.py`
-(read lazily to keep the import graph acyclic).
+"""Single owner of the Weaviate index schema, the index-admin SDK gateway, the
+index manager (manifest, embed, upsert, prune, reconcile, verify), and the
+`healthcare-rag index` command. Embedding identity constants and the HTTP
+embedding client live in `retrieval/embedding.py` (lazy imports keep the
+import graph acyclic).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import logging
 import sys
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 from uuid import UUID
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 from weaviate import WeaviateClient
 from weaviate.collections import Collection
 from weaviate.collections.classes.config import (
@@ -81,11 +81,9 @@ _PROPERTY_NAMES = (
     "contextualized",
 )
 
-#: The two supported index build modes. ``hybrid`` is the strict reference
-#: path (embedding identity + complete vector coverage verified in the
-#: manifest); ``lexical`` builds the sparse-only Weaviate BM25 index with no
-#: vectors and no embedding contract. A manifest's mode is immutable and the
-#: reconcile/verify paths dispatch on it — a run never switches modes.
+#: Build modes: ``hybrid`` pins embedding identity + complete vector coverage;
+#: ``lexical`` builds the sparse-only BM25 index with no vectors. A manifest's
+#: mode is immutable — a run never switches modes.
 IndexMode = Literal["lexical", "hybrid"]
 
 
@@ -110,10 +108,6 @@ class WeaviateAuthError(WeaviateIndexError):
 
 class WeaviateSchemaError(WeaviateIndexError):
     """The collection is missing or its schema does not match the canonical schema."""
-
-
-class StaleIndexError(WeaviateIndexError):
-    """The live index disagrees with the manifest (count/fingerprint drift)."""
 
 
 class ManifestMismatchError(WeaviateIndexError):
@@ -260,7 +254,6 @@ class WeaviateIndexManifest(StrictModel):
     corpus_fingerprint: str = Field(min_length=64, max_length=64)
     index_fingerprint: str = Field(min_length=64, max_length=64)
     schema_hash: str = Field(min_length=64, max_length=64)
-    evidence_ids: tuple[str, ...]
     object_count: int = Field(ge=0)
     products: dict[str, int]
     embedding: EmbeddingManifest | None = None
@@ -284,22 +277,16 @@ class WeaviateIndexManifest(StrictModel):
 
     def verify_self(self) -> None:
         """Fail closed on an internally inconsistent manifest."""
-        if self.object_count != len(self.evidence_ids):
-            raise ManifestMismatchError(
-                "index manifest object_count disagrees with its evidence list"
-            )
         if sum(self.products.values()) != self.object_count:
             raise ManifestMismatchError(
                 "index manifest per-product counts disagree with object_count"
             )
-        if len(set(self.evidence_ids)) != len(self.evidence_ids):
-            raise ManifestMismatchError("index manifest evidence ids are not unique")
         if self.schema_hash != MonographEvidenceSchema().hash:
             raise ManifestMismatchError("index manifest schema hash is stale")
-        if self.mode == "hybrid" and self.embedding is None:
-            raise ManifestMismatchError("hybrid index manifest lacks its embedding identity")
-        if self.mode == "lexical" and self.embedding is not None:
-            raise ManifestMismatchError("lexical index manifest carries an embedding identity")
+        if (self.mode == "hybrid") != (self.embedding is not None):
+            raise ManifestMismatchError(
+                "index manifest embedding identity disagrees with its declared mode"
+            )
 
     @property
     def fingerprint(self) -> str:
@@ -407,16 +394,13 @@ def embed_corpus(
 def build_manifest(
     records: Sequence[ChunkRecord],
     corpus_manifest: CorpusManifest,
-    schema: MonographEvidenceSchema,
     vectors: Sequence[Sequence[float]],
     *,
     mode: IndexMode = "hybrid",
 ) -> WeaviateIndexManifest:
     """Build the immutable index manifest for one corpus embedding run."""
     ordered = canonical_record_order(records)
-    counts: dict[str, int] = {}
-    for record in ordered:
-        counts[record.product.value] = counts.get(record.product.value, 0) + 1
+    counts = dict(Counter(record.product.value for record in ordered))
     if mode == "hybrid" and len(vectors) != len(ordered):
         raise ManifestMismatchError("vector count disagrees with canonical record count")
     embedding: EmbeddingManifest | None = None
@@ -448,8 +432,7 @@ def build_manifest(
         mode=mode,
         corpus_fingerprint=corpus_manifest.corpus_fingerprint,
         index_fingerprint=corpus_manifest.index_fingerprint.digest,
-        schema_hash=schema.hash,
-        evidence_ids=tuple(record.chunk_id for record in ordered),
+        schema_hash=MonographEvidenceSchema().hash,
         object_count=len(ordered),
         products=counts,
         embedding=embedding,
@@ -467,8 +450,6 @@ def write_index_manifest(path: Path, manifest: WeaviateIndexManifest) -> None:
 
 def load_index_manifest(path: Path) -> WeaviateIndexManifest:
     """Load and strictly validate an index manifest; typed failure otherwise."""
-    from pydantic import ValidationError
-
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError as error:
@@ -507,6 +488,15 @@ def _translate_sdk_error(error: Exception) -> WeaviateIndexError:
     if isinstance(error, (WeaviateConnectionError, WeaviateBaseError, OSError, TimeoutError)):
         return WeaviateUnavailableError("weaviate service is unreachable")
     raise error
+
+
+def _validate_vectors(vectors: Sequence[Sequence[float]], *, dimension: int, context: str) -> None:
+    """Fail closed unless every vector matches the pinned dimension and is finite."""
+    for vector in vectors:
+        try:
+            validate_embedding_vector(vector, dimension=dimension, normalize_embeddings=False)
+        except EmbeddingVectorError as error:
+            raise ManifestMismatchError(f"{context}: {error}") from error
 
 
 class SdkIndexGateway:
@@ -622,21 +612,10 @@ class SdkIndexGateway:
 class WeaviateIndexManager:
     """Reconcile operations over the gateway protocol."""
 
-    def __init__(
-        self,
-        config: WeaviateIndexConfig,
-        gateway: WeaviateGateway,
-        embedder: TEIEmbedder,
-    ) -> None:
+    def __init__(self, config: WeaviateIndexConfig, gateway: WeaviateGateway) -> None:
         self._config = config
         self._gateway = gateway
-        self._embedder = embedder
         self._schema = MonographEvidenceSchema()
-
-    @property
-    def gateway(self) -> WeaviateGateway:
-        """The live gateway this manager operates on (test wiring)."""
-        return self._gateway
 
     def close(self) -> None:
         """Close the gateway (idempotent; the CLI owns the manager)."""
@@ -685,76 +664,79 @@ class WeaviateIndexManager:
             ]
             self._gateway.upsert_objects(objects)
 
-    def _prune(self, manifest: WeaviateIndexManifest) -> int:
-        """Delete objects whose evidence IDs (or UUIDs) are not canonical."""
-        manifest_ids = set(manifest.evidence_ids)
+    def _prune(self, records: Sequence[ChunkRecord]) -> int:
+        """Delete live objects whose evidence ID (or UUID) is not canonical."""
+        canonical = {record.chunk_id: evidence_uuid(record.chunk_id) for record in records}
         fetched = self._gateway.fetch_all_objects(include_vectors=False)
         to_delete = [
             obj.uuid
             for obj in fetched
-            if str(obj.properties.get("evidence_id", "")) not in manifest_ids
-            or evidence_uuid(str(obj.properties.get("evidence_id", ""))) != obj.uuid
+            if str(obj.properties.get("evidence_id", "")) not in canonical
+            or canonical[str(obj.properties.get("evidence_id", ""))] != obj.uuid
         ]
         for start in range(0, len(to_delete), 100):
             self._gateway.delete_objects_by_id(to_delete[start : start + 100])
         return len(to_delete)
 
     def _verify(self, manifest: WeaviateIndexManifest, records: Sequence[ChunkRecord]) -> None:
-        """Count + identity verification; typed failure on any mismatch."""
-        count = self._gateway.count_objects()
-        if count != manifest.object_count:
-            raise ManifestMismatchError(
-                f"object count mismatch after reconcile: {count} != {manifest.object_count}"
-            )
+        """Exact-set proof: live objects, UUIDs, and properties must equal the canonical records."""
         fetched = self._gateway.fetch_all_objects(include_vectors=manifest.mode == "hybrid")
-        if len(fetched) != manifest.object_count:
-            raise ManifestMismatchError("fetched object count disagrees with manifest")
-        hybrid = manifest.mode == "hybrid"
-        vectors: dict[str, tuple[float, ...]] = {}
+        canonical: dict[str, ChunkRecord] = {record.chunk_id: record for record in records}
+        seen: set[str] = set()
         properties: dict[str, Mapping[str, WeaviateField]] = {}
         counts: dict[str, int] = {}
-        for obj in fetched:
-            evidence_id = str(obj.properties.get("evidence_id", ""))
-            product = str(obj.properties.get("product", ""))
-            if obj.uuid != evidence_uuid(evidence_id):
-                raise ManifestMismatchError("object UUID does not match its evidence ID")
-            if evidence_id not in manifest.evidence_ids:
-                raise ManifestMismatchError("index contains an evidence ID outside the manifest")
-            if evidence_id in vectors:
-                raise ManifestMismatchError("index contains a duplicate evidence ID")
-            if hybrid:
-                if obj.vector is None:
-                    raise ManifestMismatchError("index object carries no vector")
-                vectors[evidence_id] = obj.vector
-            else:
-                vectors[evidence_id] = ()
-            properties[evidence_id] = obj.properties
-            counts[product] = counts.get(product, 0) + 1
-        if counts != manifest.products:
-            raise ManifestMismatchError("per-product object counts disagree with manifest")
+        hybrid = manifest.mode == "hybrid"
+        dimension = 0
         if hybrid:
             embedding = manifest.embedding
             if embedding is None:
                 raise ManifestMismatchError("hybrid index manifest lacks its embedding identity")
             dimension = embedding.identity.dimension
-            for evidence_id in manifest.evidence_ids:
+        for obj in fetched:
+            evidence_id = str(obj.properties.get("evidence_id", ""))
+            if evidence_id not in canonical:
+                raise ManifestMismatchError(
+                    "index contains an evidence ID outside the canonical corpus"
+                )
+            if evidence_id in seen:
+                raise ManifestMismatchError("index contains a duplicate evidence ID")
+            if obj.uuid != evidence_uuid(evidence_id):
+                raise ManifestMismatchError("object UUID does not match its evidence ID")
+            seen.add(evidence_id)
+            product = str(obj.properties.get("product", ""))
+            counts[product] = counts.get(product, 0) + 1
+            if hybrid:
+                if obj.vector is None:
+                    raise ManifestMismatchError("index object carries no vector")
                 try:
                     validate_embedding_vector(
-                        vectors[evidence_id], dimension=dimension, normalize_embeddings=False
+                        obj.vector, dimension=dimension, normalize_embeddings=False
                     )
                 except EmbeddingVectorError as error:
                     raise ManifestMismatchError(
                         f"index vector fails the pinned embedding contract: {error}"
                     ) from error
-            return
-        # Lexical mode: verify canonical property identity instead of vector
-        # coverage. Retrieval does not request or use stored vectors.
-        canonical_properties = {record.chunk_id: object_properties(record) for record in records}
-        for evidence_id in manifest.evidence_ids:
-            if dict(properties[evidence_id]) != canonical_properties[evidence_id]:
-                raise ManifestMismatchError(
-                    "index object properties disagree with the canonical corpus"
-                )
+            properties[evidence_id] = obj.properties
+        missing = sorted(set(canonical) - seen)
+        if missing:
+            raise ManifestMismatchError(f"index is missing canonical evidence ids: {missing}")
+        count = self._gateway.count_objects()
+        if count != manifest.object_count:
+            raise ManifestMismatchError(
+                f"object count mismatch after reconcile: {count} != {manifest.object_count}"
+            )
+        if len(fetched) != manifest.object_count:
+            raise ManifestMismatchError("fetched object count disagrees with manifest")
+        if counts != manifest.products:
+            raise ManifestMismatchError("per-product object counts disagree with manifest")
+        if not hybrid:
+            # Lexical mode: verify canonical property identity instead of vector
+            # coverage. Retrieval does not request or use stored vectors.
+            for evidence_id, record in canonical.items():
+                if dict(properties[evidence_id]) != object_properties(record):
+                    raise ManifestMismatchError(
+                        "index object properties disagree with the canonical corpus"
+                    )
 
     def reconcile(
         self,
@@ -774,19 +756,14 @@ class WeaviateIndexManager:
             embedding = manifest.embedding
             if embedding is None:
                 raise ManifestMismatchError("hybrid index manifest lacks its embedding identity")
-            dimension = embedding.identity.dimension
-            for vector in vectors:
-                try:
-                    validate_embedding_vector(
-                        vector, dimension=dimension, normalize_embeddings=False
-                    )
-                except EmbeddingVectorError as error:
-                    raise ManifestMismatchError(
-                        f"freshly embedded vectors fail the pinned embedding contract: {error}"
-                    ) from error
+            _validate_vectors(
+                vectors,
+                dimension=embedding.identity.dimension,
+                context="freshly embedded vectors fail the pinned embedding contract",
+            )
         created = self.ensure_schema(replace=reset_collection)
         self._upsert(manifest, records, vectors, should_cancel)
-        pruned = self._prune(manifest) if prune else 0
+        pruned = self._prune(records) if prune else 0
         self._verify(manifest, records)
         return ReconcileReport(
             created_collection=created,
@@ -806,88 +783,55 @@ def load_corpus(data_dir: Path, docs_dir: Path) -> tuple[CorpusManifest, tuple[C
         records = validate_corpus(manifest, data_dir, docs_dir)
     except (ManifestError, OSError) as error:
         raise ManifestMismatchError("canonical corpus is missing, stale, or invalid") from (
-            error.__cause__ if error.__cause__ is not None else error
+            error.__cause__ or error
         )
     return manifest, records
 
 
 # ---------------------------------------------------------------------------
-# One-command public index command: load, create-or-reconcile, upsert/prune,
-# verify. ``healthcare-rag index`` is the single operator command for the
-# Weaviate index (host Python; no app or model containers). One invocation
-# performs mode resolution (auto|lexical|hybrid), corpus load, manifest
-# create-or-reconcile, embed-if-capable, upsert-prune, and count+identity
-# verification; the manifest is written only after verification passes.
-# Typed index failures exit 1, usage/configuration errors exit 2, and
-# interruption exits 130.
+# One-command public index command: mode resolution, corpus load, manifest
+# create-or-reconcile, upsert/prune, count+identity verify; the manifest is
+# written only after verification passes. Exit codes: 1 typed, 2 usage, 130.
 # ---------------------------------------------------------------------------
-
-logger = logging.getLogger("healthcare_rag.retrieval.indexing")
 
 #: Default pinned manifest location (repo-relative).
 DEFAULT_MANIFEST_OUTPUT = Path("artifacts/weaviate-index/manifest.json")
 
-#: Bounded startup probe budget for ``--mode auto``: a short timeout and a
-#: single retry, so an unreachable embedding service never blocks the
-#: lexical fallback for long.
+#: Bounded auto-mode probe budget (short timeout, single retry).
 _AUTO_PROBE_TIMEOUT_SECONDS = 5.0
 _AUTO_PROBE_MAX_RETRIES = 1
 
 
-def _probe_embedding(embedder: TEIEmbedder, base_url: str, expected_model_id: str) -> str | None:
-    """Fail closed unless the embedding service is ready with the pinned model."""
+def _probe_embedding(
+    embedder: TEIEmbedder,
+    expected_model_id: str,
+    *,
+    bounded: bool,
+    base_url: str | None = None,
+) -> str | None:
+    """Verify the embedding service reports the pinned model (bounded or typed)."""
     from healthcare_rag.retrieval.embedding import EmbeddingServiceError
 
     try:
         info = embedder.info()
     except WeaviateIndexError as error:
+        if bounded:
+            return None
         raise EmbeddingServiceError(
             f"embedding service unreachable at {base_url}; start the embedding "
             "service for hybrid indexing or use --mode lexical"
         ) from error
     model_id = str(info.get("model_id", "")) or None
     if model_id != expected_model_id:
+        if bounded:
+            return None
         raise EmbeddingServiceError("embedding service reports an unexpected model identity")
     return model_id
-
-
-def _probe_embedding_bounded(embedder: TEIEmbedder, expected_model_id: str) -> str | None:
-    """Bounded startup capability probe for ``--mode auto`` (never raises)."""
-    try:
-        info = embedder.info()
-    except WeaviateIndexError:
-        return None
-    model_id = str(info.get("model_id", "")) or None
-    if model_id != expected_model_id:
-        return None
-    return model_id
-
-
-def _resolve_manifest(
-    manifest_path: Path,
-    corpus_manifest: CorpusManifest,
-    records: Sequence[ChunkRecord],
-    schema: MonographEvidenceSchema,
-    vectors: Sequence[Sequence[float]],
-    *,
-    mode: IndexMode,
-    reset: bool,
-) -> tuple[WeaviateIndexManifest, bool]:
-    """Reuse the pinned manifest or rebuild it (missing, stale, mode-mismatched, or ``--reset``)."""
-    if manifest_path.is_file() and not reset:
-        manifest = load_index_manifest(manifest_path)
-        if (
-            manifest.corpus_fingerprint == corpus_manifest.corpus_fingerprint
-            and manifest.mode == mode
-        ):
-            return manifest, False
-    return build_manifest(records, corpus_manifest, schema, vectors, mode=mode), True
 
 
 def run_index(
     *,
     mode: IndexMode,
-    embedding_available: bool,
     reset: bool,
     manifest_path: Path,
     config: WeaviateIndexConfig,
@@ -897,34 +841,24 @@ def run_index(
     gateway_factory: Callable[[WeaviateIndexConfig], WeaviateGateway] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> dict[str, object]:
-    """CLI entry: run the one index command (auto/reference/hybrid/lexical)."""
-    if mode == "hybrid" and not embedding_available:
-        from healthcare_rag.retrieval.embedding import EmbeddingServiceError
+    """CLI entry: run the one index command (auto/hybrid/lexical)."""
+    from healthcare_rag.retrieval.embedding import EmbeddingServiceError, TEIEmbedder
 
-        raise EmbeddingServiceError(
-            "hybrid index mode requires a verified embedding service; start the "
-            "embedding service or run with --mode lexical"
-        )
     base_url = config.embedding_base_url
     if mode == "hybrid" and base_url is None:
-        from healthcare_rag.retrieval.embedding import EmbeddingServiceError
-
         raise EmbeddingServiceError(
             "hybrid index mode requires a configured embedding service; "
             "set EMBEDDING_BASE_URL or run with --mode lexical"
         )
     corpus_manifest, records = load_corpus(data_dir, docs_dir)
-    from healthcare_rag.retrieval.embedding import TEIEmbedder
-
-    embedder = TEIEmbedder(
-        # Inert in lexical mode: the embedding service is never contacted.
+    embedder = TEIEmbedder(  # Inert in lexical mode: never contacted.
         base_url or "http://127.0.0.1:8001",
         max_retries=config.max_retries,
         timeout=config.timeout_seconds,
     )
     if mode == "hybrid":
         embedding_model_id = _probe_embedding(
-            embedder, base_url or "http://127.0.0.1:8001", config.embedding_reported_model_id
+            embedder, config.embedding_reported_model_id, bounded=False, base_url=base_url
         )
         vectors = embed_corpus(
             records, embedder, batch_size=config.batch_size, should_cancel=should_cancel
@@ -932,20 +866,22 @@ def run_index(
     else:
         embedding_model_id = None
         vectors = ()
-    manifest, rebuilt = _resolve_manifest(
-        manifest_path,
-        corpus_manifest,
-        records,
-        MonographEvidenceSchema(),
-        vectors,
-        mode=mode,
-        reset=reset,
-    )
+    if manifest_path.is_file() and not reset:
+        # Reuse the pinned manifest only on a matching corpus+mode; otherwise rebuild.
+        pinned = load_index_manifest(manifest_path)
+        if pinned.corpus_fingerprint == corpus_manifest.corpus_fingerprint and pinned.mode == mode:
+            manifest, rebuilt = pinned, False
+        else:
+            manifest = build_manifest(records, corpus_manifest, vectors, mode=mode)
+            rebuilt = True
+    else:
+        manifest = build_manifest(records, corpus_manifest, vectors, mode=mode)
+        rebuilt = True
     if gateway_factory is None:
         from healthcare_rag.retrieval.weaviate import build_gateway
 
         gateway_factory = build_gateway
-    manager = WeaviateIndexManager(config, gateway_factory(config), embedder)
+    manager = WeaviateIndexManager(config, gateway_factory(config))
     try:
         report = manager.reconcile(
             manifest,
@@ -958,13 +894,11 @@ def run_index(
     finally:
         manager.close()
     if rebuilt:
-        # Publish the manifest only after the live collection passed count,
-        # identity, schema, and (hybrid) vector-coverage verification.
+        # Publish only after live count, identity, schema, and vector verification passed.
         write_index_manifest(manifest_path, manifest)
     return {
         "status": "ok",
         "mode": mode,
-        "embedding_available": embedding_available,
         "degradation": degradation,
         "collection": config.collection,
         "created_collection": report.created_collection,
@@ -985,9 +919,11 @@ def run_index(
 
 def _render(payload: dict[str, object]) -> str:
     """Concise human rendering of the verified index state (metadata only)."""
-    raw_products = payload["products"]
-    products_by_key = raw_products if isinstance(raw_products, dict) else {}
-    products = ", ".join(f"{key}={value}" for key, value in sorted(products_by_key.items()))
+    products = (
+        ", ".join(f"{key}={value}" for key, value in sorted(payload["products"].items()))
+        if isinstance(payload["products"], dict)
+        else ""
+    )
     mode = str(payload["mode"])
     coverage_line = (
         f"verified: {payload['verified_count']} "
@@ -1005,7 +941,6 @@ def _render(payload: dict[str, object]) -> str:
         f"index_fingerprint: {payload['index_fingerprint']}",
         f"manifest: {payload['manifest']}",
         f"embedding_model_id: {payload['embedding_model_id']}",
-        f"mode: {mode}",
     ]
     degradation = payload.get("degradation")
     if degradation is not None:
@@ -1013,34 +948,19 @@ def _render(payload: dict[str, object]) -> str:
     return "\n".join(lines)
 
 
-def _emit(payload: dict[str, object], output_format: str) -> None:
-    """Print the payload in the requested format (text default, sorted JSON)."""
-    if output_format == "json":
-        print(json.dumps(payload, indent=2, sort_keys=True))
-    else:
-        print(_render(payload))
-
-
 def build_parser() -> argparse.ArgumentParser:
     """Build the one-command ``index`` parser (``--reset`` rebuilds first)."""
     parser = argparse.ArgumentParser(
         prog="healthcare-rag index",
-        description=(
-            "One-command Weaviate index: load, create-or-reconcile, "
-            "upsert/prune, and count+identity verify the canonical corpus "
-            "in hybrid (semantic) or lexical (BM25) mode."
-        ),
+        description="One-command Weaviate index: load, reconcile, upsert/prune, verify.",
     )
     parser.add_argument(
         "--mode",
         choices=("auto", "lexical", "hybrid"),
         default="auto",
         help=(
-            "index mode: auto (default) probes the embedding service with a "
-            "bounded startup probe and selects hybrid when it is available, "
-            "otherwise lexical; lexical builds the sparse-only BM25 index "
-            "without any embedding service; hybrid requires the embedding "
-            "service and fails closed (exit 1) when it is down or wrong"
+            "index mode: auto probes once and selects hybrid when available, "
+            "otherwise lexical; hybrid fails closed (exit 1) when down or wrong"
         ),
     )
     parser.add_argument(
@@ -1052,10 +972,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--manifest",
         type=Path,
         default=None,
-        help=(
-            "index manifest path (default: $WEAVIATE_INDEX_MANIFEST or "
-            "artifacts/weaviate-index/manifest.json)"
-        ),
+        help="index manifest path (default: $WEAVIATE_INDEX_MANIFEST or the repo default)",
     )
     parser.add_argument(
         "--batch-size",
@@ -1077,67 +994,43 @@ def _index_config(batch_size: int | None, settings: Settings) -> WeaviateIndexCo
     config = settings.build_weaviate_index_config().model_copy(
         update={"timeout_seconds": 60.0, "max_retries": 3}
     )
-    if batch_size is not None:
-        config = config.model_copy(update={"batch_size": batch_size})
-    return config
+    return config if batch_size is None else config.model_copy(update={"batch_size": batch_size})
+
+
+def _auto_mode(config: WeaviateIndexConfig, settings: Settings) -> tuple[IndexMode, str | None]:
+    """Resolve ``--mode auto`` once: hybrid when the probe succeeds, else lexical."""
+    from healthcare_rag.config import REASON_EMBEDDING_UNHEALTHY
+
+    if config.embedding_base_url is None:
+        return "lexical", REASON_EMBEDDING_UNHEALTHY
+    from healthcare_rag.retrieval.embedding import TEIEmbedder
+
+    probe = TEIEmbedder(
+        config.embedding_base_url,
+        max_retries=_AUTO_PROBE_MAX_RETRIES,
+        timeout=_AUTO_PROBE_TIMEOUT_SECONDS,
+    )
+    if _probe_embedding(probe, settings.embedding_reported_model_id, bounded=True) is None:
+        return "lexical", REASON_EMBEDDING_UNHEALTHY
+    return "hybrid", None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the one-command index; 0 = verified, 1 = typed index failure, 2 = usage error."""
-    from healthcare_rag.config import REASON_EMBEDDING_UNHEALTHY, Settings
+    from healthcare_rag.config import Settings
 
     args = build_parser().parse_args(argv)
     settings = Settings()
     config = _index_config(args.batch_size, settings)
-    manifest_path = (
-        args.manifest
-        if args.manifest is not None
-        else (
-            settings.weaviate_index_manifest
-            if settings.weaviate_index_manifest is not None
-            else DEFAULT_MANIFEST_OUTPUT
-        )
-    )
-    if args.mode == "lexical":
-        # Explicit lexical: never contact the embedding service.
-        mode: IndexMode = "lexical"
-        embedding_available = False
-        degradation: str | None = None
-    elif args.mode == "hybrid":
-        # Explicit hybrid: the strict reference path; run_index probes the
-        # service and fails closed (exit 1) when it is down or wrong.
-        mode = "hybrid"
-        embedding_available = True
-        degradation = None
+    manifest_path = args.manifest or settings.weaviate_index_manifest or DEFAULT_MANIFEST_OUTPUT
+    if args.mode == "auto":
+        mode, degradation = _auto_mode(config, settings)
     else:
-        # Auto: one bounded startup probe decides the mode once -- hybrid
-        # when the embedding service is available, otherwise lexical with
-        # the machine-readable degradation reason. No mid-operation switch.
-        # A blank/unset EMBEDDING_BASE_URL selects lexical without probing.
-        if config.embedding_base_url is None:
-            mode = "lexical"
-            embedding_available = False
-            degradation = REASON_EMBEDDING_UNHEALTHY
-        else:
-            from healthcare_rag.retrieval.embedding import TEIEmbedder
-
-            probe = TEIEmbedder(
-                config.embedding_base_url,
-                max_retries=_AUTO_PROBE_MAX_RETRIES,
-                timeout=_AUTO_PROBE_TIMEOUT_SECONDS,
-            )
-            if _probe_embedding_bounded(probe, settings.embedding_reported_model_id) is None:
-                mode = "lexical"
-                embedding_available = False
-                degradation = REASON_EMBEDDING_UNHEALTHY
-            else:
-                mode = "hybrid"
-                embedding_available = True
-                degradation = None
+        mode = "lexical" if args.mode == "lexical" else "hybrid"
+        degradation = None
     try:
         payload = run_index(
             mode=mode,
-            embedding_available=embedding_available,
             degradation=degradation,
             reset=args.reset,
             manifest_path=manifest_path,
@@ -1151,5 +1044,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("error: index operation cancelled", file=sys.stderr)
         return 130
-    _emit(payload, args.format)
+    print(
+        json.dumps(payload, indent=2, sort_keys=True) if args.format == "json" else _render(payload)
+    )
     return 0

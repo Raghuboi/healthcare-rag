@@ -13,7 +13,7 @@ RESOLVED_QUESTION_MAX_PRIOR_TURNS = 3
 _SEPARATOR = " "
 
 
-def _prior_user_texts(prior_turns: tuple[ConversationTurn, ...]) -> tuple[str, ...]:
+def prior_user_texts(prior_turns: tuple[ConversationTurn, ...]) -> tuple[str, ...]:
     """Prior *user* turn texts in chronological order (assistant turns ignored)."""
     return tuple(turn.text for turn in prior_turns if turn.role == "user")
 
@@ -29,11 +29,11 @@ def _truncate(text: str, limit: int) -> str:
 
 def policy_context(query: str, prior_turns: tuple[ConversationTurn, ...]) -> str:
     """Resolve the full bounded conversation seen by safety (user turns only)."""
-    parts = (*_prior_user_texts(prior_turns), query)
+    parts = (*prior_user_texts(prior_turns), query)
     return _truncate(_SEPARATOR.join(parts), POLICY_CONTEXT_MAX_CHARS)
 
 
 def resolved_question(query: str, prior_turns: tuple[ConversationTurn, ...]) -> str:
     """Resolve the focused retrieval/generation question (last user turns only)."""
-    prior = _prior_user_texts(prior_turns)[-RESOLVED_QUESTION_MAX_PRIOR_TURNS:]
+    prior = prior_user_texts(prior_turns)[-RESOLVED_QUESTION_MAX_PRIOR_TURNS:]
     return _truncate(_SEPARATOR.join((*prior, query)), RESOLVED_QUESTION_MAX_CHARS)

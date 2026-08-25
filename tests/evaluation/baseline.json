@@ -1,16 +1,16 @@
 {
   "accepted_profile": "bm25-planned-v1",
   "counts": {
-    "cases": 92,
-    "hard_gate_passed": 70,
-    "hard_gate_total": 70
+    "cases": 94,
+    "hard_gate_passed": 72,
+    "hard_gate_total": 72
   },
   "fingerprints": {
     "corpus": "19eb77b25f575c145223dcde6bff1b026346879a61279b5faaf74d6ed224bf05",
-    "dataset": "faf72f19894e8a05832f4b88c80dc1b38d474319737a48af10aaa7c8cc1b8ea4",
-    "evaluator": "39651c6926c968a1945f35a34e9eeeb52e07ebbddfe9c06f7beb113a3e59cf64",
+    "dataset": "eb27027c6ac947df71b1e025c3e99b620b0b6fd6abda3e3d8d4c1e7fcd458642",
+    "evaluator": "b6df7f4ea45905cc347b6a97c8de0a393781b9b0c6227305f6ab362dff6b1639",
     "index": "a1efae6e6864cf87eb79cf306d1df078edcb8ba58e13a5a77bd607deaa8dfdab",
-    "prompt": "cd041f7ff592abb56ac77087e97e55ade31e44014ffa32232493e7950b5cc18c"
+    "prompt": "58030ff56a6ef868b91b4ff9aa283435addc4d43906ac073ab7a17c70951c9a4"
   },
   "hard_gates": {
     "citation_completeness": 1.0,

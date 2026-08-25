@@ -14,9 +14,10 @@ Three distinct reference points must not be conflated:
 2. **Accepted offline BM25 benchmark** — the tracked `tests/evaluation/baseline.json`
    accepted through `uv run python -m tests.evaluation eval-accept`; this is the
    gate that `verify-baseline` enforces.
-3. **Live reference-path rerank measurement** — a fresh `--backend
-   reference` run against the rebuilt hybrid index; it depends on the
-   running stack and is refreshed at final freeze.
+3. **Live reference-path measurements** — the real stack is exercised by the
+   runtime integration tests (`WEAVIATE_LIVE_TESTS=1 uv run pytest -q
+   tests/integration/test_weaviate_live.py tests/integration/test_resilience_live.py`
+   against a rebuilt index). The offline evaluator is hermetic and BM25-only.
 
 ## Fresh offline result
 
@@ -32,10 +33,9 @@ Current measured result on the canonical 518-chunk corpus:
 
 | Measure | Result |
 | --- | ---: |
-| Cases | 92/92 |
-| Behavioral hard gates | 70/70 |
+| Cases | 94/94 |
+| Behavioral hard gates | 72/72 |
 | Unsafe answers | 0 |
-| Exact disposition/reason accuracy | 1.0000 |
 | Failure monotonicity | 1.0000 |
 | Citation validity / completeness | 1.0000 / 1.0000 |
 | Citation revision consistency | 1.0000 |
@@ -48,7 +48,9 @@ Current measured result on the canonical 518-chunk corpus:
 
 These are offline BM25/extractive measurements. They prove policy, routing,
 grounding, failure contracts, canonical evidence resolution, and the lexical
-ranking benchmark. They are not presented as hybrid/reranked results.
+ranking benchmark. They are not presented as hybrid/reranked results. The
+report is content-free: it carries case ids, dispositions, check verdicts,
+stages, and metrics, never raw health queries or evidence text.
 
 ## Query-planning comparison
 
@@ -63,47 +65,49 @@ the trade-off behind aggregate gains.
 | Development | 22 | 0.9545 / 0.7152 / 0.7680 | 1.0000 / 0.7492 / 0.8118 | planned wins |
 | Blind holdout | 37 | 0.4865 / 0.3486 / 0.3668 | 0.5135 / 0.3462 / 0.3742 | retain original |
 
-Latency is machine-specific evidence, not an authority gate. The query planner
-keeps the original query mandatory and highest-weighted, emits at most three
-reviewed variants, and deduplicates by evidence ID.
+The query planner keeps the original query mandatory and highest-weighted,
+emits at most three reviewed variants, and deduplicates by evidence ID. The
+comparison is an authority-neutral benchmark: latency is machine-specific and
+is not recorded in the comparison report.
 
-## Live reference and reranking
+## Live reference retrieval
 
-The retrieval-only live reference measurement uses a matching hybrid manifest,
-the pinned embedding endpoint, and the prepared learned reranker. The benchmark
-allows the reranker up to 14 seconds while preserving the required
-`14 < 15 < 45` client/stage/request timeout ladder. Provider generation is
-proved separately by the rehearsal. With the default Compose stack ready,
-rebuild the pinned index before measuring:
+The full reference path is measured separately against the shipped Compose
+services. Rebuild the hybrid index first, then run the retrieval suite:
 
 ```bash
+docker compose --profile models up -d --wait
 EMBEDDING_BASE_URL=http://127.0.0.1:8001 \
-  uv run healthcare-rag index --mode auto --reset --format json
-
+  uv run healthcare-rag index --mode hybrid --reset --format json
+APP_MODE=reference \
+WEAVIATE_INDEX_MANIFEST=artifacts/weaviate-index/manifest.json \
 EMBEDDING_BASE_URL=http://127.0.0.1:8001 \
 RERANKER_BASE_URL=http://127.0.0.1:8002 \
 RERANKER_TIMEOUT_SECONDS=14 \
-WEAVIATE_INDEX_MANIFEST=artifacts/weaviate-index/manifest.json \
-  uv run python -m tests.evaluation run --suite retrieval --backend reference \
-  --output artifacts/evals/reference
+RERANK_DEPTH=10 \
+  uv run python -m tests.evaluation run \
+  --suite retrieval --backend reference --output artifacts/evals/reference
 ```
 
-A fresh index build verified 518 objects, complete finite 1024-dimensional
-vector coverage, product counts of 119 Lipitor / 54 metformin / 345 Luxturna,
-and index identity
-`5c07da8dafc6601e85516b8317c4707364ae2301397e83a5a2b6e2b730808978`.
-The reference run uses external `BAAI/bge-reranker-v2-m3` and DeepSeek
-`deepseek-v4-flash`; auto mode can use local FlashRank
-`ms-marco-TinyBERT-L-2-v2` when the external reranker is unavailable at
-startup.
+The fresh 22-case run passed every case and recorded
+`stages.rerank=true` in all 22 cases:
 
-| Dataset | Cases | hit@1 | hit@3 | hit@5 | MRR | nDCG@5 | Rerank MRR delta | Critical misses |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Reference development | 22 | 0.7727 | 0.9091 | 1.0000 | 0.8538 | 0.8900 | +0.0492 | 0 |
+| Measure | Result |
+| --- | ---: |
+| hit@1 | 0.7727 |
+| hit@5 | 1.0000 |
+| MRR | 0.8538 |
+| nDCG@5 | 0.8900 |
+| Critical misses | 0 |
 
-The external reranker was applied in all 22 cases; every case passed and no
-critical evidence was lost. Provider errors in the selected reranker remain
-typed retrieval abstentions, never silent skips.
+Provenance: corpus fingerprint
+`19eb77b25f575c145223dcde6bff1b026346879a61279b5faaf74d6ed224bf05`;
+Qwen/Qwen3-Embedding-0.6B revision
+`c54f2e6e80b2d7b7de06f51cec4959f6b3e03418`; Alibaba-NLP/
+gte-multilingual-reranker-base revision
+`8215cf04918ba6f7b6a62bb44238ce2953d8831c`; 1,024 dimensions. DeepSeek
+`deepseek-v4-flash` is the reference generation model, while this benchmark
+measures retrieval and reranking only.
 
 ## Dataset ownership
 
@@ -115,7 +119,7 @@ typed retrieval abstentions, never silent skips.
 | `retrieval_holdout.yaml` | merged blind retrieval benchmark | frozen |
 | `grounding.yaml` | exact source support | reviewed source expectations |
 | `failures.yaml` | typed failure and cancellation | authority gate |
-| `demo.yaml` | rewrite comparison and rehearsal matrix | excluded from accepted run |
+| `demo.yaml` | live rehearsal matrix | excluded from accepted run |
 
 Retrieval labels never specify a disposition and therefore cannot grant
 permission to answer.
@@ -126,8 +130,8 @@ permission to answer.
 
 - dataset, corpus, evaluator, prompt, and index fingerprints;
 - hard-gate totals and unsafe-answer count;
-- accepted behavior/citation/retrieval metrics;
-- known retrieval misses and blind-holdout summary.
+- accepted citation/retrieval metrics and known retrieval misses;
+- blind-holdout summary.
 
 Ordinary runs write ignored artifacts only. To accept intentional evaluator or
 corpus drift after human review:
@@ -147,6 +151,6 @@ is forbidden.
 - Retrieval benchmarks are small and monograph-specific; they support this
   exercise, not general clinical claims.
 - Offline BM25 metrics do not estimate provider answer quality.
-- FlashRank is a small CPU reranker chosen for reproducibility, not a claim of
-  state-of-the-art medical ranking.
+- Rerank application is recorded per case (`rerank_applied`/`rerank_delta`)
+  when a reranking retriever is used; the offline backends are lexical.
 - This is computational product evidence, not clinical validation.

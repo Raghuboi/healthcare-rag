@@ -27,10 +27,31 @@ uv run healthcare-rag index --mode auto --reset
 uv run healthcare-rag doctor --format json
 ```
 
-`APP_MODE=auto` is the zero-configuration default. With an embedding endpoint it
-builds the hybrid index; without one it builds a Weaviate BM25 index. Local
-FlashRank supplies learned reranking. A generation key is optional: auto uses
-the exact-span extractive generator when none is configured.
+`APP_MODE=auto` is the zero-configuration default. On a clean machine it runs
+Weaviate BM25 with no reranker and exact-span extractive generation. It does not
+download an embedding or reranking model. If optional capabilities were prepared
+or explicitly configured before startup, auto reports and uses them.
+
+Optional local learned reranking is explicit:
+
+```bash
+uv run healthcare-rag models prepare
+# Restart the CLI or server so startup can select prepared FlashRank.
+```
+
+The evaluated reference configuration is also opt-in:
+
+```bash
+docker compose --profile models up -d --wait
+# Configure GENERATION_API_KEY for the documented DeepSeek endpoint/model.
+APP_MODE=reference \
+EMBEDDING_BASE_URL=http://127.0.0.1:8001 \
+RERANKER_BASE_URL=http://127.0.0.1:8002 \
+  uv run healthcare-rag index --mode hybrid --reset --format json
+```
+
+`ask`, `chat`, `doctor`, `index`, and `serve` never download a model as a
+hidden side effect.
 
 Ask directly:
 
@@ -55,6 +76,8 @@ curl -s http://127.0.0.1:8102/v1/chat/completions   -H 'Content-Type: applicatio
 id sent to the configured OpenAI-compatible endpoint — never a wire identity.
 
 The read-only MCP interface is available as `uv run healthcare-rag-mcp`.
+Hermes Desktop can use the primary OpenAI-compatible endpoint directly with
+base URL `http://127.0.0.1:8102/v1` and model `healthcare-rag-v1`.
 
 ## Two startup modes
 
@@ -72,7 +95,7 @@ Start the optional embedding and reranking APIs for reference mode with
 ```env
 APP_MODE=auto
 # GENERATION_API_KEY=...
-# GENERATION_BASE_URL=https://api.openai.com/v1
+# GENERATION_BASE_URL=https://api.deepseek.com/v1
 # RERANKER_BASE_URL=http://127.0.0.1:8002
 # EMBEDDING_BASE_URL=http://127.0.0.1:8001
 ```
@@ -83,24 +106,24 @@ retrieval profiles or compatibility aliases.
 ## Request flow
 
 ```mermaid
-flowchart LR
-    U[CLI / HTTP / MCP] --> P{Deterministic policy}
+flowchart TD
+    U[CLI · Hermes · MCP] --> P{Safety and product routing}
     P -->|urgent, personal, unsupported, ambiguous| N[Typed non-answer]
-    P -->|may answer| Q[Bounded query variants]
-    Q --> W[(Weaviate)]
-    W --> F[BM25 + optional dense fusion]
-    F --> R[Learned reranker]
-    R --> G[Bounded generation]
-    G --> V{Exact source support}
-    V -->|valid| A[Answer + source pointers]
+    P -->|may answer| Q[Original query + bounded variants]
+    Q --> W[Weaviate · BM25 + optional dense]
+    W --> R[Weighted fusion + learned reranking when selected]
+    R --> G[Provider or extractive citation selection]
+    G --> V{Exact source validation}
+    V -->|valid| A[Exact quotation + readable source marker]
     V -->|invalid| X[Abstain]
 ```
 
 The shipped pipeline preserves the useful inherited core: real Canadian
-monographs, Docling-derived canonical chunks, Weaviate, BM25 plus dense hybrid
-retrieval, and generated answers. It adds deterministic authority, bounded
-rank fusion and reranking, exact citation validation, typed failures, and an
-executable evaluation boundary.
+monographs, Docling-derived canonical chunks, Weaviate, semantic retrieval,
+and generated citation selection. In the evaluated reference configuration it
+uses BM25 plus dense retrieval, weighted fusion, learned reranking, DeepSeek,
+and exact source validation. Auto can visibly select simpler backends without
+changing the healthcare or source-trust boundaries.
 
 Luxturna support is intentionally narrow: factual monograph information and
 factual indication only. The application does not interpret genetic results,
@@ -160,7 +183,7 @@ strictly below the total request deadline.
 uv run ruff format --check healthcare_rag tests
 uv run ruff check healthcare_rag tests
 uv run mypy healthcare_rag
-uv run pytest -q                        # 164 collected: 157 pass, 7 opt-in integration skips
+uv run pytest -q
 uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest
 uv run python -m tests.evaluation compare-query-planning --output artifacts/evals/query-planning
 uv run python -m tests.evaluation verify-baseline

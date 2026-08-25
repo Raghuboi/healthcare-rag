@@ -100,7 +100,7 @@ def _source_marker(evidence: Evidence) -> str:
 
 
 def render_supported(supported: SupportedAnswer, evidence: tuple[Evidence, ...]) -> str:
-    """Render validated quotations with human-readable source markers."""
+    """Render concise evidence-first blocks with human-readable source markers."""
     evidence_by_id = {item.evidence_id: item for item in evidence}
     lines: list[str] = []
     for claim in supported.claims:
@@ -111,8 +111,7 @@ def render_supported(supported: SupportedAnswer, evidence: tuple[Evidence, ...])
         except KeyError as error:
             raise ValueError("supported answer references unavailable evidence") from error
         markers = " ".join(dict.fromkeys(_source_marker(item) for item in cited))
-        product = cited[0].product.value.capitalize()
-        lines.append(f"The {product} monograph states:\n\n“{quotes}”\n\n{markers}")
+        lines.append(f"“{quotes}”\n{markers}")
     return "\n\n".join(lines)
 
 

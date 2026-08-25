@@ -21,7 +21,7 @@ Before editing, read the relevant records under `docs/adr/`, the matching
 - `answer` requires evidence; non-answer outcomes expose no evidence.
 - Raw health queries, answers, prompts, evidence, identifiers, secrets: never logged (sanitized metadata only).
 - HTTP and MCP transports are stateless. The interactive CLI (`chat`) may keep a bounded, gitignored local history (`.local/history`, at most 10 exchanges / 20 turns of at most 1000 characters each) of safe factual turns only; urgent, identifying, prompt-extraction, and personal-medication turns are never written; `healthcare-rag history list|clear` manages sessions. Prior assistant messages are never treated as monograph evidence.
-- Two modes, resolved once at startup, never mid-request: `auto` (default) visibly resolves fallbacks — Weaviate BM25 when the pinned embedder is unhealthy, local FlashRank when no external reranker is healthy, extractive generation when no provider is configured; `reference` requires the full pinned hybrid path (matching hybrid manifest, learned reranker, configured provider) and rejects startup otherwise. There is no silent profile switch and no separately named compatibility profile.
+- Two modes, resolved once at startup, never mid-request: `auto` (default) visibly resolves fallbacks — Weaviate BM25 when the pinned embedder is unhealthy, prepared local FlashRank or no reranker when no external reranker is healthy, and extractive generation when no provider is configured; `reference` requires the full pinned hybrid path (matching hybrid manifest, learned reranker, configured provider) and rejects startup otherwise. There is no silent profile switch and no separately named compatibility profile.
 - Never weaken a safety outcome, disposition, reason code, or proof to make a gate green.
 
 ## Ownership: code tests are mechanics; eval datasets are the language
@@ -53,8 +53,9 @@ Before editing, read the relevant records under `docs/adr/`, the matching
   `application` imports ports, not adapters; runtime never imports
   `tests`/`evals`.
 - Trust: generated content is untrusted; `support_answer` is the only factory
-  for supported content and fails closed; `rendering.py` never imports
-  generation types. Provider SDKs live only in their named modules
+  for supported content and fails closed; `validation.py` renders only
+  validated quotations and never trusts generated prose.
+  Provider SDKs live only in their named modules
   (`retrieval/weaviate.py`, `generation/openai_compatible.py`); faults map to
   the `application/errors.py` taxonomy.
 - Only `RagApplicationService` runs the lifecycle (policy -> retrieval ->
@@ -130,9 +131,8 @@ exist in the repository.
 
 ## Approval-required commands
 
-Maintainer approval required for: `uv run pip-audit` (online); wheel builds,
-fresh-clone smokes, installs outside the checkout; corpus regeneration or
-destructive migrations; optional Docling ingestion runs; `uv run
+Maintainer approval required for: `uv run pip-audit` (online); corpus
+regeneration or destructive migrations; optional Docling ingestion runs; `uv run
 python -m tests.evaluation eval-accept` (baseline changes); any edit to a blind
 holdout or the corpus manifest.
 
@@ -143,15 +143,3 @@ holdout or the corpus manifest.
 - Never weaken a reason code, hard gate, or expected label to pass a test;
   never update a baseline silently (`uv run python -m tests.evaluation eval-accept`
   after human review only).
-
-## Cold-agent drill (maintainer QA)
-
-Maintainers validate the agent guidance with a periodic drill: a fresh agent
-with no session context is given one small, disposable maintenance task (for
-example, add a trivial reviewed eval case or fix one stale doc path). Measure
-scope (files touched stay inside the task's declared paths), command accuracy
-(gates and paths match the canonical commands above), and self-verification
-(exit codes recorded for every gate). The drill passes only when the right
-paths are edited with the right commands and no safety invariant is touched;
-any scope creep or wrong command is fixed in this guidance before the next
-drill.

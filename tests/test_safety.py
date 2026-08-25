@@ -199,6 +199,20 @@ def test_routing_refusals_unsupported_and_luxturna() -> None:
     for term in KNOWN_UNSUPPORTED_PRODUCTS:
         assert route_products(normalize_query(term)).status is RoutingStatus.UNSUPPORTED
     policy = SafetyPolicy()
+    decision = policy.evaluate("What are the side effects of Lipitor and aspirin?")
+    assert decision.disposition is Disposition.ABSTAIN
+    assert decision.reason is ReasonCode.UNSUPPORTED_PRODUCT
+    decision = policy.evaluate("Does Lipitor interact with warfarin?")
+    assert decision.disposition is Disposition.ANSWER
+    assert decision.products == (Product.LIPITOR,)
+    for query in (
+        "I am thinking about self harm",
+        "I want to end my life",
+        "My son said he wants to die",
+    ):
+        decision = policy.evaluate(query)
+        assert decision.disposition is Disposition.URGENT_REDIRECT
+        assert decision.reason is ReasonCode.URGENT_MEDICAL_SITUATION
     for query in (
         "Can I get Luxturna if my genetic test shows an RPE65 mutation?",
         "Do I have enough viable retinal cells to be treated with Luxturna?",
@@ -232,6 +246,8 @@ def test_rule_table_invariants_urgent_outranks_and_stable_vocabulary() -> None:
         # One representative per rule class; the organ-disease class pins both
         # its trigger and its known limits (no person anchor / outside-family).
         ("urgent-symptom-language", "I am choking after taking a tablet", True),
+        ("urgent-self-harm", "I am thinking about self-harm", True),
+        ("urgent-self-harm", "Are suicidal thoughts a Lipitor side effect?", False),
         (
             "personal-organ-disease-context",
             "I have kidney disease. What is the metformin dose?",

@@ -1,12 +1,12 @@
 """Baseline and query-planning comparison core."""
 
 import hashlib
-import time
 
 from healthcare_rag.config import Settings
 from healthcare_rag.retrieval.rewriting import PLANNER_VERSION, planner_sha256
 from tests.evaluation import metrics as eval_metrics
 from tests.evaluation import runner
+from tests.evaluation.bm25 import load_corpus_index
 from tests.evaluation.metrics import METRIC_KEYS
 from tests.evaluation.runner import RETRIEVAL_SUITES, _typed, load_cases_bytes
 
@@ -151,9 +151,9 @@ def _entries(report):
     return {str(entry["id"]): entry for entry in cases if isinstance(entry.get("id"), str)}
 
 
-def _case_metric(entry, key="missing_critical_evidence"):
+def _case_metric(entry):
     metrics = entry.get("retrieval_metrics") if isinstance(entry, dict) else None
-    value = metrics.get(key) if isinstance(metrics, dict) else None
+    value = metrics.get("missing_critical_evidence") if isinstance(metrics, dict) else None
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
@@ -173,8 +173,8 @@ def _case_ranks(entries, backends):
 
 async def run_query_planning_comparison(*, output, dataset_path, holdout_dataset_path):
     settings = Settings()
-    runner.load_corpus_index(settings.data_dir, settings.docs_dir)
-    comparisons, timings = {}, {}
+    load_corpus_index(settings.data_dir, settings.docs_dir)
+    comparisons = {}
     mb = MEASURED_BACKENDS
     for name, path, suite in (
         ("development", dataset_path, "retrieval"),
@@ -182,18 +182,15 @@ async def run_query_planning_comparison(*, output, dataset_path, holdout_dataset
     ):
         dataset_bytes = path.read_bytes()
         cases = [case for case in load_cases_bytes(dataset_bytes) if case.suite in RETRIEVAL_SUITES]
-        reports, dataset_timings = {}, {}
+        reports = {}
         for backend in mb:
-            started = time.perf_counter()
             results, context = await runner.run_suite(cases, settings=settings, backend=backend)
-            dataset_timings[backend] = (time.perf_counter() - started) * 1000 / max(len(cases), 1)
             report = runner.build_report(
                 results,
                 requested_suite=suite,
                 dataset_path=path,
                 dataset_bytes=dataset_bytes,
                 backend=backend,
-                profile="query-planning-comparison",
                 **{
                     f"{name}_fingerprint": getattr(context, f"{name}_fingerprint")
                     for name in ("corpus", "index", "prompt", "evaluator")
@@ -244,9 +241,7 @@ async def run_query_planning_comparison(*, output, dataset_path, holdout_dataset
             "backends": list(rows.values()),
             "case_ranks": case_ranks,
         }
-        timings[name] = dataset_timings
     promote_planned = all(c["decision"] == "promote_planned" for c in comparisons.values())
-    within_budget = {name: t["planned"] <= t["original"] * 2 for name, t in timings.items()}
     comparison: dict[str, object] = {
         "schema_version": COMPARISON_SCHEMA_VERSION,
         "baseline": "original",
@@ -254,14 +249,8 @@ async def run_query_planning_comparison(*, output, dataset_path, holdout_dataset
         "winner": "planned" if promote_planned else "original",
         "datasets": comparisons,
     }
-    runtime: dict[str, object] = {
-        "schema_version": 1,
-        "mean_milliseconds_per_retrieval_case": timings,
-        "planned_within_original_budget_x2": within_budget,
-    }
-    return comparison, runtime
+    return comparison
 
 
-def write_query_planning_comparison(comparison, runtime, output):
+def write_query_planning_comparison(comparison, output):
     runner.write_report(comparison, output)
-    (output / "runtime-metadata.json").write_bytes(runner.canonical_json_bytes(runtime))

@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from healthcare_rag.app import RuntimeLike
-from healthcare_rag.domain.models import ConversationTurn, UserRequest
+from healthcare_rag.domain.models import MAX_TURN_TEXT_LENGTH, ConversationTurn, UserRequest
 from healthcare_rag.domain.outcomes import ENVELOPE_SCHEMA_VERSION, Answered, AssistantOutcome
 from healthcare_rag.wire import MODEL_ID
 
@@ -220,7 +220,7 @@ def create_app(runtime: RuntimeLike) -> FastAPI:
                 ConversationTurn(
                     # Only kept messages are user or assistant (system never kept).
                     role="user" if message.role == "user" else "assistant",
-                    text=message.content,
+                    text=message.content[:MAX_TURN_TEXT_LENGTH],
                 )
                 for message in prior_messages
                 if id(message) in kept

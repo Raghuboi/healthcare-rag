@@ -40,7 +40,7 @@ from healthcare_rag.generation.prompts import (
 class OpenAIAnswerGenerator:
     """Generate typed claims while leaving validation to trusted application code."""
 
-    def __init__(self, client: AsyncOpenAI, model: str = "gpt-4o-mini") -> None:
+    def __init__(self, client: AsyncOpenAI, model: str) -> None:
         self._client = client
         self._model = model
         self._system_prompt = render_prompt(SYSTEM_PROMPT_ID)

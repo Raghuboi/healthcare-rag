@@ -19,7 +19,7 @@ from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.generation.openai_compatible import OpenAIAnswerGenerator
-from healthcare_rag.retrieval.index import load_local_corpus
+from tests.evaluation.bm25 import load_corpus_index
 
 pytest.importorskip("openai")  # optional generation-openai group
 
@@ -93,7 +93,7 @@ class _FakeClient:
 
 
 def _request() -> Request:
-    return Request("POST", "https://api.openai.com/v1/chat/completions")
+    return Request("POST", "https://api.deepseek.com/v1/chat/completions")
 
 
 _SDK_MAPPING = [
@@ -109,7 +109,9 @@ _SDK_MAPPING = [
 async def test_sdk_fault_maps_and_chains_cause(
     sdk_error: Exception, expected: type[Exception]
 ) -> None:
-    generator = OpenAIAnswerGenerator(_FakeClient(_FakeCompletions(error=sdk_error)))
+    generator = OpenAIAnswerGenerator(
+        _FakeClient(_FakeCompletions(error=sdk_error)), model="deepseek-v4-flash"
+    )
     with pytest.raises(expected) as info:
         await generator.generate("How should Lipitor be stored?", (_evidence(),))
     assert type(info.value.__cause__) is type(sdk_error)
@@ -120,5 +122,5 @@ def test_missing_corpus_file_maps_to_corpus_unavailable(tmp_path: object) -> Non
 
     data_dir = pathlib.Path(str(tmp_path)) / "data"
     with pytest.raises(CorpusUnavailableError) as info:
-        load_local_corpus(data_dir=data_dir, docs_dir=pathlib.Path(str(tmp_path)) / "docs")
+        load_corpus_index(data_dir=data_dir, docs_dir=pathlib.Path(str(tmp_path)) / "docs")
     assert isinstance(info.value.__cause__, OSError)

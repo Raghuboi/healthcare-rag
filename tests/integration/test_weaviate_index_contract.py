@@ -51,10 +51,13 @@ def test_matches_server_detects_extra_property() -> None:
 def test_build_manifest_deterministic_and_verify_self(tmp_path: Path) -> None:
     corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
     vectors = _vectors(records)
-    first = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
-    second = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
+    first = build_manifest(records, corpus_manifest, vectors)
+    second = build_manifest(records, corpus_manifest, vectors)
     assert first.fingerprint == second.fingerprint
     assert first.model_dump() == second.model_dump()
+    # The manifest carries aggregate proof only; the exact canonical ID set is
+    # derived from the corpus records at reconcile time, never duplicated.
+    assert "evidence_ids" not in first.model_dump()
     for update, match in (
         ({"object_count": 99}, "object_count"),
         ({"products": {"lipitor": 2}}, "per-product"),
@@ -62,6 +65,15 @@ def test_build_manifest_deterministic_and_verify_self(tmp_path: Path) -> None:
     ):
         with pytest.raises(ManifestMismatchError, match=match):
             first.model_copy(update=update).verify_self()
+
+
+def test_manifest_rejects_mode_embedding_mismatch(tmp_path: Path) -> None:
+    corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
+    manifest = build_manifest(records, corpus_manifest, _vectors(records))
+    with pytest.raises(ManifestMismatchError, match="embedding identity"):
+        manifest.model_copy(update={"embedding": None}).verify_self()
+    with pytest.raises(ManifestMismatchError, match="embedding identity"):
+        manifest.model_copy(update={"mode": "lexical"}).verify_self()
 
 
 def test_embed_ok_and_auth_error_typed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -77,25 +89,33 @@ def test_embed_ok_and_auth_error_typed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _manager(gateway: FakeGateway, *, batch_size: int = 8) -> WeaviateIndexManager:
-    return WeaviateIndexManager(
-        WeaviateIndexConfig(batch_size=batch_size), gateway, TEIEmbedder("http://127.0.0.1:8001")
-    )
+    return WeaviateIndexManager(WeaviateIndexConfig(batch_size=batch_size), gateway)
 
 
-class _VectorlessGateway(FakeGateway):
-    """A gateway that serves objects without their stored vectors."""
+class _VectorFaultGateway(FakeGateway):
+    def __init__(self, fault: str) -> None:
+        super().__init__()
+        self._fault = fault
 
     def fetch_all_objects(self, *, include_vectors: bool) -> tuple[GatewayObject, ...]:
         fetched = super().fetch_all_objects(include_vectors=include_vectors)
         if not include_vectors:
             return fetched
-        return tuple(GatewayObject(uuid=obj.uuid, properties=obj.properties) for obj in fetched)
+        vectors = {
+            "missing": None,
+            "short": (0.5, 0.5, 0.5),
+            "nan": tuple([float("nan"), *list(unit_vector())[1:]]),
+        }
+        return tuple(
+            GatewayObject(uuid=obj.uuid, properties=obj.properties, vector=vectors[self._fault])
+            for obj in fetched
+        )
 
 
 def test_reconcile_creates_verifies_and_reports_coverage(tmp_path: Path) -> None:
     corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
     vectors = _vectors(records)
-    manifest = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
+    manifest = build_manifest(records, corpus_manifest, vectors)
     gateway = FakeGateway()
     report = _manager(gateway).reconcile(manifest, records, vectors)
     assert report.created_collection is True and report.upserted == 6 and report.pruned == 0
@@ -115,11 +135,7 @@ def test_reconcile_creates_verifies_and_reports_coverage(tmp_path: Path) -> None
 
 def test_reconcile_rejects_invalid_vectors_before_write(tmp_path: Path) -> None:
     corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
-    manifest = build_manifest(
-        records, corpus_manifest, MonographEvidenceSchema(), _vectors(records)
-    )
-    with pytest.raises(ManifestMismatchError, match="dimension"):
-        _manager(FakeGateway()).reconcile(manifest, records, tuple((0.5,) * 3 for _ in records))
+    manifest = build_manifest(records, corpus_manifest, _vectors(records))
     nan_vector = tuple([float("nan"), *list(unit_vector())[1:]])
     with pytest.raises(ManifestMismatchError, match="finite"):
         _manager(FakeGateway()).reconcile(manifest, records, (nan_vector,) * len(records))
@@ -129,18 +145,62 @@ def test_reconcile_rejects_invalid_vectors_before_write(tmp_path: Path) -> None:
     assert fresh_gateway.created_collections == [] and fresh_gateway.objects == {}
 
 
-def test_reconcile_fails_closed_on_incomplete_vector_coverage(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    (("missing", "carries no vector"), ("short", "dimension"), ("nan", "finite")),
+)
+def test_reconcile_fails_closed_on_invalid_stored_vectors(
+    tmp_path: Path, fault: str, message: str
+) -> None:
     corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
     vectors = _vectors(records)
-    manifest = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
-    with pytest.raises(ManifestMismatchError, match="carries no vector"):
-        _manager(_VectorlessGateway()).reconcile(manifest, records, vectors)
+    manifest = build_manifest(records, corpus_manifest, vectors)
+    with pytest.raises(ManifestMismatchError, match=message):
+        _manager(_VectorFaultGateway(fault)).reconcile(manifest, records, vectors)
+
+
+def test_reconcile_verifies_exact_canonical_id_set(tmp_path: Path) -> None:
+    corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
+    vectors = _vectors(records)
+    manifest = build_manifest(records, corpus_manifest, vectors)
+
+    # Unknown ID: an object whose evidence_id is not in the canonical corpus
+    # (prune=False so the tampered object survives to verification).
+    gateway = FakeGateway()
+    manager = _manager(gateway)
+    manager.reconcile(manifest, records, vectors)
+    unknown = "unknown-evidence-id"
+    gateway.objects[evidence_uuid(unknown)] = (
+        {"evidence_id": unknown, "product": "lipitor"},
+        None,
+    )
+    with pytest.raises(ManifestMismatchError, match="outside the canonical corpus"):
+        manager.reconcile(manifest, records, vectors, prune=False)
+
+    # Missing ID: the gateway drops one canonical object during the upsert,
+    # so the live set is strictly smaller than the canonical set.
+    gateway = FakeGateway(drop_upserts=1)
+    with pytest.raises(ManifestMismatchError, match="missing canonical evidence ids"):
+        _manager(gateway).reconcile(manifest, records, vectors)
+
+    # Duplicate ID: a second live object claims the same canonical evidence_id
+    # (prune=False so the duplicate survives to verification).
+    gateway = FakeGateway()
+    manager = _manager(gateway)
+    manager.reconcile(manifest, records, vectors)
+    second_id = records[1].chunk_id
+    gateway.objects[evidence_uuid("tampered-uuid")] = (
+        {"evidence_id": second_id, "product": "lipitor"},
+        None,
+    )
+    with pytest.raises(ManifestMismatchError, match="duplicate evidence ID"):
+        manager.reconcile(manifest, records, vectors, prune=False)
 
 
 def test_reset_recreates_collection_and_corpus_embeds_in_batches(tmp_path: Path) -> None:
     corpus_manifest, records = _records(build_synthetic_corpus(tmp_path))
     vectors = _vectors(records)
-    manifest = build_manifest(records, corpus_manifest, MonographEvidenceSchema(), vectors)
+    manifest = build_manifest(records, corpus_manifest, vectors)
     gateway = FakeGateway()
     manager = _manager(gateway)
     manager.reconcile(manifest, records, vectors)

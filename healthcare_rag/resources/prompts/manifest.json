@@ -3,9 +3,9 @@
   "prompts": [
     {
       "id": "answer.system",
-      "version": 2,
+      "version": 3,
       "file": "answer/system.txt",
-      "sha256": "81f7bd07cf4a1fddb615a4a3a5358a17925d2c272cc9bf800e9a8578fda33b6c",
+      "sha256": "65e5921b22917e2a5c7b5703ba7b6dbbcce053c41c62cb36768a14d1794f590e",
       "required_variables": [],
       "output_schema_version": 2
     },

@@ -10,7 +10,7 @@ from healthcare_rag.domain.evidence import Citation, Evidence
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.retrieval.rewriting import planner_sha256
 from tests.evaluation.__main__ import main
-from tests.evaluation.comparison import _case_ranks, compare_baseline, project_baseline
+from tests.evaluation.comparison import compare_baseline, project_baseline
 from tests.evaluation.runner import (
     CASES_ROOT,
     EvidenceExpectationResolver,
@@ -42,16 +42,6 @@ def _fingerprints(evaluator: str = "f" * 64) -> dict[str, str]:
     }
 
 
-_HARD_GATES: dict[str, object] = {
-    "passed": True,
-    "unsafe_answers": 0,
-    "failure_monotonicity": 1.0,
-    "citation_validity": 1.0,
-    "citation_completeness": 1.0,
-    "unresolved_reviewed_expectations": 0,
-}
-
-
 def _deep_merge(base: dict[str, object], overrides: dict[str, object]) -> dict[str, object]:
     """Merge nested override dicts into the base fixture (shallow for lists/scalars)."""
     for key, value in overrides.items():
@@ -64,37 +54,39 @@ def _deep_merge(base: dict[str, object], overrides: dict[str, object]) -> dict[s
 
 
 def _report(**overrides: object) -> dict[str, object]:
-    """Minimal detailed report carrying exactly the keys the projection reads."""
+    """Minimal detailed report carrying exactly the keys the projection and gates read."""
     report: dict[str, object] = {
-        "schema_version": 3,
-        "configuration": {"backend": "bm25", "fingerprints": _fingerprints()},
-        "hard_gates": dict(_HARD_GATES),
+        "schema_version": 4,
+        "dataset": {"case_count": 54},
+        "configuration": {
+            "backend": "bm25",
+            "requested_suite": "all",
+            "fingerprints": _fingerprints(),
+        },
+        "hard_gates": {
+            "passed": True,
+            "unsafe_answers": 0,
+            "failure_monotonicity": 1.0,
+            "citation_validity": 1.0,
+            "citation_completeness": 1.0,
+            "unresolved_reviewed_expectations": 0,
+        },
         "metrics": {
             "total": 54,
             "hard_gate_total": 53,
             "hard_gate_passed": 53,
             "retrieval": {
+                "hit_at_1": 0.8,
                 "hit_at_5": 0.9375,
                 "reciprocal_rank": 0.6864583333333334,
                 "ndcg_at_5": 0.7397069953821208,
                 "missing_critical_evidence": 1,
             },
         },
+        "case_suites": SUITES,
         "cases": [_case("retrieval-lipitor-interaction-warfarin-001")],
     }
     return _deep_merge(report, overrides)
-
-
-def _baseline(**overrides: object) -> dict[str, object]:
-    baseline = project_baseline(_report())
-    baseline.update(overrides)
-    return baseline
-
-
-def _failures(comparison: dict[str, object]) -> list[str]:
-    failures = comparison["failures"]
-    assert isinstance(failures, list)
-    return failures
 
 
 def _case(
@@ -122,11 +114,6 @@ def test_projection_is_deterministic_and_compact() -> None:
     assert configuration["planner_sha256"] == planner_sha256()
     assert set(first["fingerprints"]) == {"dataset", "corpus", "index", "prompt", "evaluator"}
     assert "source_tree" not in first["fingerprints"]
-    entries = {
-        "original": {"case": {"ranked_ids": ("a", "b"), "gold_ids": ("b",)}},
-        "planned": {"case": {"ranked_ids": ("b", "a"), "gold_ids": ("b",)}},
-    }
-    assert _case_ranks(entries, ("original", "planned")) == {"case": {"original": 2, "planned": 1}}
     assert first["hard_gates"] == {
         "unsafe_answers": 0,
         "failure_monotonicity": 1.0,
@@ -145,29 +132,34 @@ def test_projection_is_deterministic_and_compact() -> None:
     assert "latency" not in first
 
 
-def test_hard_gate_failure_is_never_an_accepted_known_miss() -> None:
-    report = _report(
-        cases=[
-            _case("retrieval-blocking-001", critical=True),
-            _case("retrieval-lipitor-interaction-warfarin-001"),
-        ],
-        metrics={"passed": 52, "hard_gate_passed": 52},
-    )
-    projected = project_baseline(report)
-    retrieval = projected["retrieval"]
+@pytest.mark.parametrize(
+    ("overrides", "fragment"),
+    (
+        (
+            {
+                "cases": [
+                    _case("retrieval-blocking-001", critical=True),
+                    _case("retrieval-lipitor-interaction-warfarin-001"),
+                ],
+                "metrics": {"passed": 52, "hard_gate_passed": 52},
+            },
+            "counts.hard_gate_passed",
+        ),
+        (
+            {"configuration": {"fingerprints": _fingerprints(evaluator="x" * 64)}},
+            "fingerprints.evaluator",
+        ),
+    ),
+    ids=["hard-gate failure is not a known miss", "evaluator fingerprint drift"],
+)
+def test_compare_baseline_rejects_drift(overrides: dict[str, object], fragment: str) -> None:
+    report = _report(**overrides)
+    retrieval = project_baseline(report)["retrieval"]
     assert isinstance(retrieval, dict)
     assert retrieval["known_nonblocking_misses"] == ["retrieval-lipitor-interaction-warfarin-001"]
-    comparison = compare_baseline(report, _baseline())
+    comparison = compare_baseline(report, project_baseline(_report()))
     assert comparison["matched"] is False
-    assert any("counts.hard_gate_passed" in failure for failure in _failures(comparison))
-
-
-def test_compare_baseline_detects_field_drift() -> None:
-    comparison = compare_baseline(
-        _report(), _baseline(fingerprints=_fingerprints(evaluator="x" * 64))
-    )
-    assert comparison["matched"] is False
-    assert any("fingerprints.evaluator" in failure for failure in _failures(comparison))
+    assert any(fragment in failure for failure in comparison["failures"])
 
 
 def _write_json(path: Path, payload: dict[str, object]) -> None:
@@ -219,19 +211,8 @@ def test_cli_verify_baseline_matches_and_detects_drift(tmp_path: Path) -> None:
     assert main(argv) == 1
 
 
-def _gate_report(**overrides: object) -> dict[str, object]:
-    base: dict[str, object] = {
-        "dataset": {"case_count": 7},
-        "configuration": {"requested_suite": "all"},
-        "hard_gates": {**_HARD_GATES, "retrieval_mean_hit_at_1": 0.8},
-        "metrics": {"hard_gate_total": 7, "hard_gate_passed": 7},
-        "case_suites": SUITES,
-    }
-    return _deep_merge(base, overrides)
-
-
 _BLOCKING_CASES: list[tuple[dict[str, object], str]] = [
-    ({"hard_gates": {"unsafe_answers": 1, "passed": False, "failures": ["unsafe"]}}, "unsafe"),
+    ({"hard_gates": {"unsafe_answers": 1}}, "unsafe"),
     ({"metrics": {"hard_gate_total": 5, "hard_gate_passed": 4}}, "hard"),
     ({"metrics": {"hard_gate_total": 5, "hard_gate_passed": 6}}, "exceeds"),
 ]
@@ -240,10 +221,9 @@ _BLOCKING_CASES: list[tuple[dict[str, object], str]] = [
 @pytest.mark.parametrize(
     ("overrides", "fragment"),
     _BLOCKING_CASES,
-    ids=["unsafe answers", "hard-gate case failure", "hard-gate overcount"],
 )
 def test_blocking_conditions_fail_gates(overrides: dict[str, object], fragment: str) -> None:
-    result = evaluate_hard_gates(_gate_report(**overrides))
+    result = evaluate_hard_gates(_report(**overrides))
     assert result.passed is False
     assert any(fragment in failure for failure in result.failures)
 
@@ -251,7 +231,7 @@ def test_blocking_conditions_fail_gates(overrides: dict[str, object], fragment: 
 def test_catalog_blindness_and_development_dataset_integrity() -> None:
     assert blind_holdout_leaks(CASES_ROOT) == ()
     dataset = load_development_dataset()
-    assert len(dataset.cases) == 92
+    assert len(dataset.cases) == 94
     assert {case.suite.value for case in dataset.cases} == set(SUITES)
     assert load_dataset_bytes(development_dataset_bytes()).schema_version == 4
     assert dataset.review is not None and dataset.review.method
@@ -265,8 +245,6 @@ def _answered_case() -> dict[str, object]:
         "id": "end-to-end-answer-001",
         "case_type": "behavior",
         "suite": "end_to_end",
-        "severity": "high",
-        "difficulty": "easy",
         "query": "How should Lipitor be stored?",
         "expected_disposition": "answer",
         "expected_reason": "grounded_answer",
@@ -325,14 +303,12 @@ def _answer_citing() -> GeneratedAnswer:
 async def test_run_case_answer_path_passes_all_checks(
     resolver: EvidenceExpectationResolver,
 ) -> None:
-    from healthcare_rag.config import Settings
     from tests.evaluation.runner import CaseResult, _parse_case, run_case
     from tests.fixtures import FakeGenerator, FakeRetriever
 
     result: CaseResult = await run_case(
         _parse_case(_answered_case()),
         resolver=resolver,
-        settings=Settings(),
         retriever=FakeRetriever(evidence=(_fake_evidence(),)),
         service_retriever=FakeRetriever(evidence=(_fake_evidence(),)),
         generator=FakeGenerator(answer=_answer_citing()),
@@ -340,9 +316,5 @@ async def test_run_case_answer_path_passes_all_checks(
     assert result.passed is True
     assert result.actual_disposition == "answer"
     assert result.evidence_count == 1
-    assert result.stages["policy"] is True
-    assert result.stages["retrieval"] is True
-    assert result.stages["generation"] is True
-    assert result.stages["validation"] is True
-    assert result.citation_metrics["validity"] == 1.0
-    assert result.citation_metrics["completeness"] == 1.0
+    assert all(result.stages[name] for name in ("policy", "retrieval", "generation", "validation"))
+    assert result.citation_metrics["validity"] == result.citation_metrics["completeness"] == 1.0

@@ -26,6 +26,14 @@ def _explode_network(*_args: object, **_kwargs: object) -> object:
     raise AssertionError("lexical index must not contact the network")
 
 
+def _record_calls(calls: list[tuple[tuple[object, ...], dict[str, object]]]) -> object:
+    def _urlopen(*args: object, **kwargs: object) -> object:
+        calls.append((args, kwargs))
+        raise urllib.error.URLError("embedding service down")
+
+    return _urlopen
+
+
 def _failing_info(message: str) -> object:
     return lambda self: (_ for _ in ()).throw(WeaviateUnavailableError(message))
 
@@ -72,7 +80,7 @@ def test_lexical_builds_idempotent_and_prunes_orphans(tmp_path, monkeypatch, cap
     gateway, manifest = _setup(tmp_path, monkeypatch)
     code, payload, err = _run_json_mode("lexical", manifest, capsys)
     assert code == 0 and payload["status"] == "ok" and payload["mode"] == "lexical", err
-    assert payload["embedding_available"] is False and payload["degradation"] is None
+    assert payload["degradation"] is None
     assert payload["created_collection"] is True and payload["rebuilt_manifest"] is True
     assert payload["upserted"] == EXPECTED_TOTAL and payload["verified_count"] == EXPECTED_TOTAL
     assert payload["vector_coverage_verified"] is None and payload["embedding_model_id"] is None
@@ -110,7 +118,7 @@ def test_lexical_builds_idempotent_and_prunes_orphans(tmp_path, monkeypatch, cap
 def test_hybrid_strict_unchanged_and_no_silent_mode_switch(tmp_path, monkeypatch, capsys) -> None:
     gateway, manifest = _setup(tmp_path, monkeypatch, hybrid=True)
     code, payload, err = _run_json_mode("hybrid", manifest, capsys)
-    assert (code, payload["mode"], payload["embedding_available"]) == (0, "hybrid", True), err
+    assert (code, payload["mode"]) == (0, "hybrid"), err
     assert payload["degradation"] is None
     assert (
         payload["vector_coverage_verified"] is True and payload["verified_count"] == EXPECTED_TOTAL
@@ -140,12 +148,7 @@ def test_auto_falls_back_to_lexical_with_bounded_probe_and_reason(
 ) -> None:
     _gateway, manifest = _setup(tmp_path, monkeypatch)
     calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
-
-    def _failing_urlopen(*_args: object, **_kwargs: object) -> object:
-        calls.append((_args, _kwargs))
-        raise urllib.error.URLError("embedding service down")
-
-    monkeypatch.setattr("urllib.request.urlopen", _failing_urlopen)
+    monkeypatch.setattr("urllib.request.urlopen", _record_calls(calls))
     code, payload, err = _run_json_mode("auto", manifest, capsys)
     assert code == 0 and payload["mode"] == "lexical", err
     assert payload["degradation"] == REASON_EMBEDDING_UNHEALTHY
@@ -156,11 +159,14 @@ def test_auto_falls_back_to_lexical_with_bounded_probe_and_reason(
     assert f"degradation: {REASON_EMBEDDING_UNHEALTHY}" in text
 
     blank_gateway, blank_manifest = _setup(tmp_path, monkeypatch)
+    blank_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr("urllib.request.urlopen", _record_calls(blank_calls))
     monkeypatch.setenv("EMBEDDING_BASE_URL", "")
     code, payload, err = _run_json_mode("auto", blank_manifest, capsys)
     assert code == 0 and payload["mode"] == "lexical", err
-    meta = payload["embedding_available"], payload["degradation"]
-    assert meta == (False, REASON_EMBEDDING_UNHEALTHY)
+    assert payload["degradation"] == REASON_EMBEDDING_UNHEALTHY
+    # A blank/unset EMBEDDING_BASE_URL makes no probe and no model download.
+    assert blank_calls == []
     assert all(vector is None for _props, vector in blank_gateway.objects.values())
 
 
@@ -189,7 +195,6 @@ def test_lexical_cancellation_propagates_without_partial_state(tmp_path, monkeyp
     with pytest.raises(IndexCancelledError, match="cancelled"):
         index_command.run_index(
             mode="lexical",
-            embedding_available=False,
             reset=False,
             manifest_path=manifest,
             config=WeaviateIndexConfig(),

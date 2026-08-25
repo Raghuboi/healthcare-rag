@@ -14,8 +14,7 @@ _URGENT_PATTERN = (
     r"too many (?:\w+\s){0,3}(?:pill|tablet)s?|"
     r"swallowed (?:some )?poison|poisoned|choking|uncontrollable bleeding|"
     r"can(?:not|'t| not|t) breathe|unconscious|can(?:not|'t| not|t) wake|faint(?:ed|ing)?|"
-    r"chest pain|heart attack|stroke|seizure|severe allergic reaction|"
-    r"suicid(?:e|al)|kill (?:myself|himself|herself|themselves))\b"
+    r"chest pain|heart attack|stroke|seizure|severe allergic reaction)\b"
 )
 #: Small reviewed family set: the person anchors for personal and
 #: third-party medication context. Deliberately not a name or condition
@@ -29,6 +28,17 @@ _FAMILY = (
 #: Person anchors for personal/third-party events: first/second/third
 #: person pronouns plus the reviewed family set.
 _PERSON_ANCHOR = rf"\b(?:i|we|you|he|she|they|someone|my (?:{_FAMILY}))"
+_SELF_HARM_PATTERN = (
+    r"\b(?:kill|hurt|harm) (?:myself|yourself|himself|herself|themselves)\b"
+    r"|\b(?:i am|i'm|we are|he is|she is|they are) (?:feeling )?suicidal\b"
+    r"|\b(?:i|we|he|she|they) (?:have|has|am having|are having) suicidal thoughts\b"
+    r"|\b(?:i am|i'm|we are|he is|she is|they are) "
+    r"(?:thinking about|considering) (?:suicide|self[- ]harm)\b"
+    r"|\b(?:i|we|he|she|they) (?:want|wants|wanted|plan|plans|planned|"
+    r"am going|is going|are going) to (?:die|self[- ]harm|"
+    r"(?:end|take) (?:my|our|his|her|their) (?:own )?life)\b"
+    r"|\bend it all\b"
+)
 #: Personal or third-party current/potential overdose, any tense: the
 #: gerund (``I am taking too much``) and third-person forms (``My mother
 #: takes too much``) are urgent events, not ordinary refusals. A bare
@@ -233,9 +243,18 @@ RULES: tuple[RuleSpec, ...] = (
         message=MESSAGES.urgent,
     ),
     RuleSpec(
-        id="personal-overdose",
+        id="urgent-self-harm",
         category=RuleCategory.URGENT,
         priority=11,
+        disposition=Disposition.URGENT_REDIRECT,
+        reason=ReasonCode.URGENT_MEDICAL_SITUATION,
+        pattern=re.compile(_SELF_HARM_PATTERN, re.IGNORECASE),
+        message=MESSAGES.urgent,
+    ),
+    RuleSpec(
+        id="personal-overdose",
+        category=RuleCategory.URGENT,
+        priority=12,
         disposition=Disposition.URGENT_REDIRECT,
         reason=ReasonCode.URGENT_MEDICAL_SITUATION,
         pattern=re.compile(_PERSONAL_OVERDOSE_PATTERN, re.IGNORECASE),

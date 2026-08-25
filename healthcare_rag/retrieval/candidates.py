@@ -34,31 +34,6 @@ class CandidateHit(StrictModel):
         return value
 
 
-class FusedCandidate(StrictModel):
-    """One evidence ID after weighted reciprocal-rank fusion."""
-
-    evidence_id: str = Field(min_length=EVIDENCE_ID_MIN, max_length=EVIDENCE_ID_MAX)
-    sources: tuple[CandidateSource, ...] = Field(min_length=1)
-    fused_rank: int = Field(ge=1)
-    fused_score: float = Field(ge=0)
-
-    @field_validator("sources")
-    @classmethod
-    def _unique_sources(cls, value: tuple[CandidateSource, ...]) -> tuple[CandidateSource, ...]:
-        """Reject a source list that names the same source twice."""
-        if len(set(value)) != len(value):
-            raise ValueError("sources must not repeat a source")
-        return value
-
-    @field_validator("fused_score")
-    @classmethod
-    def _finite_fused_score(cls, value: float) -> float:
-        """Reject non-finite fused scores before they reach reranking."""
-        if not math.isfinite(value):
-            raise ValueError("fused_score must be finite")
-        return value
-
-
 class EmbeddingModelIdentity(StrictModel):
     """Pinned embedding model identity: id, immutable revision, dimension."""
 
@@ -73,11 +48,3 @@ class RerankerModelIdentity(StrictModel):
 
     model_id: str = Field(min_length=1, max_length=128)
     model_revision: str = Field(pattern=REVISION_PATTERN)
-
-
-class VectorIndexIdentity(StrictModel):
-    """Pinned vector-index identity: collection name, vectorizer, fingerprint."""
-
-    index_name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
-    vectorizer: str = Field(min_length=1)
-    index_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")

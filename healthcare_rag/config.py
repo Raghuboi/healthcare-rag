@@ -293,8 +293,8 @@ class Settings(BaseSettings):
     # when GENERATION_API_KEY is set; the bounded SDK timeout must sit below
     # the generation stage budget).
     generation_api_key: SecretStr | None = None
-    generation_base_url: str | None = None
-    generation_model: str = "gpt-4o-mini"
+    generation_base_url: str | None = "https://api.deepseek.com/v1"
+    generation_model: str = "deepseek-v4-flash"
     generation_timeout_seconds: float = Field(default=20.0, gt=0)
 
     # Weaviate retrieval endpoints (compose stack overrides these).
@@ -325,7 +325,7 @@ class Settings(BaseSettings):
     # Blank/absent env means NOT configured (auto falls back to FlashRank).
     reranker_base_url: str | None = None
     # Bounded client timeout; must sit below the retrieval stage budget.
-    reranker_timeout_seconds: float = Field(default=7.0, gt=0)
+    reranker_timeout_seconds: float = Field(default=14.0, gt=0)
     rerank_depth: int = Field(default=10, gt=0)
     rerank_blend_weight: float = Field(default=0.2, ge=0, le=1)
     flashrank_model: str = DEFAULT_FLASHRANK_MODEL
