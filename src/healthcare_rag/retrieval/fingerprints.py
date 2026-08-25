@@ -40,10 +40,19 @@ def evidence_uuid(evidence_id: str) -> uuid.UUID:
 
 
 def vector_checksum(vectors: Sequence[Sequence[float]]) -> str:
-    """SHA-256 over concatenated float32 little-endian bytes, in order."""
+    """Hash ordered vectors after stable millipoint quantization.
+
+    TEI CPU inference can vary at the float32 least-significant-bit level for
+    identical inputs. Quantizing normalized vectors to signed millipoints
+    preserves meaningful index drift detection while making a rebuild under
+    the same pinned model reproducible.
+    """
     digest = hashlib.sha256()
+    digest.update(b"quantized-int16-millipoint-v1\0")
     for vector in vectors:
-        digest.update(struct.pack(f"<{len(vector)}f", *vector))
+        quantized = tuple(round(value * 1000) for value in vector)
+        digest.update(struct.pack("<I", len(quantized)))
+        digest.update(struct.pack(f"<{len(quantized)}h", *quantized))
     return digest.hexdigest()
 
 
