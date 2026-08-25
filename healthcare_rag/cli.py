@@ -37,6 +37,7 @@ from healthcare_rag.history import (
     SESSION_NAME_RE,
     HistoryEntry,
     append_exchange,
+    bounded_history_text,
     clear_history,
     history_path,
     history_root,
@@ -170,8 +171,8 @@ async def _interactive(
             if no_history:
                 continue
             exchange = (
-                HistoryEntry(role="user", text=query),
-                HistoryEntry(role="assistant", text=response.message),
+                HistoryEntry(role="user", text=bounded_history_text(query)),
+                HistoryEntry(role="assistant", text=bounded_history_text(response.message)),
             )
             if session and _persistable(response):
                 try:

@@ -43,6 +43,11 @@ class HistoryEntry(StrictModel):
     text: str = Field(min_length=1, max_length=MAX_TEXT_LENGTH)
 
 
+def bounded_history_text(value: str) -> str:
+    """Bound one safe turn for persistence without constraining live requests."""
+    return value[:MAX_TEXT_LENGTH]
+
+
 def validate_session_name(name: str) -> str:
     """Validate a session name; raise ``ValueError`` with a content-free reason."""
     if not isinstance(name, str) or SESSION_NAME_RE.fullmatch(name) is None:
