@@ -1,4 +1,4 @@
-"""Opt-in proof of the reviewer-facing live Weaviate BM25 path."""
+"""Opt-in proof of the live Weaviate BM25 path."""
 
 from __future__ import annotations
 

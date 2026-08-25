@@ -13,7 +13,9 @@ shipped monographs; generated prose is never trusted as evidence.
 ## Quickstart
 
 Prerequisites: Git, `uv`, and Docker Compose. The Python application runs on
-the host; only Weaviate runs in Docker. Published ports bind to `127.0.0.1`.
+the host. The default Compose profile runs only Weaviate; the optional
+`models` profile adds embedding and reranking APIs. Published ports bind to
+`127.0.0.1`.
 
 ```bash
 git clone https://github.com/Raghuboi/healthcare-rag.git
@@ -25,7 +27,7 @@ uv run healthcare-rag index --mode auto --reset
 uv run healthcare-rag doctor --format json
 ```
 
-`APP_MODE=auto` is the reviewer-friendly default. With an embedding endpoint it
+`APP_MODE=auto` is the zero-configuration default. With an embedding endpoint it
 builds the hybrid index; without one it builds a Weaviate BM25 index. Local
 FlashRank supplies learned reranking. A generation key is optional: auto uses
 the exact-span extractive generator when none is configured.
@@ -121,7 +123,7 @@ mode-specific verification pass.
 
 ## Source onboarding
 
-Docling is optional and kept out of the default reviewer install:
+Docling is optional and kept out of the default install:
 
 ```bash
 uv sync --locked --group ingest

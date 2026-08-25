@@ -21,7 +21,7 @@ Pre-merge review of safety/application/domain changes for authority order, forbi
   that alters product behavior outside the reviewed cases needs a reviewed
   case (`add-eval-case`), accepted via the review-gated `uv run python -m tests.evaluation eval-accept`.
   Datasets are never tuned against results.
-- The reviewer checks BOTH layers: mechanics tests for the code, and a
+- The review checks BOTH layers: mechanics tests for the code, and a
   reviewed case for any new behavior surface.
 
 ## Checklist

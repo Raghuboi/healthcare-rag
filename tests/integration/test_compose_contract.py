@@ -12,8 +12,12 @@ from tests.fixtures import REPO_ROOT
 
 COMPOSE_PATH = REPO_ROOT / "docker-compose.yml"
 
-#: Every image must be pinned by tag AND digest; no :latest tags.
-_DIGEST_PIN = re.compile(r"^[^@]+@sha256:[0-9a-f]{64}$")
+#: Image references use explicit readable versions, never digests or ``latest``.
+_EXPECTED_IMAGES = {
+    "weaviate": "cr.weaviate.io/semitechnologies/weaviate:1.39.0",
+    "embedding-service": "ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3",
+    "reranker-service": "ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.3",
+}
 
 #: Credential-shaped names must never appear in compose environment entries.
 _CREDENTIAL = re.compile(r"(api[_-]?key|token|password|secret)")
@@ -96,13 +100,16 @@ def test_roster_default_and_profile_gated(compose: dict[str, Any]) -> None:
     assert "healthcare-rag-service" not in services
 
 
-def test_images_and_model_identities_are_pinned(compose: dict[str, Any]) -> None:
-    """No :latest tags; the model services serve the runtime's pinned identities."""
+def test_images_use_version_tags_and_model_identities_are_pinned(
+    compose: dict[str, Any],
+) -> None:
+    """Images use readable version tags; model services retain pinned identities."""
     services = _services(compose)
     for name, service in services.items():
         image = service.get("image")
         assert isinstance(image, str), f"{name} must declare an image"
-        assert _DIGEST_PIN.match(image), f"{name} image is not digest-pinned: {image}"
+        assert image == _EXPECTED_IMAGES[name]
+        assert "@" not in image and not image.endswith(":latest")
     for name, model_id, revision in (
         ("embedding-service", _EMBEDDING_MODEL_ID, _EMBEDDING_REVISION),
         ("reranker-service", _RERANKER_MODEL_ID, _RERANKER_REVISION),

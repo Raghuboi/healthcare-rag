@@ -1,9 +1,9 @@
 ---
 name: rehearse-demo
-description: Run the five-minute reviewer demo rehearsal against the live stack and record PASS/FAIL without fabricating answers.
+description: Run the five-minute live demo rehearsal and record PASS/FAIL without fabricating answers.
 ---
 
-Run the reviewer demo rehearsal against the live stack and record PASS/FAIL without fabricating answers.
+Run the live demo rehearsal and record PASS/FAIL without fabricating answers.
 
 ## Trigger
 
@@ -11,7 +11,7 @@ Run the reviewer demo rehearsal against the live stack and record PASS/FAIL with
 
 ## Prerequisites
 
-- Dependencies synced, the digest-pinned models profile healthy with no pending
+- Dependencies synced, the version-tagged models profile healthy with no pending
   download, and a verified hybrid index: `uv sync --locked`,
   `COMPOSE_PROJECT_NAME=healthcare-rag docker compose --profile models up -d
   --wait`, `uv run healthcare-rag index --mode auto --reset`. The explicit
