@@ -5,7 +5,7 @@
       "id": "answer.system",
       "version": 1,
       "file": "answer/system.txt",
-      "sha256": "d26f0650723a75edc5f3941dbd36fee7766829f28404d98c4dfe7a94f90b6382",
+      "sha256": "4c7d7083e7f8d0617d1e555bcd106b67893ec9414fceb6de110b19c8d776856e",
       "required_variables": [],
       "output_schema_version": 1
     },

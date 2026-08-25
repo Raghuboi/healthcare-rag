@@ -54,7 +54,7 @@ class OpenAIAnswerGenerator:
     async def generate(self, query: str, evidence: tuple[Evidence, ...]) -> GeneratedAnswer:
         """Call the provider and translate known failures to content-free typed errors."""
         try:
-            completion = await self._client.beta.chat.completions.parse(
+            completion = await self._client.chat.completions.create(
                 model=self._model,
                 temperature=0,
                 messages=[
@@ -68,9 +68,19 @@ class OpenAIAnswerGenerator:
                         ),
                     },
                 ],
-                response_format=GeneratedAnswer,
+                # Provider-neutral JSON mode: every OpenAI-compatible endpoint
+                # (including DeepSeek) accepts json_object, while the SDK
+                # json_schema mode is rejected with 400. The strict local
+                # Pydantic parse below is the single authority on structure.
+                response_format={"type": "json_object"},
             )
-            parsed: GeneratedAnswer | None = completion.choices[0].message.parsed
+            choice = completion.choices[0]
+            if choice.finish_reason != "stop":
+                raise ModelOutputInvalidError("model output invalid")
+            content = choice.message.content
+            if not isinstance(content, str) or not content:
+                raise ModelOutputInvalidError("no structured answer returned")
+            parsed = GeneratedAnswer.model_validate_json(content)
         except APITimeoutError as error:
             raise GenerationTimedOutError("generation timed out") from error
         except (AuthenticationError, PermissionDeniedError) as error:
@@ -88,8 +98,6 @@ class OpenAIAnswerGenerator:
             ValidationError,
         ) as error:
             raise ModelOutputInvalidError("model output invalid") from error
-        if parsed is None:
-            raise ModelOutputInvalidError("no structured answer returned")
         return parsed
 
 
