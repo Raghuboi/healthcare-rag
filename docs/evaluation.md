@@ -69,12 +69,22 @@ reviewed variants, and deduplicates by evidence ID.
 
 ## Live reference and reranking
 
-The strict live run uses `APP_MODE=reference`, a matching hybrid manifest,
-pinned embedding endpoint, prepared learned reranker, and configured provider.
-Its command is:
+The retrieval-only live reference measurement uses a matching hybrid manifest,
+the pinned embedding endpoint, and the prepared learned reranker. The benchmark
+allows the reranker up to 14 seconds while preserving the required
+`14 < 15 < 45` client/stage/request timeout ladder. Provider generation is
+proved separately by the rehearsal. With the default Compose stack ready,
+rebuild the pinned index before measuring:
 
 ```bash
-uv run python -m tests.evaluation run --suite retrieval --backend reference \
+EMBEDDING_BASE_URL=http://127.0.0.1:8001 \
+  uv run healthcare-rag index --mode auto --reset --format json
+
+EMBEDDING_BASE_URL=http://127.0.0.1:8001 \
+RERANKER_BASE_URL=http://127.0.0.1:8002 \
+RERANKER_TIMEOUT_SECONDS=14 \
+WEAVIATE_INDEX_MANIFEST=artifacts/weaviate-index/manifest.json \
+  uv run python -m tests.evaluation run --suite retrieval --backend reference \
   --output artifacts/evals/reference
 ```
 
