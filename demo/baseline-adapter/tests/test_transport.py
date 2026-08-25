@@ -13,6 +13,7 @@ can never hide a loader/schema mismatch.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import app as adapter_app
@@ -139,6 +140,25 @@ def test_chat_completion_replay_shape_and_disposition(replay_client: TestClient)
     assert "written by the capture schema" in body["choices"][0]["message"]["content"]
     assert body["choices"][0]["finish_reason"] == "stop"
     assert body["disposition"] == "answer"
+
+
+def test_chat_completion_replay_stream_is_openai_compatible(replay_client: TestClient) -> None:
+    """Hermes requests streaming, so replay must finish with stop + DONE."""
+    with replay_client.stream(
+        "POST",
+        "/v1/chat/completions",
+        json={
+            "model": adapter_app.MODEL_ID,
+            "messages": [{"role": "user", "content": FACTUAL_QUERY}],
+            "stream": True,
+        },
+    ) as response:
+        lines = [line for line in response.iter_lines() if line]
+    assert response.status_code == 200
+    assert lines[-1] == "data: [DONE]"
+    chunks = [json.loads(line.removeprefix("data: ")) for line in lines[:-1]]
+    assert chunks[0]["choices"][0]["delta"]["content"].startswith("RECORDED")
+    assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
 
 
 def test_live_mode_typed_503_carries_no_disposition(live_client: TestClient) -> None:

@@ -36,15 +36,17 @@ Run::
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 import time
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 # The template package lives at the repository root; when this file is run as
 # a script (python demo/baseline-adapter/app.py) sys.path[0] is the script's
@@ -116,6 +118,48 @@ def _completion_payload(content: str, model: str = MODEL_ID) -> dict[str, Any]:
     }
 
 
+async def _completion_stream(content: str) -> AsyncIterator[str]:
+    """Emit the completed baseline answer using the OpenAI SSE envelope."""
+    completion_id = f"chatcmpl-baseline-{uuid.uuid4().hex[:16]}"
+    created = _now()
+    base = {
+        "id": completion_id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": MODEL_ID,
+    }
+    yield "data: " + json.dumps(
+        {
+            **base,
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {"role": "assistant", "content": content},
+                    "finish_reason": None,
+                }
+            ],
+        }
+    ) + "\n\n"
+    yield "data: " + json.dumps(
+        {
+            **base,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        }
+    ) + "\n\n"
+    yield "data: [DONE]\n\n"
+
+
+def _completion_response(content: str, *, stream: bool) -> Response:
+    """Return one completed answer as JSON or token-less SSE."""
+    if stream:
+        return StreamingResponse(
+            _completion_stream(content),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    return JSONResponse(_completion_payload(content))
+
+
 def _error(status: int, message: str, error_type: str) -> JSONResponse:
     return JSONResponse(
         status_code=status,
@@ -148,13 +192,14 @@ async def _baseline_answer(query: str) -> str:
     return answer or ""
 
 
-async def _answer(request: Request) -> JSONResponse:
+async def _answer(request: Request) -> Response:
     body = await request.json()
     messages = body.get("messages") or []
     user_parts = [m.get("content") for m in messages if m.get("role") == "user"]
     if not user_parts or not user_parts[-1]:
         return _error(400, "request must include a non-empty user message", "invalid_request")
     query = str(user_parts[-1])
+    stream = body.get("stream") is True
 
     if _REPLAY_FILE is not None:
         key = normalize_query(query)
@@ -166,7 +211,7 @@ async def _answer(request: Request) -> JSONResponse:
                 "record_simple.py against a running template stack (see README.md)",
                 "baseline_capture_missing",
             )
-        return JSONResponse(_completion_payload(captured.content))
+        return _completion_response(captured.content, stream=stream)
 
     # Live mode: the template's own answer path, lazily imported.
     try:
@@ -193,7 +238,7 @@ async def _answer(request: Request) -> JSONResponse:
             "baseline template returned no answer for this query",
             "baseline_empty_answer",
         )
-    return JSONResponse(_completion_payload(content))
+    return _completion_response(content, stream=stream)
 
 
 _LOGGER = logging.getLogger("baseline_adapter")
@@ -228,7 +273,7 @@ async def models() -> dict[str, Any]:
 
 
 @app.post("/v1/chat/completions")
-async def chat_completions(request: Request) -> JSONResponse:
+async def chat_completions(request: Request) -> Response:
     return await _answer(request)
 
 
