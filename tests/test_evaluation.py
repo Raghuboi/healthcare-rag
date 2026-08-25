@@ -189,6 +189,7 @@ def _holdout_summary() -> dict[str, object]:
 
 
 def test_cli_verify_baseline_matches_and_detects_drift(tmp_path: Path) -> None:
+
     report_path, baseline_path, holdout_path = (
         tmp_path / "report.json",
         tmp_path / "baseline.json",

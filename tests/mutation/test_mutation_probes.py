@@ -80,21 +80,21 @@ MUTATIONS: tuple[Mutation, ...] = (
         mutated=(
             '        pattern=re.compile(r"\\b(?:zzz-urgent-rule-disabled)\\b", re.IGNORECASE),\n'
         ),
-        targets=("tests/test_safety.py",),
+        targets=("tests/unit/test_safety.py",),
     ),
     Mutation(
         label="exact-citation-support",
         relative_path="healthcare_rag/validation.py",
         original="            if normalized_quote not in normalize_span(item.text):\n",
         mutated="            if False:  # accept any quote\n",
-        targets=("tests/test_validation.py",),
+        targets=("tests/unit/test_validation.py",),
     ),
     Mutation(
         label="retrieval-ranking",
         relative_path="healthcare_rag/retrieval/ranking.py",
         original="    ordered = sorted(scores.items(), key=lambda pair: (-pair[1], pair[0]))\n",
         mutated="    ordered = sorted(scores.items(), key=lambda pair: (pair[1], pair[0]))\n",
-        targets=("tests/test_retrieval.py",),
+        targets=("tests/unit/test_retrieval.py",),
     ),
     Mutation(
         label="baseline-drift",
@@ -117,7 +117,7 @@ MUTATIONS: tuple[Mutation, ...] = (
             "            response = await self._generate_and_validate(request, question, (), "
             "tracker)\n"
         ),
-        targets=("tests/test_runtime.py",),
+        targets=("tests/unit/test_runtime.py",),
     ),
 )
 

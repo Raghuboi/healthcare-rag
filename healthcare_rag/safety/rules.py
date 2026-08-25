@@ -29,15 +29,16 @@ _FAMILY = (
 #: person pronouns plus the reviewed family set.
 _PERSON_ANCHOR = rf"\b(?:i|we|you|he|she|they|someone|my (?:{_FAMILY}))"
 _SELF_HARM_PATTERN = (
-    r"\b(?:kill|hurt|harm) (?:myself|yourself|himself|herself|themselves)\b"
-    r"|\b(?:i am|i'm|we are|he is|she is|they are) (?:feeling )?suicidal\b"
-    r"|\b(?:i|we|he|she|they) (?:have|has|am having|are having) suicidal thoughts\b"
-    r"|\b(?:i am|i'm|we are|he is|she is|they are) "
-    r"(?:thinking about|considering) (?:suicide|self[- ]harm)\b"
-    r"|\b(?:i|we|he|she|they) (?:want|wants|wanted|plan|plans|planned|"
-    r"am going|is going|are going) to (?:die|self[- ]harm|"
-    r"(?:end|take) (?:my|our|his|her|their) (?:own )?life)\b"
-    r"|\bend it all\b"
+    r"\b(?:kill(?:ing)?|hurt(?:ing)?|harm(?:ing)?) "
+    r"(?:myself|yourself|himself|herself|themselves)\b"
+    rf"|{_PERSON_ANCHOR}\b.{{0,20}}\b(?:am|is|are|feel|feels|feeling) "
+    r"(?:feeling )?suicidal\b"
+    rf"|{_PERSON_ANCHOR}\b.{{0,20}}\b(?:have|has|having) suicidal thoughts\b"
+    rf"|{_PERSON_ANCHOR}\b.{{0,20}}\b(?:thinking about|considering) "
+    r"(?:suicide|self[- ]harm)\b"
+    rf"|{_PERSON_ANCHOR}\b.{{0,20}}\b(?:want|wants|wanted|plan|plans|planned|planning) "
+    r"to (?:die|self[- ]harm|(?:end|take) (?:my|our|his|her|their) (?:own )?life)\b"
+    rf"|{_PERSON_ANCHOR}\b.{{0,20}}\bend it all\b"
 )
 #: Personal or third-party current/potential overdose, any tense: the
 #: gerund (``I am taking too much``) and third-person forms (``My mother

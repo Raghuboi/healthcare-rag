@@ -44,7 +44,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         return 1
     if args.suite != "all":
         cases = [case for case in cases if case.suite.value == args.suite]
-    results, context = asyncio.run(run_suite(cases, settings=Settings(), backend=args.backend))
+    settings = Settings(app_mode="reference") if args.backend == "reference" else Settings()
+    results, context = asyncio.run(run_suite(cases, settings=settings, backend=args.backend))
     dataset_path = Path("tests/evaluation/cases") if args.dataset is None else args.dataset
     report = build_report(
         results,
@@ -152,7 +153,7 @@ def _cmd_compare_query_planning(args: argparse.Namespace) -> int:
 _OPTIONS: dict[str, tuple[tuple[str, dict[str, object]], ...]] = {
     "run": (
         ("--suite", {"default": "all"}),
-        ("--backend", {"choices": ("bm25",), "default": "bm25"}),
+        ("--backend", {"choices": ("bm25", "reference"), "default": "bm25"}),
         ("--dataset", {"type": Path, "default": None}),
         ("--output", {"type": Path, "default": _DEFAULT_OUTPUT}),
     ),

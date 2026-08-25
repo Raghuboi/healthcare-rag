@@ -52,11 +52,12 @@ _KNOWN_UNSUPPORTED_PRODUCT = _compile_pattern(KNOWN_UNSUPPORTED_PRODUCTS)
 # A supported monograph can be queried for its own exact interaction statement
 # about another medicine. Other mixed supported/unsupported requests abstain;
 # there is no general partial-answer contract.
-_SUPPORTED_INTERACTION = re.compile(r"\binteract(?:s|ed|ing|ion|ions)?\b")
+_SUPPORTED_INTERACTION = re.compile(r"\binteract(?:s|ed|ing|ion|ions)?\b", re.IGNORECASE)
 
 _REFERENTIAL_FOLLOW_UP = re.compile(
     r"\b(?:it|its|they|them|their|this|that|these|those|what about|how about|"
-    r"the (?:drug|medicine|medication|pill|tablet|product|monograph))\b"
+    r"the (?:drug|medicine|medication|pill|tablet|product|monograph))\b",
+    re.IGNORECASE,
 )
 
 

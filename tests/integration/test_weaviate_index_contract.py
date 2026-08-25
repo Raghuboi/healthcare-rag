@@ -55,8 +55,7 @@ def test_build_manifest_deterministic_and_verify_self(tmp_path: Path) -> None:
     second = build_manifest(records, corpus_manifest, vectors)
     assert first.fingerprint == second.fingerprint
     assert first.model_dump() == second.model_dump()
-    # The manifest carries aggregate proof only; the exact canonical ID set is
-    # derived from the corpus records at reconcile time, never duplicated.
+
     assert "evidence_ids" not in first.model_dump()
     for update, match in (
         ({"object_count": 99}, "object_count"),
@@ -164,8 +163,6 @@ def test_reconcile_verifies_exact_canonical_id_set(tmp_path: Path) -> None:
     vectors = _vectors(records)
     manifest = build_manifest(records, corpus_manifest, vectors)
 
-    # Unknown ID: an object whose evidence_id is not in the canonical corpus
-    # (prune=False so the tampered object survives to verification).
     gateway = FakeGateway()
     manager = _manager(gateway)
     manager.reconcile(manifest, records, vectors)
@@ -177,14 +174,10 @@ def test_reconcile_verifies_exact_canonical_id_set(tmp_path: Path) -> None:
     with pytest.raises(ManifestMismatchError, match="outside the canonical corpus"):
         manager.reconcile(manifest, records, vectors, prune=False)
 
-    # Missing ID: the gateway drops one canonical object during the upsert,
-    # so the live set is strictly smaller than the canonical set.
     gateway = FakeGateway(drop_upserts=1)
     with pytest.raises(ManifestMismatchError, match="missing canonical evidence ids"):
         _manager(gateway).reconcile(manifest, records, vectors)
 
-    # Duplicate ID: a second live object claims the same canonical evidence_id
-    # (prune=False so the duplicate survives to verification).
     gateway = FakeGateway()
     manager = _manager(gateway)
     manager.reconcile(manifest, records, vectors)

@@ -94,10 +94,10 @@ The fresh 22-case run passed every case and recorded
 
 | Measure | Result |
 | --- | ---: |
-| hit@1 | 0.7727 |
+| hit@1 | 0.8636 |
 | hit@5 | 1.0000 |
-| MRR | 0.8538 |
-| nDCG@5 | 0.8900 |
+| MRR | 0.9068 |
+| nDCG@5 | 0.9295 |
 | Critical misses | 0 |
 
 Provenance: corpus fingerprint

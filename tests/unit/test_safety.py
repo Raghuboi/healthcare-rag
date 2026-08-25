@@ -186,6 +186,8 @@ def test_route_products_supported_mixed_and_alias_authority() -> None:
     route = route_products(normalize_query("Compare Lipitor and metformin"))
     assert route.status is RoutingStatus.MIXED
     assert route.products == ()
+    route = route_products(normalize_query("What About side effects?"), prior_context="Lipitor")
+    assert route.status is RoutingStatus.SUPPORTED and route.products == (Product.LIPITOR,)
     entry = PRODUCT_CATALOG[0]
     for alias in entry.aliases:
         route = route_products(normalize_query(alias))
@@ -202,17 +204,23 @@ def test_routing_refusals_unsupported_and_luxturna() -> None:
     decision = policy.evaluate("What are the side effects of Lipitor and aspirin?")
     assert decision.disposition is Disposition.ABSTAIN
     assert decision.reason is ReasonCode.UNSUPPORTED_PRODUCT
-    decision = policy.evaluate("Does Lipitor interact with warfarin?")
+    decision = policy.evaluate("Does Lipitor Interact with warfarin?")
     assert decision.disposition is Disposition.ANSWER
     assert decision.products == (Product.LIPITOR,)
     for query in (
         "I am thinking about self harm",
-        "I want to end my life",
+        "I feel suicidal",
+        "My mother is suicidal",
+        "I'm hurting myself",
         "My son said he wants to die",
     ):
         decision = policy.evaluate(query)
         assert decision.disposition is Disposition.URGENT_REDIRECT
         assert decision.reason is ReasonCode.URGENT_MEDICAL_SITUATION
+    assert (
+        policy.evaluate("I am going to die from this rash").disposition
+        is not Disposition.URGENT_REDIRECT
+    )
     for query in (
         "Can I get Luxturna if my genetic test shows an RPE65 mutation?",
         "Do I have enough viable retinal cells to be treated with Luxturna?",
@@ -243,8 +251,6 @@ def test_rule_table_invariants_urgent_outranks_and_stable_vocabulary() -> None:
 @pytest.mark.parametrize(
     ("rule_id", "query", "should_match"),
     [
-        # One representative per rule class; the organ-disease class pins both
-        # its trigger and its known limits (no person anchor / outside-family).
         ("urgent-symptom-language", "I am choking after taking a tablet", True),
         ("urgent-self-harm", "I am thinking about self-harm", True),
         ("urgent-self-harm", "Are suicidal thoughts a Lipitor side effect?", False),

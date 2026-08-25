@@ -1181,29 +1181,76 @@ async def run_suite(
     settings: Settings,
     backend: str = "bm25",
 ) -> tuple[tuple[CaseResult, ...], CorpusContext]:
-    if backend not in {"bm25", "original", "planned"}:
+    if backend not in {"bm25", "reference", "original", "planned"}:
         raise ValueError(f"unsupported backend: {backend}")
     manifest = load_manifest(settings.data_dir / "manifest.json")
     records, index = load_corpus_index(settings.data_dir, settings.docs_dir)
     resolver = EvidenceExpectationResolver(records)
-    retriever = _make_retriever(backend, index, settings, RANK_LIMIT)
-    service_retriever = _make_retriever(backend, index, settings, settings.retrieval_limit)
-    generator = ExtractiveAnswerGenerator()
-    active_revisions = {value: entry.source_revision for value, entry in manifest.products.items()}
-    results = [
-        await run_case(
-            case,
-            resolver=resolver,
-            retriever=retriever,
-            service_retriever=service_retriever,
-            generator=generator,
-            active_revisions=active_revisions,
-        )
-        for case in cases
-    ]
+    owned: list[object] = []
+    try:
+        if backend == "reference":
+            from healthcare_rag import app
+            from healthcare_rag.retrieval import ranking
+
+            if settings.weaviate_index_manifest is None:
+                raise ValueError("backend 'reference' requires WEAVIATE_INDEX_MANIFEST")
+            if settings.reranker_base_url is None:
+                raise ValueError("backend 'reference' requires RERANKER_BASE_URL")
+            client = ranking.HttpRerankClient(
+                settings.reranker_base_url,
+                timeout=settings.reranker_timeout_seconds,
+                max_retries=0,
+            )
+            ranking.verify_reranker_identity(
+                client, ranking.RERANKER_MODEL_ID, ranking.RERANKER_MODEL_REVISION
+            )
+
+            async def reranked(base_limit: int, final_depth: int) -> Retriever:
+                base = await app.build_weaviate_retriever(
+                    settings, limit=base_limit, corpus_fingerprint=index.corpus_fingerprint
+                )
+                stage = ranking.RerankStage(
+                    base,
+                    client,
+                    rerank_depth=settings.rerank_depth,
+                    final_depth=final_depth,
+                    blend_weight=settings.rerank_blend_weight,
+                    max_per_section=final_depth,
+                    max_per_page=final_depth,
+                )
+                owned.append(stage)
+                return stage
+
+            depth = min(RANK_LIMIT, settings.rerank_depth)
+            retriever = await reranked(max(depth, settings.hybrid_candidate_depth), depth)
+            service_retriever = await reranked(
+                settings.hybrid_candidate_depth, settings.retrieval_limit
+            )
+        else:
+            retriever = _make_retriever(backend, index, settings, RANK_LIMIT)
+            service_retriever = _make_retriever(backend, index, settings, settings.retrieval_limit)
+        generator = ExtractiveAnswerGenerator()
+        active_revisions = {
+            value: entry.source_revision for value, entry in manifest.products.items()
+        }
+        results = [
+            await run_case(
+                case,
+                resolver=resolver,
+                retriever=retriever,
+                service_retriever=service_retriever,
+                generator=generator,
+                active_revisions=active_revisions,
+            )
+            for case in cases
+        ]
+    finally:
+        for retriever in owned:
+            getattr(retriever, "close", lambda: None)()
+    index_manifest = settings.weaviate_manifest() if backend == "reference" else None
     context = CorpusContext(
         corpus_fingerprint=index.corpus_fingerprint,
-        index_fingerprint=index.index_fingerprint,
+        index_fingerprint=index_manifest.fingerprint if index_manifest else index.index_fingerprint,
         prompt_fingerprint=prompt_fingerprint(),
         evaluator_fingerprint=evaluator_fingerprint(REPO_ROOT / "tests" / "evaluation"),
         active_revisions=active_revisions,
