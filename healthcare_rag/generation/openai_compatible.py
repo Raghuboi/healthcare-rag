@@ -68,12 +68,14 @@ class OpenAIAnswerGenerator:
                         ),
                     },
                 ],
-                # Provider-neutral JSON mode: every OpenAI-compatible endpoint
-                # (including DeepSeek) accepts json_object, while the SDK
+                # Provider-neutral JSON mode: broadly compatible endpoints
+                # (including DeepSeek) accept json_object, while the SDK
                 # json_schema mode is rejected with 400. The strict local
                 # Pydantic parse below is the single authority on structure.
                 response_format={"type": "json_object"},
             )
+            if len(completion.choices) != 1:
+                raise ModelOutputInvalidError("model output invalid")
             choice = completion.choices[0]
             if choice.finish_reason != "stop":
                 raise ModelOutputInvalidError("model output invalid")

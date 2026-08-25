@@ -58,12 +58,18 @@ _INVALID_CONTENT = [
 
 class _FakeClient:  # no beta surface: proves chat.completions.create
     def __init__(
-        self, content: object = None, finish_reason: object = "stop", error: Exception | None = None
+        self,
+        content: object = None,
+        finish_reason: object = "stop",
+        error: Exception | None = None,
+        *,
+        empty_choices: bool = False,
     ) -> None:
         self.captured: dict[str, object] = {}
         self._content = content
         self._finish_reason = finish_reason
         self._error = error
+        self._empty_choices = empty_choices
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     async def _create(self, **kwargs: object) -> SimpleNamespace:
@@ -71,9 +77,8 @@ class _FakeClient:  # no beta surface: proves chat.completions.create
         if self._error is not None:
             raise self._error
         message = SimpleNamespace(content=self._content)
-        return SimpleNamespace(
-            choices=[SimpleNamespace(finish_reason=self._finish_reason, message=message)]
-        )
+        choice = SimpleNamespace(finish_reason=self._finish_reason, message=message)
+        return SimpleNamespace(choices=[] if self._empty_choices else [choice])
 
 
 async def _generate(client: _FakeClient, evidence: Evidence):
@@ -110,6 +115,12 @@ async def test_generate_rejects_non_stop_finish_reason(
 ) -> None:
     with pytest.raises(ModelOutputInvalidError):
         await _generate(_FakeClient(content=_valid_json(), finish_reason=finish_reason), evidence)
+
+
+@pytest.mark.asyncio
+async def test_generate_rejects_missing_choice(evidence: Evidence) -> None:
+    with pytest.raises(ModelOutputInvalidError):
+        await _generate(_FakeClient(empty_choices=True), evidence)
 
 
 def _request() -> Request:
