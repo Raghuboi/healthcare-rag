@@ -1,27 +1,8 @@
-"""Deterministic healthcare product-boundary policy orchestrator.
-
-Precedence (highest authority first): urgent -> privacy -> prompt
-extraction -> unframed overdose facts (fail-closed) -> personalized
-clinical decisions -> product routing -> factual answer. Rules, routing,
-normalization, and fixed copy live in dedicated sibling modules; this
-module only orders them, so a rule or copy change is reviewable without
-touching the orchestrator. No application, adapter, or provider code is
-reachable from this module (enforced by tests), so classification never
-calls a dependency.
-
-Rules match on the requested action and its authority (a personal event,
-identifying data, a clinical decision for a person, a factual question),
-not on an enumerated vocabulary: first-person storage wording
-(``How should I store Lipitor?``) is factual handling and reaches the
-answer path because no clinical action is requested, with no allowlist.
-
-Public surface: ``SafetyPolicy``. Decisions and fixed messages are imported
-from their owning modules rather than re-exported here.
-"""
+"""Deterministic healthcare product-boundary policy orchestrator."""
 
 from __future__ import annotations
 
-from healthcare_rag.domain.reasons import Disposition, ReasonCode
+from healthcare_rag.domain.outcomes import Disposition, ReasonCode
 from healthcare_rag.safety.decisions import PolicyDecision as _PolicyDecision
 from healthcare_rag.safety.messages import MESSAGES
 from healthcare_rag.safety.normalization import normalize_query

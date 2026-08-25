@@ -1,16 +1,4 @@
-"""Product routing derived from the reviewed catalog.
-
-Routing is a pure function over a normalized query: it returns an explicit
-:class:`ProductRoute` carrying one of four statuses (supported, mixed,
-ambiguous, unsupported) instead of a bare tuple with implicit meaning.
-
-``domain.product_catalog`` is the single authority for the product
-boundary: the direct-alias vocabulary (``ProductCatalogEntry.aliases``)
-and the known-unsupported abstain list (``KNOWN_UNSUPPORTED_PRODUCTS``).
-The compiled matchers below are derived from the catalog at import time, so
-onboarding a monograph is one reviewed catalog entry and routing follows
-automatically; there is no second vocabulary to keep in sync (ADR-0001).
-"""
+"""Product routing derived from the reviewed catalog."""
 
 from __future__ import annotations
 
@@ -19,11 +7,11 @@ from enum import StrEnum
 
 from pydantic import Field
 
-from healthcare_rag.domain.product_catalog import (
+from healthcare_rag.domain.catalog import (
     KNOWN_UNSUPPORTED_PRODUCTS,
     PRODUCT_CATALOG,
+    Product,
 )
-from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.strict import StrictModel
 
 
@@ -63,13 +51,7 @@ _KNOWN_UNSUPPORTED_PRODUCT = _compile_pattern(KNOWN_UNSUPPORTED_PRODUCTS)
 
 
 def _validate_non_aliases_never_route() -> None:
-    """Catalog ``non_aliases`` must never match any product's alias matcher.
-
-    A non-alias is a term that must never route to its product (for example
-    Luxturna's disease vocabulary).  The catalog validates within-entry
-    disjointness; this closes the cross-entry gap at the routing layer so a
-    non-alias can never resolve to ANY supported product.
-    """
+    """Catalog ``non_aliases`` must never match any product's alias matcher."""
     for entry in PRODUCT_CATALOG:
         for term in entry.non_aliases:
             for product, pattern in _PRODUCT_PATTERNS.items():
@@ -85,13 +67,7 @@ _validate_non_aliases_never_route()
 
 
 def route_products(normalized: str) -> ProductRoute:
-    """Classify a normalized query against the supported-product boundary.
-
-    A single supported product is ``supported``; more than one is ``mixed``;
-    none with a known-unsupported medicine is ``unsupported``; none at all is
-    ``ambiguous``. A supported product always wins over a known-unsupported
-    mention in the same query.
-    """
+    """Classify a normalized query against the supported-product boundary."""
     products = tuple(
         product for product, pattern in _PRODUCT_PATTERNS.items() if pattern.search(normalized)
     )

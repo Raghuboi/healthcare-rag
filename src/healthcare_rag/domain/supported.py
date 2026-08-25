@@ -1,21 +1,4 @@
-"""Trusted supported claim contracts owned by the domain layer.
-
-:class:`SupportedClaim`/:class:`SupportedAnswer` are the only content types
-the renderer accepts. A :class:`SupportedClaim` carries *only* validated
-citations — there is no ``text`` field, so untrusted generated prose cannot
-be carried into a trusted outcome, serialized, or rendered. Display text is
-derived deterministically by the renderer from the validated citation
-quotes. Construction is confined to the deterministic validator in
-:mod:`healthcare_rag.validation.citations`; strict mode rejects foreign
-model instances, so an untrusted generated claim instance can never be
-passed where a ``SupportedClaim`` is required, and no compatibility
-re-export exists from the generation or validation layers.
-
-Structural bounds (``MAX_CLAIMS_PER_ANSWER``, ``MAX_CITATIONS_PER_CLAIM``)
-mirror the bounded four-item evidence set produced by retrieval and sit
-comfortably above every canonical valid answer; the same limits apply to
-the untrusted generation contracts.
-"""
+"""Trusted supported claim contracts owned by the domain layer."""
 
 from __future__ import annotations
 
@@ -36,12 +19,7 @@ MAX_CITATIONS_PER_CLAIM = 8
 
 
 class SupportedClaim(StrictModel):
-    """A trusted claim resolved by deterministic validation against evidence.
-
-    Carries only validated citations; the renderer derives the displayed
-    text from the validated quotes. No ``text`` field exists, so untrusted
-    generated claim prose can never be carried into a trusted outcome.
-    """
+    """A trusted claim resolved by deterministic validation against evidence."""
 
     citations: tuple[Citation, ...] = Field(min_length=1, max_length=MAX_CITATIONS_PER_CLAIM)
 

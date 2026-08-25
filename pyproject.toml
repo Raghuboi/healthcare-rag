@@ -56,8 +56,8 @@ ingestion-docling = [
 ]
 
 [project.scripts]
-healthcare-rag = "healthcare_rag.cli.interactive:main"
-healthcare-rag-mcp = "healthcare_rag.cli.mcp:main"
+healthcare-rag = "healthcare_rag.cli:main"
+healthcare-rag-mcp = "healthcare_rag.mcp:main"
 healthcare-rag-eval = "evals.cli:main"
 
 [tool.hatch.build.targets.wheel]

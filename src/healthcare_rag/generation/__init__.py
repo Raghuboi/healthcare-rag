@@ -1,9 +1,4 @@
-"""Untrusted generation contracts and versioned prompt resources.
-
-``contracts`` carries the untrusted provider output types; ``prompts`` loads
-and renders the versioned prompt templates shipped as package resources
-under ``healthcare_rag/resources/prompts``.
-"""
+"""Untrusted generation contracts and versioned prompt resources."""
 
 from healthcare_rag.generation.contracts import GeneratedAnswer, GeneratedClaim
 from healthcare_rag.generation.prompts import (

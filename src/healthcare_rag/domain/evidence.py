@@ -1,22 +1,13 @@
-"""Validated evidence and citation contracts.
-
-``Evidence`` is provenance-bearing source material produced by retrieval and
-never rendered directly. ``Citation`` is a claim's pointer to one evidence
-item; its quote must be an exact span of that item's text after normalization.
-"""
+"""Validated evidence and citation contracts."""
 
 from pydantic import Field
 
-from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.strict import StrictModel
 
 
 class Evidence(StrictModel):
-    """A bounded, provenance-bearing source excerpt.
-
-    The evidence identifier is stable across requests (chunk identity), so
-    citations can be verified deterministically against the supplied set.
-    """
+    """A bounded, provenance-bearing source excerpt."""
 
     evidence_id: str = Field(min_length=8, max_length=128)
     product: Product

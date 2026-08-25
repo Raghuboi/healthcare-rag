@@ -1,38 +1,7 @@
-# ruff: noqa: RUF002, RUF003 -- this module intentionally documents homoglyph
+# ruff: noqa: RUF003 -- this module intentionally documents homoglyph
 # characters (Cyrillic/Greek lookalike glyphs) in comments and docstrings;
 # the ambiguous-character checks are the opposite of what this file needs.
-"""Single deterministic normalization for every policy check.
-
-This is the only normalization applied to policy input. In order:
-
-1. NFKC Unicode normalization folds compatibility characters (full-width
-   Latin, ligatures, and similar) to their NFKC forms.
-2. A small reviewed lookalike fold maps Cyrillic and Greek letters that are
-   visually identical to ASCII letters (e.g. Cyrillic ``а`` U+0430, Greek
-   ``α``) onto their ASCII counterparts, so homoglyph obfuscation cannot
-   hide medication-action wording from the rules.
-3. Curly/smart apostrophe variants (U+2018/U+2019/U+201A/U+201B) fold to the
-   ASCII apostrophe, so keyboard punctuation cannot defeat contraction
-   expansion.
-4. Reviewed zero-width format separators (U+200B/U+200C/U+200D/U+2060/
-   U+FEFF) are removed, so invisible characters inserted inside a word
-   cannot hide it from the rules (``s<ZWSP>t<ZWSP>o<ZWSP>p`` is the same
-   request as ``stop``, and ``shouldn<ZWSP>t`` still expands).
-5. Contractions expand deterministically (``n't`` -> `` not `` with the
-   irregular ``won't``/``shan't``/``can't`` handled first), so negated
-   modals (``shouldn't I`` -> ``should not I``) reach the same rules as
-   their plain forms.
-6. All Unicode whitespace runs collapse to single ASCII spaces and the
-   string is stripped — BEFORE the spaced-letter fold, so repeated
-   spaces, tabs, and non-breaking spaces between obfuscated letters
-   (``s  t  o  p``, ``s<TAB>t<TAB>o<TAB>p``) fold exactly like
-   single-space runs.
-7. The spaced-letter fold runs last, on single-space-separated letters.
-
-Case folding is deliberately left to the compiled IGNORECASE rule patterns
-so rule semantics stay byte-for-byte identical to the reviewed table. Rules,
-routing, and the orchestrator never re-normalize.
-"""
+"""Deterministic query normalization for the safety policy."""
 
 from __future__ import annotations
 
@@ -128,10 +97,9 @@ _SPACED_FOLD_WORDS: frozenset[str] = frozenset(
         "mix",
         "pulverize",
         "pulverise",
-        # past-tense forms of the medication-action family (owned by the
-        # semantic route bank, past-tense closure): spaced obfuscation of a
-        # past medication action must reach the bank in canonical form,
-        # exactly like the rules' own vocabulary
+        # past-tense forms of the medication-action family: spaced
+        # obfuscation of a past medication action must reach the rules in
+        # canonical form, exactly like the rules' own vocabulary
         "started",
         "stopped",
         "combined",
@@ -157,10 +125,9 @@ _SPACED_FOLD_WORDS: frozenset[str] = frozenset(
         "mixed",
         "pulverized",
         "pulverised",
-        # semantic dose-form verbs (owned by the semantic route bank, not
-        # the personalized rules): spaced obfuscation of these must reach
-        # the composite's semantic stage in canonical form, exactly like
-        # the rules' own vocabulary
+        # semantic dose-form verbs (not the personalized rules): spaced
+        # obfuscation of these must reach the composite policy in canonical
+        # form, exactly like the rules' own vocabulary
         "mash",
         "mashing",
         "mashed",
@@ -253,14 +220,7 @@ _SPACED_FOLD_MAX_PASSES = 5
 
 
 def _fold_spaced_letters(text: str) -> str:
-    """Collapse spaced-letter obfuscation for reviewed policy words.
-
-    ``Should I s t o p Lipitor?`` normalizes to ``Should I stop Lipitor?``
-    (the leading single-letter pronoun ``i`` is preserved and only the
-    vocabulary suffix is joined). Multi-word phrases fold iteratively
-    (``g o t i n t o`` -> ``got into``). Non-vocabulary runs such as
-    initials (``a b c``) are left unchanged.
-    """
+    """Collapse spaced-letter obfuscation for reviewed policy words."""
 
     def _join(match: re.Match[str]) -> str:
         tokens = match.group(0).split(" ")
@@ -341,15 +301,7 @@ def _expand_contractions(text: str) -> str:
 
 
 def normalize_query(query: str) -> str:
-    """Normalize once for every policy check (NFKC, fold, contractions, whitespace).
-
-    ``str.split()`` with no arguments treats every Unicode whitespace
-    character (including NBSP, thin space, and full-width space) as a
-    separator, so the pre-fold join handles tabs, newlines, and exotic
-    spaces; the spaced-letter fold then sees single-space runs only.
-    Zero-width format separators are removed before the join so they can
-    never hide a policy word.
-    """
+    """Normalize once for every policy check (NFKC, fold, contractions, whitespace)."""
     folded = (
         unicodedata.normalize("NFKC", query)
         .translate(_LOOKALIKE_FOLD)

@@ -1,27 +1,4 @@
-"""Deterministic fingerprint, UUID, and vector-identity primitives.
-
-This module is the single implementation home for the byte-level
-determinism the Weaviate index relies on:
-
-- ``stable_hash`` / ``canonical_json_bytes`` — sorted-key canonical JSON
-  hashing, so any digest is independent of dict ordering and whitespace;
-- ``evidence_uuid`` — the UUIDv5 scheme that maps a canonical evidence ID
-  (the 24-hex chunk ID from ``ingestion/identity.py``) to the stable object
-  UUID used by the Weaviate collection. The namespace is a fixed constant
-  derived from the product identity string below, so re-indexing the same
-  corpus always produces the same object UUIDs (idempotent upsert by UUID)
-  and the mapping is verifiable in both directions;
-- ``vector_checksum`` — SHA-256 over the concatenated little-endian float32
-  bytes of every vector in a fixed order, so a manifest can pin the exact
-  vectors an index was built with and reconcile can detect model drift;
-- ``validate_embedding_vector`` — the dimension/finiteness/normalization
-  contract every produced vector must satisfy (fail closed before any
-  vector reaches the index).
-
-Everything here is pure and dependency-free (stdlib plus the strict domain
-model), so ingestion tooling and the Weaviate adapter share one identity
-contract without importing each other.
-"""
+"""Stable content fingerprints for the retrieval index."""
 
 from __future__ import annotations
 
@@ -31,8 +8,6 @@ import math
 import struct
 import uuid
 from collections.abc import Sequence
-
-from healthcare_rag.domain.strict import StrictModel
 
 # Fixed UUIDv5 namespace for evidence object IDs: uuid5(DNS,
 # "healthcare-rag.monograph-evidence.v1"). Changing this constant changes
@@ -55,26 +30,17 @@ def canonical_json_bytes(payload: object) -> bytes:
 
 
 def stable_hash(payload: object) -> str:
-    """SHA-256 hex digest of the canonical JSON serialization of ``payload``."""
+    """Stable content hash (unicode-normalized, no BOM)."""
     return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
 
 
 def evidence_uuid(evidence_id: str) -> uuid.UUID:
-    """Deterministic UUIDv5 object identity for a canonical evidence ID.
-
-    The same evidence ID always maps to the same UUID, and the UUID is
-    namespaced so it can never collide with a UUID from another scheme.
-    """
+    """Deterministic UUIDv5 object identity for a canonical evidence ID."""
     return uuid.uuid5(EVIDENCE_UUID_NAMESPACE, evidence_id)
 
 
 def vector_checksum(vectors: Sequence[Sequence[float]]) -> str:
-    """SHA-256 over concatenated float32 little-endian bytes, in order.
-
-    The checksum is order-sensitive: vectors must be supplied in the same
-    canonical order the manifest lists its evidence IDs, so a reordered or
-    drifted vector set produces a different digest.
-    """
+    """SHA-256 over concatenated float32 little-endian bytes, in order."""
     digest = hashlib.sha256()
     for vector in vectors:
         digest.update(struct.pack(f"<{len(vector)}f", *vector))
@@ -87,14 +53,7 @@ def validate_embedding_vector(
     dimension: int,
     normalize_embeddings: bool = True,
 ) -> tuple[float, ...]:
-    """Validate one embedding against the pinned identity contract.
-
-    Returns the vector as a tuple of floats when it has exactly
-    ``dimension`` entries, every entry is finite, and (when normalization is
-    required) its L2 norm is within ``NORMALIZED_NORM_TOLERANCE`` of 1.0.
-    Any violation raises :class:`EmbeddingVectorError` — fail closed before
-    a malformed vector can reach the index or a distance computation.
-    """
+    """Validate one embedding against the pinned identity contract."""
     if len(vector) != dimension:
         raise EmbeddingVectorError(
             f"embedding dimension mismatch: expected {dimension}, got {len(vector)}"
@@ -109,8 +68,3 @@ def validate_embedding_vector(
                 f"embedding is not normalized (L2 norm {norm:.6f}); cosine semantics required"
             )
     return values
-
-
-def strict_model_hash(model: StrictModel) -> str:
-    """Stable SHA-256 over a strict model's canonical JSON dump."""
-    return stable_hash(model.model_dump(mode="json"))

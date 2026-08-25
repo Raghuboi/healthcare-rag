@@ -1,20 +1,23 @@
-"""Immutable lexical corpus index, built exactly once at startup.
-
-The request path performs zero file reads, hashing, tokenization, or index
-rebuilds against this object. All collections are frozen or wrapped in
-``MappingProxyType`` so no request can mutate index state.
-"""
+"""Immutable lexical corpus index, built exactly once at startup."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 
+from healthcare_rag.application.errors import CorpusUnavailable
+from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
-from healthcare_rag.domain.products import Product
-from healthcare_rag.ingestion.identity import tokenize
-from healthcare_rag.ingestion.models import ChunkRecord, CorpusManifest
+from healthcare_rag.ingestion import (
+    ChunkRecord,
+    CorpusManifest,
+    ManifestError,
+    load_manifest,
+    tokenize,
+    validate_corpus,
+)
 from healthcare_rag.retrieval.models import ProductStats, TokenizedDocument
 
 
@@ -79,6 +82,20 @@ class LocalCorpusIndex:
     def evidence(self, chunk_id: str) -> Evidence | None:
         """Return the canonical evidence for a chunk ID, if present."""
         return self.evidence_by_id.get(chunk_id)
+
+
+def load_local_corpus(data_dir: Path, docs_dir: Path) -> LocalCorpusIndex:
+    """Build the immutable corpus index once at startup."""
+    try:
+        manifest = load_manifest(data_dir / "manifest.json")
+        records = validate_corpus(manifest, data_dir, docs_dir)
+        return LocalCorpusIndex.from_records(records, manifest)
+    except ManifestError as error:
+        raise CorpusUnavailable("local corpus is missing, stale, or invalid") from (
+            error.__cause__ if error.__cause__ is not None else error
+        )
+    except OSError as error:
+        raise CorpusUnavailable("local corpus is missing, stale, or invalid") from error
 
 
 def _build_stats(product: Product, documents: tuple[TokenizedDocument, ...]) -> ProductStats:

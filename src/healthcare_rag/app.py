@@ -1,17 +1,4 @@
-"""Composition root: probe capabilities once, resolve the auto/reference plan.
-
-:class:`ApplicationRuntime` probes every capability ONCE at startup, resolves
-the immutable plan (:mod:`healthcare_rag.retrieval.capabilities`), builds the
-plan's graph, and closes only resources it created (borrowed generators are
-never closed). ``auto`` (default) always starts, degrading hybrid -> Weaviate
-BM25, external reranker -> local FlashRank -> none, provider generation ->
-extractive; a Weaviate outage still starts with a typed fail-closed retriever
-so urgent/refused requests work with zero dependency calls. ``reference``
-requires hybrid retrieval, a learned reranker, provider generation, and a
-compatible index and raises :class:`CapabilityResolutionError` before
-serving. Requests never switch modes or backends; the deterministic safety
-policy is the only policy.
-"""
+"""Composition root: probe once, resolve the immutable capability plan, build one runtime graph, own lifecycle."""
 
 from __future__ import annotations
 
@@ -20,60 +7,79 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from healthcare_rag.adapters.generation.extractive import ExtractiveAnswerGenerator
-from healthcare_rag.adapters.generation.openai import create_owned_generator
-from healthcare_rag.adapters.retrieval.degradation import (
-    DegradationConfig,
-    RetryBudget,
-    load_degradation_config,
-)
-from healthcare_rag.adapters.retrieval.flashrank import FlashRankReranker, flashrank_available
-from healthcare_rag.adapters.retrieval.local_bm25 import (
-    DeterministicQueryPlanner,
-    load_local_corpus,
-)
-from healthcare_rag.adapters.retrieval.reranker_client import HttpRerankClient
+from pydantic import SecretStr
+
 from healthcare_rag.application.errors import RetrievalUnavailable
 from healthcare_rag.application.ports import AnswerGenerator, PolicyEvaluator, Retriever
 from healthcare_rag.application.service import RagApplicationService
+from healthcare_rag.config import (
+    CapabilityPlan,
+    CapabilityProbe,
+    DegradationConfig,
+    Settings,
+    load_degradation_config,
+    resolve_capability_plan,
+    validate_timeout_ladder,
+)
+from healthcare_rag.domain.catalog import Product
 from healthcare_rag.domain.evidence import Evidence
-from healthcare_rag.domain.products import Product
-from healthcare_rag.ingestion.weaviate_index import (
+from healthcare_rag.domain.models import UserRequest
+from healthcare_rag.domain.outcomes import AssistantOutcome
+from healthcare_rag.generation.extractive import ExtractiveAnswerGenerator
+from healthcare_rag.generation.openai_compatible import create_owned_generator
+from healthcare_rag.retrieval.candidates import EmbeddingModelIdentity, RerankerModelIdentity
+from healthcare_rag.retrieval.embedding import (
     EMBEDDING_DIMENSION,
     EMBEDDING_MODEL_ID,
     EMBEDDING_MODEL_REVISION,
+    TEIEmbedder,
+)
+from healthcare_rag.retrieval.index import LocalCorpusIndex, load_local_corpus
+from healthcare_rag.retrieval.indexing import (
     GatewayHit,
     ManifestMismatchError,
     MonographEvidenceSchema,
-    TEIEmbedder,
     WeaviateGateway,
     WeaviateIndexError,
     WeaviateSchemaError,
 )
-from healthcare_rag.retrieval.candidates import EmbeddingModelIdentity, RerankerModelIdentity
-from healthcare_rag.retrieval.capabilities import (
-    CapabilityPlan,
-    CapabilityProbe,
-    resolve_capability_plan,
-)
-from healthcare_rag.retrieval.index import LocalCorpusIndex
-from healthcare_rag.retrieval.query_planning import ORIGINAL_WEIGHT
-from healthcare_rag.retrieval.reranking import (
+from healthcare_rag.retrieval.ranking import (
     RERANKER_MODEL_ID,
     RERANKER_MODEL_REVISION,
+    FlashRankReranker,
+    HttpRerankClient,
     RerankStage,
+    flashrank_available,
+    verify_reranker_identity,
 )
+from healthcare_rag.retrieval.retry import RetryBudget
+from healthcare_rag.retrieval.rewriting import ORIGINAL_WEIGHT, DeterministicQueryPlanner
 from healthcare_rag.safety.policy import SafetyPolicy
 from healthcare_rag.safety.routing import route_products
-from healthcare_rag.settings import Settings
 
 if TYPE_CHECKING:
     # Annotation-only: never executed, so importing this module never touches
-    # the Weaviate adapter (the single home of the Weaviate SDK import).
-    from healthcare_rag.adapters.generation.openai import OwnedOpenAIGenerator
-    from healthcare_rag.adapters.retrieval.weaviate import (
-        WeaviateHybridRetriever,
-    )
+    # the Weaviate SDK (the single home of the Weaviate SDK import).
+    from healthcare_rag.generation.openai_compatible import OwnedOpenAIGenerator
+    from healthcare_rag.retrieval.weaviate import WeaviateHybridRetriever
+
+
+class AnswerService(Protocol):
+    """The single application entry both transports call."""
+
+    async def answer(self, request: UserRequest) -> AssistantOutcome: ...
+
+
+class RuntimeLike(Protocol):
+    """The minimal runtime surface both transports need."""
+
+    @property
+    def service(self) -> AnswerService: ...
+
+    @property
+    def capability_plan(self) -> CapabilityPlan: ...
+
+    async def start(self) -> None: ...
 
 
 class ProbedGateway(WeaviateGateway, Protocol):
@@ -119,16 +125,13 @@ async def probe_capabilities(
     settings: Settings,
     index: LocalCorpusIndex,
     *,
-    generation_key: str | None,
+    generation_key: SecretStr | None,
 ) -> _StartupProbe:
-    """Probe embedding health, the Weaviate contract, rerankers, generation (fail-soft).
-
-    The connected gateway is returned for reuse so the retriever never
-    connects twice; ``auto`` degrades on any failure, ``reference`` fails closed.
-    """
-    from healthcare_rag.adapters.retrieval.weaviate import build_gateway
+    """Probe every configured capability once (bounded, fail-soft)."""
+    from healthcare_rag.retrieval.weaviate import build_gateway
 
     embedding_healthy = False
+    embedding_identity: EmbeddingModelIdentity | None = None
     if settings.embedding_base_url is not None:
         embedder = TEIEmbedder(
             settings.embedding_base_url,
@@ -136,9 +139,21 @@ async def probe_capabilities(
             timeout=min(settings.weaviate_timeout_seconds, 2.0),
         )
         try:
-            embedding_info = await asyncio.to_thread(embedder.info)
+            info = await asyncio.to_thread(embedder.info)
+            vector = (await asyncio.to_thread(embedder.embed, ("startup probe",)))[0]
+            embedding_identity = EmbeddingModelIdentity(
+                model_id=EMBEDDING_MODEL_ID,
+                model_revision=EMBEDDING_MODEL_REVISION,
+                dimension=EMBEDDING_DIMENSION,
+                normalize_embeddings=True,
+            )
+            # The reference path requires the LIVE identity to match the
+            # pinned model id, immutable revision, and expected dimension;
+            # auto visibly degrades to BM25 on any mismatch.
             embedding_healthy = (
-                embedding_info.get("model_id") == settings.embedding_reported_model_id
+                info.get("model_id") == settings.embedding_reported_model_id
+                and info.get("model_sha") == EMBEDDING_MODEL_REVISION
+                and len(vector) == EMBEDDING_DIMENSION
             )
         except WeaviateIndexError:
             embedding_healthy = False
@@ -146,6 +161,17 @@ async def probe_capabilities(
         manifest = settings.weaviate_manifest()
     except ManifestMismatchError:
         manifest = None
+    # The live embedding identity must agree with the hybrid manifest's
+    # pinned identity when a hybrid manifest exists (reference fails closed;
+    # auto degrades).
+    if (
+        embedding_healthy
+        and embedding_identity is not None
+        and manifest is not None
+        and manifest.mode == "hybrid"
+        and manifest.embedding is not None
+    ):
+        embedding_healthy = embedding_identity == manifest.embedding.identity
     manifest_matches = (
         manifest is not None
         and manifest.mode == "hybrid"
@@ -187,11 +213,17 @@ async def probe_capabilities(
             max_retries=0,
         )
         try:
-            await asyncio.to_thread(client.health)
+            # Liveness AND pinned identity: the external reranker must serve
+            # the pinned model at the pinned revision, not just answer.
+            await asyncio.to_thread(
+                verify_reranker_identity,
+                client,
+                RERANKER_MODEL_ID,
+                RERANKER_MODEL_REVISION,
+            )
+            external_healthy = True
         except RetrievalUnavailable:
             external_healthy = False
-        else:
-            external_healthy = True
     return _StartupProbe(
         capabilities=CapabilityProbe(
             embedding_healthy=embedding_healthy,
@@ -200,12 +232,7 @@ async def probe_capabilities(
             external_reranker_healthy=external_healthy,
             local_reranker_available=flashrank_available(),
             provider_generation_configured=generation_key is not None,
-            embedding_identity=EmbeddingModelIdentity(
-                model_id=EMBEDDING_MODEL_ID,
-                model_revision=EMBEDDING_MODEL_REVISION,
-                dimension=EMBEDDING_DIMENSION,
-                normalize_embeddings=True,
-            ),
+            embedding_identity=embedding_identity,
             reranker_identity=RerankerModelIdentity(
                 model_id=RERANKER_MODEL_ID,
                 model_revision=RERANKER_MODEL_REVISION,
@@ -228,12 +255,8 @@ async def build_weaviate_retriever(
     retry: RetryBudget | None = None,
     open_retriever: bool = True,
 ) -> WeaviateHybridRetriever:
-    """Build the hybrid retriever; ``open_retriever`` (reference) fails closed on drift.
-
-    The auto plan skips the open because its startup probe already verified
-    the same contract.
-    """
-    from healthcare_rag.adapters.retrieval.weaviate import (
+    """Build the Weaviate retriever for the resolved plan."""
+    from healthcare_rag.retrieval.weaviate import (
         WeaviateHybridRetriever,
         build_gateway,
     )
@@ -275,12 +298,7 @@ async def build_weaviate_retriever(
 
 
 class ApplicationRuntime:
-    """Composition root: probe once, resolve the plan, own created resources.
-
-    ``async with ApplicationRuntime(settings) as runtime:`` then
-    ``runtime.capability_plan`` / ``runtime.service.answer(request)``.
-    Startup/close are idempotent; borrowed generators are never closed.
-    """
+    """Composition root: probe once, resolve the plan, own created resources."""
 
     def __init__(self, settings: Settings, generator: AnswerGenerator | None = None) -> None:
         self._settings = settings
@@ -323,25 +341,8 @@ class ApplicationRuntime:
             settings = self._settings
             degradation = load_degradation_config()
             self._degradation = degradation
-            # Enforce the strict ladder: SDK timeout < stage budget < request total.
-            if not (
-                settings.reranker_timeout_seconds
-                < degradation.retrieval_budget_seconds
-                < degradation.request_budget_seconds
-            ):
-                raise ValueError(
-                    "timeout ladder violation: RERANKER_TIMEOUT_SECONDS must be below the "
-                    "retrieval stage budget, which must be below the request total"
-                )
-            if not (
-                settings.generation_timeout_seconds
-                < degradation.generation_budget_seconds
-                < degradation.request_budget_seconds
-            ):
-                raise ValueError(
-                    "timeout ladder violation: GENERATION_TIMEOUT_SECONDS must be below the "
-                    "generation stage budget, which must be below the request total"
-                )
+            # Enforce the strict ladder (single authority, shared with diagnostics).
+            validate_timeout_ladder(settings, degradation)
             # Build the immutable canonical corpus index exactly once at startup.
             index = load_local_corpus(settings.data_dir, settings.docs_dir)
             probe = await probe_capabilities(
@@ -387,7 +388,7 @@ class ApplicationRuntime:
         if key is None:
             raise ValueError("provider generation requires GENERATION_API_KEY")
         owned = create_owned_generator(
-            key,
+            key.get_secret_value(),
             settings.generation_model,
             base_url=settings.generation_base_url,
             timeout=settings.generation_timeout_seconds,
@@ -420,7 +421,7 @@ class ApplicationRuntime:
                 open_retriever=plan.mode == "reference",
             )
         else:
-            from healthcare_rag.adapters.retrieval.weaviate import WeaviateBM25Retriever
+            from healthcare_rag.retrieval.weaviate import WeaviateBM25Retriever
 
             if probe.gateway is None:
                 retriever = _UnavailableRetriever()

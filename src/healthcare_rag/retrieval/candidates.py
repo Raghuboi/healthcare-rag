@@ -1,31 +1,4 @@
-"""Frozen retrieval candidate values shared by every retrieval stage.
-
-``CandidateHit`` and ``FusedCandidate`` are the candidate identity contracts
-of the semantic retrieval pipeline: one evidence ID ranked by one source, and
-its weighted-RRF fusion. Every value is a strict, frozen Pydantic model so
-candidates from untrusted backends (Weaviate scores, reranker logits) fail
-closed at the trust boundary before they reach fusion or reranking arithmetic
-— non-finite scores, out-of-range normalized scores, and non-positive ranks
-are rejected at construction.
-
-``CandidateSource`` labels the retrieval source that produced a candidate.
-Labels are source vocabularies, not providers: ``sparse`` covers any lexical
-backend (including the current BM25 runtime), ``dense`` any vector backend,
-and ``hybrid`` the combined Weaviate hybrid output. Reranking never changes a
-candidate's source — it preserves identity and only reorders or rescales — so
-no ``reranker`` label exists.
-
-The model/index identity types (``EmbeddingModelIdentity``,
-``RerankerModelIdentity``, ``VectorIndexIdentity``) pin the immutable
-revision of every model and index a profile may reference; they are values
-here so both ``retrieval/profiles.py`` and the future adapters share one
-identity contract. Revisions are immutable commit-style digests
-(40-64 lowercase hex), so a model or index build is reproducible by identity.
-Reranked candidates are not a separate value: the reranking stage consumes
-:class:`RerankScore` values and writes the bounded diagnostic back onto the
-domain ``Evidence`` score (``retrieval/reranking.py``), so no duplicated
-candidate representation exists.
-"""
+"""Shared retrieval candidate/identity types."""
 
 from __future__ import annotations
 
@@ -44,15 +17,7 @@ REVISION_PATTERN = r"^[0-9a-f]{40,64}$"
 
 
 class CandidateHit(StrictModel):
-    """One evidence ID ranked by one retrieval source with validated scores.
-
-    ``source_rank`` is the 1-based position the source assigned (contiguous
-    ranks are enforced by the source's own ranking primitive, not here).
-    ``raw_score`` is the source's native diagnostic score and must be finite;
-    ``normalized_score`` is the bounded ``[0, 1]`` diagnostic projection used
-    by downstream arithmetic. Both scores are diagnostics only: rank-based
-    fusion never compares raw scores across sources.
-    """
+    """One evidence ID ranked by one retrieval source with validated scores."""
 
     evidence_id: str = Field(min_length=EVIDENCE_ID_MIN, max_length=EVIDENCE_ID_MAX)
     source: CandidateSource
@@ -70,13 +35,7 @@ class CandidateHit(StrictModel):
 
 
 class FusedCandidate(StrictModel):
-    """One evidence ID after weighted reciprocal-rank fusion.
-
-    ``sources`` names every source ranking that contributed to the fused
-    score (at least one, no duplicates); ``fused_rank`` is the 1-based
-    position in the fused list; ``fused_score`` is the non-negative weighted
-    RRF total ``sum(weight / (rrf_k + position))`` and must be finite.
-    """
+    """One evidence ID after weighted reciprocal-rank fusion."""
 
     evidence_id: str = Field(min_length=EVIDENCE_ID_MIN, max_length=EVIDENCE_ID_MAX)
     sources: tuple[CandidateSource, ...] = Field(min_length=1)
@@ -101,14 +60,7 @@ class FusedCandidate(StrictModel):
 
 
 class EmbeddingModelIdentity(StrictModel):
-    """Pinned embedding model identity: id, immutable revision, dimension.
-
-    The revision is an immutable commit-style digest, so a profile that
-    references this identity is reproducible; the embedding dimension is
-    checked against every produced vector by the embedding client adapter.
-    Normalized embeddings are required (``normalize_embeddings`` is pinned to
-    ``True``): cosine similarity semantics are part of the identity contract.
-    """
+    """Pinned embedding model identity: id, immutable revision, dimension."""
 
     model_id: str = Field(min_length=1, max_length=128)
     model_revision: str = Field(pattern=REVISION_PATTERN)
@@ -117,26 +69,14 @@ class EmbeddingModelIdentity(StrictModel):
 
 
 class RerankerModelIdentity(StrictModel):
-    """Pinned reranking model identity: id plus immutable revision.
-
-    The revision is an immutable commit-style digest, so a profile that
-    references this identity is reproducible.
-    """
+    """Pinned reranking model identity: id plus immutable revision."""
 
     model_id: str = Field(min_length=1, max_length=128)
     model_revision: str = Field(pattern=REVISION_PATTERN)
 
 
 class VectorIndexIdentity(StrictModel):
-    """Pinned vector-index identity: collection name, vectorizer, fingerprint.
-
-    ``index_name`` follows the backend collection-naming vocabulary
-    (lowercase alphanumeric plus underscore, starting with a letter) and
-    ``vectorizer`` names the embedding strategy the collection was built with
-    (for example ``"none"`` for externally supplied vectors). ``index_fingerprint``
-    optionally pins the built corpus so a re-indexed collection is visible in
-    the profile fingerprint without re-deriving it.
-    """
+    """Pinned vector-index identity: collection name, vectorizer, fingerprint."""
 
     index_name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
     vectorizer: str = Field(min_length=1)

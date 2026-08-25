@@ -1,18 +1,4 @@
-"""OpenAI-compatible structured-output answer generator (opt-in).
-
-Builds its messages from the versioned prompt resources in
-``healthcare_rag/resources/prompts`` (rendered deterministically, with
-evidence serialized as untrusted JSON records between fixed sentinels),
-requests structured :class:`GeneratedAnswer` output, and leaves validation to
-trusted application code.
-
-Only documented provider faults are translated to the typed application
-errors; unexpected defects (``RuntimeError``, ``TypeError``,
-``asyncio.CancelledError``) propagate. Provider SDK types stay inside this
-module. :class:`OwnedOpenAIGenerator` owns its provider client and closes it
-exactly once through the adapter factory :func:`create_owned_generator`, so
-the composition root never imports or references the provider SDK.
-"""
+"""OpenAI-compatible provider generation client (the only provider SDK link)."""
 
 from __future__ import annotations
 
@@ -52,12 +38,7 @@ from healthcare_rag.generation.prompts import (
 
 
 class OpenAIAnswerGenerator:
-    """Generate typed claims while leaving validation to trusted application code.
-
-    Construction verifies the prompt resources once: the declared output
-    schema version must match :data:`OUTPUT_SCHEMA_VERSION`, otherwise the
-    adapter refuses to run (fail closed on resource drift).
-    """
+    """Generate typed claims while leaving validation to trusted application code."""
 
     def __init__(self, client: AsyncOpenAI, model: str = "gpt-4o-mini") -> None:
         self._client = client
@@ -113,13 +94,7 @@ class OpenAIAnswerGenerator:
 
 
 class OwnedOpenAIGenerator:
-    """Adapter-owned generator wrapping a provider client it alone closes.
-
-    Holds the provider client privately and exposes the public
-    ``.generator`` attribute; ``close`` closes the client exactly once per
-    call. The composition root borrows ``.generator`` and never touches the
-    provider SDK.
-    """
+    """Adapter-owned generator wrapping a provider client it alone closes."""
 
     def __init__(self, client: AsyncOpenAI, model: str) -> None:
         self._client = client
@@ -137,15 +112,7 @@ def create_owned_generator(
     base_url: str | None = None,
     timeout: float = 8.0,
 ) -> OwnedOpenAIGenerator:
-    """Create an adapter-owned generator; the wrapper owns the client lifecycle.
-
-    The client is bounded and non-retrying: ``max_retries=0`` keeps every
-    request at exactly ONE provider call, and ``timeout`` is the bounded SDK
-    timeout the composition root validates strictly below the generation
-    stage budget. ``base_url`` points the transport at any OpenAI-compatible
-    endpoint (``GENERATION_BASE_URL``); ``None`` uses the provider SDK
-    default.
-    """
+    """Create an adapter-owned generator; the wrapper owns the client lifecycle."""
     return OwnedOpenAIGenerator(
         AsyncOpenAI(
             api_key=api_key,

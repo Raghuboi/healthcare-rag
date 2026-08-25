@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from healthcare_rag.domain.products import Product
+from healthcare_rag.domain.catalog import Product
 
 
 @dataclass(frozen=True)

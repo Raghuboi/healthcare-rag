@@ -1,43 +1,30 @@
-"""Data-driven product catalog: names, aliases, source identity, index filter.
-
-The catalog is the reviewed product boundary for ingestion, packaging, and
-ROUTING: adding a supported monograph means adding one catalog entry (and its
-``Product`` enum member in ``domain.products``) after human review
-(ADR-0001).  ``safety.routing`` derives its compiled direct-alias matchers
-and the known-unsupported abstain list from this module at import time, so
-there is exactly one reviewed vocabulary.  Runtime query-to-product routing
-stays in ``safety.routing``; this module owns the product DATA that
-ingestion, packaging, index administration, and routing read.
-
-Every entry is validated at import time: the product id must be a supported
-``Product`` member, the product id must be its own direct alias, all terms
-must be lowercase and non-empty, and aliases must never overlap non-aliases.
-The catalog is immutable and small; there is deliberately no loader, schema
-file, or registry indirection (smallest abstraction that expresses the
-approved product rule).
-"""
+"""Data-driven product catalog: wire identifiers, names, aliases, source identity, index filter."""
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Self
 
 from pydantic import Field, model_validator
 
-from healthcare_rag.domain.products import Product
 from healthcare_rag.domain.strict import StrictModel
 
 
-class ProductCatalogEntry(StrictModel):
-    """One supported monograph's catalog record (immutable, validated).
+class Product(StrEnum):
+    """A monograph product the assistant is allowed to answer about."""
 
-    ``aliases`` is the complete direct-routing vocabulary for the product,
-    including the product id itself; ``safety.routing`` compiles its
-    per-product matchers from it.  ``non_aliases`` lists terms that must
-    never route to this product even when they appear in the same query.
-    Source identity (filename, SHA-256, 16-character revision) is declared
-    here and verified against the tracked corpus by the packaging/corpus
-    integrity tests.
-    """
+    # Adding a product is a reviewed change: this enum member, a validated
+    # entry in this catalog module, and the routing boundary in
+    # ``safety.routing`` must all land together. Keep this docstring stable:
+    # it is embedded in the generated eval dataset schema (evals/schema.json),
+    # and changing it requires an evals-owned regeneration.
+    LIPITOR = "lipitor"
+    METFORMIN = "metformin"
+    LUXTURNA = "luxturna"
+
+
+class ProductCatalogEntry(StrictModel):
+    """One supported monograph's catalog record (immutable, validated)."""
 
     product_id: Product
     display_name: str = Field(min_length=1)

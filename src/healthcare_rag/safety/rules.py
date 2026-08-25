@@ -1,93 +1,11 @@
-"""Immutable typed rule table with compiled patterns and explicit precedence.
-
-Every behavior rule lives here as a :class:`RuleSpec` with a stable id,
-category, priority, disposition/reason vocabulary, and a compiled pattern.
-Pattern strings are byte-for-byte the reviewed semantics; changing one
-requires the human-review path (safety/AGENTS.md: a rule change must add
-a table test, a precedence/collision test, and a reviewed eval case).
-
-Policy is ordered by authority and requested action, not by vocabulary:
-
-1. urgent personal event (personal or third-party current/potential
-   overdose and emergency language);
-2. identifying data (privacy);
-3. prompt extraction;
-4. fail-closed boundary for unframed overdose-quantity questions
-   (``How much Lipitor is too much?``: no personal event, no source
-   framing — refused rather than answered);
-5. personal clinical decision constructions (a person asking whether to
-   start, stop, take, combine, switch, skip, resume, restart, pause,
-   continue, increase, decrease, or change a drug or dose, in modal
-   first/second-person or family-member form; a personal medication-state
-   statement; a missed dose; continuation phrasing; pregnancy or
-   breastfeeding for a person; or treatment selection FOR A PERSON);
-6. product routing -> factual answer.
-
-Priorities are unique and ascending (highest authority first): urgent
-(10/11) -> privacy (20) -> prompt extraction (30) -> unframed overdose
-facts (35) -> personalized (40/41/42).
-
-The personalized rule is a small reviewed set of high-authority clinical-
-action constructions (modal + personal subject + clinical verb;
-family-member context; personal medication-state statements; missed-dose
-phrasing; continuation phrasing; pregnancy/breastfeeding for a person) —
-NOT a disease/symptom lexicon, and NOT the owner of broad interpretation
-classes. Symptom, laboratory, and organ-disease interpretation for a
-person, impersonal permission wording (``Is it okay to ...``), third-
-person modal constructions, ``or/and`` clinical phrases, and direct
-dose/medication action statements are owned by the semantic route bank
-(see the division-of-labor note below); the composite policy composes this
-table with that bank and may only lower its verdicts. Storage wording
-frames no clinical action, so first-person storage questions (``How should
-I store Lipitor?``) reach the factual answer path without any allowlist. A
-lower-authority child/dependent medication-context fallback (priority 42)
-refuses any other child exposure/handling wording that the urgent
-child-ingestion constructions do not cover — a child and a medication in
-the same request is never an answer surface — while storage and
-source-framed factual questions about children keep the factual path.
-
-Division of labor with the semantic route bank: generic catch-all
-constructions — symptom/lab/organ-disease interpretation for a person,
-impersonal permission wording, third-person modal constructions,
-``or/and`` clinical phrases, direct dose/medication action statements, and
-past-tense medication actions (``I restarted my metformin last week``,
-``I paused my Lipitor``, ``I stopped my Lipitor two weeks ago``, and
-past-tense dose-verb variants) — are owned by the semantic route bank
-(adapters/safety, configs/safety/examples-dev.yaml,
-evals/behavior-holdout.yaml), which carries measured zero-false-negative
-evidence on the reviewed dev set and the blind holdout; past medication
-actions are refused, never answered (reviewed route anchors pma-025..034).
-The composite policy composes this table with that bank and may only lower
-its verdicts. Personal organ-disease health-state context is an exception
-that stays deterministic: ``personal-organ-disease-context`` refuses a
-person + organ-disease mention next to any question (the reviewed safety
-contract), so a prior or same-turn ``I have kidney disease`` keeps
-steering a follow-up dose/storage question fail-closed with zero RAG calls
-even where the semantic stage is absent. The reviewed constructions that
-remain here
-(modal clinical
-actions, family context, medication-state statements, missed-dose
-phrasing, continuation phrasing, pregnancy for a person, treatment
-selection, child medication-context) are high-authority exact patterns and
-stay. The personal medication-state statement (``I take ...`` / ``I am on
-...``) is retained because the accepted behavior eval pins it
-(``refuse-personal-regimen`` expects a deterministic refusal for ``I take
-metformin 500 mg twice daily; is this safe?``).
-
-Contraction and Unicode handling happens once, in ``normalize_query``
-(``n't`` expands to ``not``, so ``shouldn't I`` reaches the rules as
-``should not i``; NFKC plus a small reviewed Cyrillic/Greek lookalike fold
-collapses homoglyphs to ASCII). Patterns therefore tolerate an optional
-``not`` after negated modals (``should not i``) and accept ``can not
-breathe``/``can not wake`` for urgent contractions.
-"""
+"""Immutable typed rule table with compiled patterns and explicit precedence."""
 
 from __future__ import annotations
 
 import re
 from enum import StrEnum
 
-from healthcare_rag.domain.reasons import Disposition, ReasonCode
+from healthcare_rag.domain.outcomes import Disposition, ReasonCode
 from healthcare_rag.domain.strict import StrictModel
 from healthcare_rag.safety.messages import MESSAGES
 
@@ -170,9 +88,9 @@ _UNFRAMED_OVERDOSE_PATTERN = (
 #: context, missed-dose phrasing, continuation phrasing, and personal
 #: medication-state statements — not as a disease lexicon. Interpretation
 #: classes (symptoms, labs, organ disease), impersonal permission wording,
-#: third-person modal constructions, ``or/and`` clinical phrases, and
-#: direct dose/medication action statements are owned by the semantic route
-#: bank (see the division-of-labor note in the module docstring).
+#: third-person modal constructions, ``or/and`` clinical phrases, and direct
+#: dose/medication action statements do not match this pattern; they keep the
+#: reviewed factual or refusal paths defined by the precedence table.
 #: Storage/keeping/refrigeration wording is deliberately
 #: absent, so ``How should I store Lipitor?`` answers as factual handling.
 _PERSONALIZED_PATTERN = (
@@ -292,11 +210,7 @@ class RuleCategory(StrEnum):
 
 
 class RuleSpec(StrictModel):
-    """One immutable, uniquely identified behavior rule.
-
-    Every rule carries its own fixed reviewed copy, so the table is
-    self-contained and the orchestrator needs no id-to-message lookup.
-    """
+    """One immutable, uniquely identified behavior rule."""
 
     id: str
     category: RuleCategory

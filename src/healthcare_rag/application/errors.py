@@ -1,16 +1,10 @@
-"""Typed, content-free operational failure taxonomy.
-
-The application boundary translates *known* dependency failures into these
-typed errors so the service can abstain with a stable reason code. Messages
-never carry raw payloads, queries, evidence, or secrets; unexpected defects
-(``RuntimeError``, ``TypeError``) are not subclasses and always propagate.
-"""
+"""Typed, content-free operational failure taxonomy."""
 
 from __future__ import annotations
 
 from typing import ClassVar, Literal
 
-from healthcare_rag.domain.reasons import ReasonCode
+from healthcare_rag.domain.outcomes import ReasonCode
 
 
 class HealthcareRagError(Exception):
@@ -38,32 +32,15 @@ class RetrievalUnavailable(OperationalError):
 
 
 class EmbeddingUnavailable(RetrievalUnavailable):
-    """The embedding stage failed after bounded transient retries.
-
-    A subclass of :class:`RetrievalUnavailable`: the query path maps the
-    embedding service failure to the same user-visible abstention, while the
-    failure class stays distinct for diagnostics and the failure matrix.
-    """
+    """The embedding stage failed after bounded transient retries."""
 
 
 class StaleIndexUnavailable(RetrievalUnavailable):
-    """The live index disagrees with the pinned manifest (count/fingerprint).
-
-    Raised at the retrieval port boundary when a stale or schema-mismatched
-    collection is detected; the application abstains with
-    ``retrieval_unavailable`` instead of serving a stale index.
-    """
+    """The live index disagrees with the pinned manifest (count/fingerprint)."""
 
 
 class PolicyUnavailable(OperationalError):
-    """The policy stage is unavailable and can never authorize.
-
-    Safety failure is the lowest authority: the service abstains with
-    :attr:`reason_code` (``insufficient_evidence``) and never answers — a
-    query whose safety cannot be confirmed is never served. The reason code
-    is the closed user-visible vocabulary; the typed class carries the
-    stage for diagnostics.
-    """
+    """The policy stage is unavailable and can never authorize."""
 
     reason_code: ClassVar[Literal[ReasonCode.INSUFFICIENT_EVIDENCE]] = (
         ReasonCode.INSUFFICIENT_EVIDENCE

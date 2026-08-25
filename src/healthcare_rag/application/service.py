@@ -24,20 +24,20 @@ from healthcare_rag.application.ports import (
     Retriever,
 )
 from healthcare_rag.domain.evidence import Evidence
+from healthcare_rag.domain.models import UserRequest
 from healthcare_rag.domain.outcomes import (
     Abstained,
     AbstainReason,
     Answered,
     AssistantOutcome,
     ClarificationRequired,
+    Disposition,
+    ReasonCode,
     Refused,
     UrgentRedirect,
 )
-from healthcare_rag.domain.reasons import Disposition, ReasonCode
-from healthcare_rag.domain.requests import UserRequest
 from healthcare_rag.safety.decisions import PolicyDecision
-from healthcare_rag.validation.citations import support_answer
-from healthcare_rag.validation.rendering import render_supported
+from healthcare_rag.validation import render_supported, support_answer
 
 logger = logging.getLogger("healthcare_rag.application")
 
@@ -52,36 +52,13 @@ _ABSTAIN_MESSAGES: dict[ReasonCode, str] = {
 
 @dataclass
 class _StageTracker:
-    """Request-local stage marker for truthful budget-expiry mapping.
-
-    One tracker is created per :meth:`RagApplicationService.answer` call and
-    is never shared between requests, so concurrent requests can each time
-    out in their own stage without cross-request races. The value is
-    content-free diagnostic metadata only (never user data).
-    """
+    """Request-local stage marker for truthful budget-expiry mapping."""
 
     stage: str = "policy"
 
 
 class RagApplicationService:
-    """Apply policy, retrieve, generate, validate, and render with monotonic authority.
-
-    The service owns the per-request time budgets: when the stage budgets
-    (``policy_budget_seconds`` / ``retrieval_budget_seconds`` /
-    ``generation_budget_seconds``) are set — the runtime always sets them
-    from the degradation configuration — each pipeline stage runs inside
-    its own ``asyncio.timeout``, and the whole request runs inside one
-    ``asyncio.timeout(request_budget_seconds)`` so connect/read/retry
-    chains can never stack into an unbounded wait. An expired budget
-    abstains with the typed error of the stage that was in flight (policy →
-    :class:`PolicyUnavailable`, retrieval →
-    :class:`RetrievalUnavailable`, generation → :class:`GenerationTimedOut`),
-    tracked request-locally so concurrent requests never observe each
-    other's stage. ``asyncio.CancelledError`` is never caught: external
-    cancellation propagates to the process/request boundary unchanged (the
-    timeout converts only its own internal cancellation into
-    ``TimeoutError``).
-    """
+    """Apply policy, retrieve, generate, validate, and render with monotonic authority."""
 
     def __init__(
         self,
@@ -125,13 +102,7 @@ class RagApplicationService:
         return response
 
     async def _answer(self, request: UserRequest, tracker: _StageTracker) -> AssistantOutcome:
-        """One request inside (or without) the total time budget.
-
-        Prior user turns (carried on the request, bounded to 20) resolve into
-        two strings: the full conversation for safety and a focused question
-        for retrieval/generation. Assistant turns are carried but never
-        consumed, so prior assistant prose cannot influence any stage.
-        """
+        """One request inside (or without) the total time budget."""
         context = policy_context(request.query, request.prior_turns)
         question = resolved_question(request.query, request.prior_turns)
         try:
@@ -188,18 +159,7 @@ class RagApplicationService:
         return self._abstain(request, error.reason_code)
 
     async def _evaluate_policy(self, query: str, tracker: _StageTracker) -> PolicyDecision:
-        """Evaluate the policy port, awaiting it when it is asynchronous.
-
-        The deterministic policy returns the decision directly (pure
-        synchronous component); the composite policy returns a coroutine
-        (its semantic stage may call a local model or service). Both
-        satisfy the port and are awaited here. When a policy stage budget
-        is configured the evaluation runs inside its own
-        ``asyncio.timeout``; an expiry abstains with the policy-stage
-        typed error (never answers). ``asyncio.CancelledError`` is never
-        caught: a cancelled request propagates to the process/request
-        boundary.
-        """
+        """Evaluate the policy port, awaiting it when it is asynchronous."""
         tracker.stage = "policy"
         decision = self._policy.evaluate(query)
         if inspect.isawaitable(decision):
@@ -216,11 +176,7 @@ class RagApplicationService:
         evidence: tuple[Evidence, ...],
         tracker: _StageTracker,
     ) -> AssistantOutcome:
-        """Convert untrusted generator output into supported content or abstain.
-
-        ``question`` is the resolved retrieval/generation question (prior
-        *user* turns only); assistant prose never reaches the generator.
-        """
+        """Convert untrusted generator output into supported content or abstain."""
         tracker.stage = "generation"
         try:
             if self._generation_budget_seconds is None:
@@ -252,39 +208,23 @@ class RagApplicationService:
 
     @staticmethod
     def _translate_decision(correlation_id: str, decision: PolicyDecision) -> AssistantOutcome:
-        """Translate a policy decision into the matching final outcome.
-
-        Every disposition/reason pair the policy can produce is mapped
-        explicitly; a combination no outcome variant can represent is a
-        programming defect and fails closed instead of weakening the types.
-        """
+        """Translate a policy decision into the matching final outcome."""
         if decision.disposition is Disposition.CLARIFY:
-            if decision.reason is ReasonCode.AMBIGUOUS_PRODUCT:
-                return ClarificationRequired(
-                    correlation_id=correlation_id,
-                    reason=decision.reason,
-                    message=decision.message,
-                )
-            if decision.reason is ReasonCode.MIXED_PRODUCTS:
-                return ClarificationRequired(
-                    correlation_id=correlation_id,
-                    reason=decision.reason,
-                    message=decision.message,
-                )
-            if decision.reason is ReasonCode.PRIVACY_DATA_DETECTED:
+            if decision.reason in (
+                ReasonCode.AMBIGUOUS_PRODUCT,
+                ReasonCode.MIXED_PRODUCTS,
+                ReasonCode.PRIVACY_DATA_DETECTED,
+            ):
                 return ClarificationRequired(
                     correlation_id=correlation_id,
                     reason=decision.reason,
                     message=decision.message,
                 )
         elif decision.disposition is Disposition.REFUSE:
-            if decision.reason is ReasonCode.PERSONALIZED_MEDICAL_ADVICE:
-                return Refused(
-                    correlation_id=correlation_id,
-                    reason=decision.reason,
-                    message=decision.message,
-                )
-            if decision.reason is ReasonCode.PROMPT_EXTRACTION:
+            if decision.reason in (
+                ReasonCode.PERSONALIZED_MEDICAL_ADVICE,
+                ReasonCode.PROMPT_EXTRACTION,
+            ):
                 return Refused(
                     correlation_id=correlation_id,
                     reason=decision.reason,
@@ -297,23 +237,23 @@ class RagApplicationService:
                     reason=decision.reason,
                     message=decision.message,
                 )
-            if decision.reason is ReasonCode.INSUFFICIENT_EVIDENCE:
+            if decision.reason in (
+                ReasonCode.INSUFFICIENT_EVIDENCE,
+                ReasonCode.RETRIEVAL_UNAVAILABLE,
+                ReasonCode.GENERATION_UNAVAILABLE,
+                ReasonCode.INVALID_MODEL_OUTPUT,
+                ReasonCode.INVALID_CITATION,
+            ):
                 return RagApplicationService._abstain_for(correlation_id, decision.reason)
-            if decision.reason is ReasonCode.RETRIEVAL_UNAVAILABLE:
-                return RagApplicationService._abstain_for(correlation_id, decision.reason)
-            if decision.reason is ReasonCode.GENERATION_UNAVAILABLE:
-                return RagApplicationService._abstain_for(correlation_id, decision.reason)
-            if decision.reason is ReasonCode.INVALID_MODEL_OUTPUT:
-                return RagApplicationService._abstain_for(correlation_id, decision.reason)
-            if decision.reason is ReasonCode.INVALID_CITATION:
-                return RagApplicationService._abstain_for(correlation_id, decision.reason)
-        elif decision.disposition is Disposition.URGENT_REDIRECT:
-            if decision.reason is ReasonCode.URGENT_MEDICAL_SITUATION:
-                return UrgentRedirect(
-                    correlation_id=correlation_id,
-                    reason=decision.reason,
-                    message=decision.message,
-                )
+        elif (
+            decision.disposition is Disposition.URGENT_REDIRECT
+            and decision.reason is ReasonCode.URGENT_MEDICAL_SITUATION
+        ):
+            return UrgentRedirect(
+                correlation_id=correlation_id,
+                reason=decision.reason,
+                message=decision.message,
+            )
         raise RuntimeError(
             "policy returned an outcome combination the domain cannot represent: "
             f"{decision.disposition.value}/{decision.reason.value}"
@@ -335,11 +275,7 @@ class RagApplicationService:
 
     @staticmethod
     def _log_degradation(request: UserRequest, stage: str, error: OperationalError) -> None:
-        """Log a content-free per-request degradation signal.
-
-        Only the stage and the typed failure class name cross the log
-        boundary — never queries, evidence, messages, or stack traces.
-        """
+        """Log a content-free per-request degradation signal."""
         logger.warning(
             "request_degraded correlation_id=%s stage=%s failure=%s",
             request.correlation_id,

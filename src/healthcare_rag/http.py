@@ -1,64 +1,32 @@
-"""Thin OpenAI-compatible application transport (inbound HTTP adapter).
-
-The transport exposes the one product runtime over four minimal routes:
-
-- ``GET /livez`` — process liveness only: always 200 while the server is
-  up; performs NO external probes (the compose liveness check uses this).
-- ``GET /healthz`` — the same versioned readiness payload as
-  ``healthcare-rag doctor`` (the payload builder is injected by the
-  composition root; this adapter never imports settings, bootstrap, or the
-  CLI). Returns 200 when top-level ``ready`` is true, 503 otherwise. The
-  payload builder runs in a worker thread so its bounded dependency probes
-  never block the async server loop.
-- ``GET /v1/models`` — one stable model id
-  (:data:`MODEL_ID`), never a dynamic catalog.
-- ``POST /v1/chat/completions`` — stateless: no server-side memory, no
-  session, no chat history. System messages are ignored as authority
-  (healthcare policy wins); the user request runs through the SAME
-  application runtime as the CLI and the MCP server (no duplicated
-  safety/retrieval/generation logic); assistant content derives ONLY from
-  the typed trusted outcome. Non-answer disposition + reason are visible in
-  the response, and answer sources carry references (evidence id, product,
-  revision, pages) without raw evidence text. ``stream: true`` is served by
-  a token-less SSE wrapper that emits the full content in one chunk.
-
-Errors are content-safe: request problems return a JSON ``error`` object
-with a fixed message (never echoing user content), and unexpected defects
-return one generic 500 — the exception type is logged, never serialized.
-
-Like the MCP adapter, this module never constructs a runtime: it receives a
-caller-owned runtime (the composition root's :class:`ApplicationRuntime`)
-and a health-payload callable, so tests substitute fakes freely.
-"""
+"""OpenAI-compatible HTTP transport over the application runtime."""
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import logging
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
-from typing import Protocol
+from typing import TYPE_CHECKING
 
+import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from healthcare_rag.domain.outcome_envelope import ENVELOPE_SCHEMA_VERSION
-from healthcare_rag.domain.outcomes import Answered, AssistantOutcome
-from healthcare_rag.domain.requests import ConversationTurn, UserRequest
+from healthcare_rag.app import RuntimeLike
+from healthcare_rag.domain.models import ConversationTurn, UserRequest
+from healthcare_rag.domain.outcomes import ENVELOPE_SCHEMA_VERSION, Answered, AssistantOutcome
+from healthcare_rag.wire import MODEL_ID
 
-logger = logging.getLogger("healthcare_rag.adapters.agent.http")
+if TYPE_CHECKING:
+    pass
 
-#: The single stable public model id served by this transport. It names the
-#: monograph-grounded assistant (the application runtime behind it), not a
-#: provider checkpoint; there is deliberately exactly one id. This is the
-#: app-facing identity accepted by ``/v1/chat/completions`` and listed by
-#: ``/v1/models`` — it is distinct from the configured provider generation
-#: model (``GENERATION_MODEL``), which never appears on this wire.
-MODEL_ID = "healthcare-rag-v1"
+logger = logging.getLogger("healthcare_rag.http")
 
 #: Prior user/assistant messages consumed per request (each role, at most).
 #: Older messages are dropped, so a client can send a long transcript and
@@ -66,39 +34,8 @@ MODEL_ID = "healthcare-rag-v1"
 _PRIOR_TURN_WINDOW = 3
 
 
-class AnswerService(Protocol):
-    """The single application entry the transport calls.
-
-    ``RagApplicationService`` satisfies this structurally; the adapter
-    deliberately does not import the application service module (architecture
-    contracts), so tests can substitute a fake.
-    """
-
-    async def answer(self, request: UserRequest) -> AssistantOutcome: ...
-
-
-class RuntimeLike(Protocol):
-    """The minimal runtime surface the transport needs.
-
-    :class:`healthcare_rag.bootstrap.ApplicationRuntime` satisfies this
-    structurally; the adapter deliberately never imports the composition
-    root or settings (architecture contracts), so tests can substitute a
-    fake. ``start`` is exposed for parity with the MCP adapter's protocol
-    but the composition root owns the lifecycle.
-    """
-
-    @property
-    def service(self) -> AnswerService: ...
-
-    async def start(self) -> None: ...
-
-
 class ChatMessage(BaseModel):
-    """One chat message from the wire; only ``role`` and ``content`` matter.
-
-    Content-part arrays and other provider extensions are ignored
-    (``extra="ignore"``) so mainstream OpenAI clients work unchanged.
-    """
+    """One chat message from the wire; only ``role`` and ``content`` matter."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -107,13 +44,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatCompletionRequest(BaseModel):
-    """The accepted chat-completions request shape (minimal, tolerant).
-
-    ``model`` defaults to :data:`MODEL_ID` for curl convenience and is
-    otherwise validated strictly; unknown fields (temperature, max_tokens,
-    tools, ...) are ignored — the transport is deliberately stateless and
-    policy-driven, so generation options have no effect.
-    """
+    """The accepted chat-completions request shape (minimal, tolerant)."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -144,12 +75,7 @@ def _error_payload(message: str, code: str, param: str | None = None) -> dict[st
 
 
 def _source_pointers(outcome: AssistantOutcome) -> list[dict[str, object]]:
-    """Provenance references for an answer; raw evidence text never leaves.
-
-    Mirrors the outcome-envelope evidence pointers (id, product, revision,
-    pages) so the HTTP face exposes exactly the same references as the CLI
-    and MCP faces — without any chunk text.
-    """
+    """Provenance references for an answer; raw evidence text never leaves."""
     if not isinstance(outcome, Answered):
         return []
     return [
@@ -164,13 +90,7 @@ def _source_pointers(outcome: AssistantOutcome) -> list[dict[str, object]]:
 
 
 def _completion_payload(outcome: AssistantOutcome) -> dict[str, object]:
-    """The non-stream completion object derived only from the trusted outcome.
-
-    ``choices[0].message.content`` is the outcome's final message; the
-    disposition and reason are visible at the top level so non-answer
-    outcomes (refuse / abstain / clarify / urgent_redirect) are never
-    mistaken for answers by a caller that only reads content.
-    """
+    """The non-stream completion object derived only from the trusted outcome."""
     payload: dict[str, object] = {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",
@@ -233,15 +153,7 @@ async def _sse_stream(
 
 
 def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, object]]) -> FastAPI:
-    """Build the OpenAI-compatible transport over a caller-owned runtime.
-
-    Args:
-        runtime: the started (or startable) application runtime backing
-            every chat completion; borrowed, never closed by the app.
-        health_payload: composition-root-owned health serializer (the same
-            builder behind ``healthcare-rag doctor``); the adapter never
-            imports settings or the CLI.
-    """
+    """Build the FastAPI app over one runtime."""
     app = FastAPI(
         title="healthcare-rag",
         description="OpenAI-compatible transport for the monograph-grounded assistant",
@@ -252,27 +164,15 @@ def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, o
 
     @app.get("/livez")
     async def livez() -> Response:
-        """Process liveness: always 200, no external probes.
-
-        Used by the compose liveness healthcheck; dependency-aware
-        readiness lives on ``/healthz`` (and in the doctor payload that
-        ``demo-ready`` gates on).
-        """
+        """Process liveness: always 200, no external probes."""
         return Response(status_code=200, content="ok")
 
     @app.get("/healthz")
     async def healthz() -> Response:
-        """Return the doctor readiness payload; 200 when ready, else 503.
-
-        The payload builder performs bounded, fail-soft dependency probes,
-        so it runs in a worker thread: a slow dependency must never block
-        the async server loop or delay chat requests.
-        """
+        """Return the doctor readiness payload; 200 when ready, else 503."""
         try:
             payload = await asyncio.to_thread(health_payload)
         except Exception as error:
-            # Unexpected defects never escape the boundary: log the type
-            # only, return one generic content-safe 500.
             logger.error("unexpected_http_failure error_type=%s", type(error).__name__)
             return JSONResponse(
                 _error_payload("internal server error; no response was produced", "internal_error"),
@@ -293,13 +193,7 @@ def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, o
 
     @app.post("/v1/chat/completions")
     async def chat_completions(request: ChatCompletionRequest) -> Response:
-        """Run one user turn through the application runtime (stateless).
-
-        Prior user/assistant messages before the last user message are
-        consumed per-request as a bounded, chronological window (at most
-        :data:`_PRIOR_TURN_WINDOW` per role); system messages are ignored as
-        authority. Nothing is retained server-side between requests.
-        """
+        """Run one user turn through the application runtime (stateless)."""
         if request.model != MODEL_ID:
             raise _ClientError(
                 status_code=404,
@@ -349,10 +243,6 @@ def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, o
         try:
             outcome = await runtime.service.answer(user_request)
         except Exception as error:
-            # Unexpected defects never escape the boundary: log the type
-            # only, return one generic content-safe 500 (the application
-            # itself fails closed to typed outcomes, so this is only for
-            # true defects).
             logger.error("unexpected_http_failure error_type=%s", type(error).__name__)
             return JSONResponse(
                 _error_payload("internal server error; no response was produced", "internal_error"),
@@ -387,3 +277,55 @@ def create_app(runtime: RuntimeLike, *, health_payload: Callable[[], dict[str, o
         )
 
     return app
+
+
+def _parser() -> argparse.ArgumentParser:
+    """Build the transport parser; every option falls back to an env variable."""
+    parser = argparse.ArgumentParser(
+        description="OpenAI-compatible HTTP transport for the monograph information assistant"
+    )
+    parser.add_argument(
+        "--host",
+        default=os.environ.get("HTTP_HOST", "127.0.0.1"),
+        help="Bind host (default: 127.0.0.1; loopback only)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("HTTP_PORT", "8081")),
+        help="Bind port (default: 8081)",
+    )
+    return parser
+
+
+async def _serve(args: argparse.Namespace) -> None:
+    """Run one runtime for the whole server session, then close it."""
+    from healthcare_rag.app import ApplicationRuntime
+    from healthcare_rag.config import Settings
+    from healthcare_rag.diagnostics import build_health_payload
+
+    settings = Settings()
+    async with ApplicationRuntime(settings) as runtime:
+        app = create_app(
+            runtime,
+            health_payload=lambda: build_health_payload(settings).model_dump(mode="json"),
+        )
+        config = uvicorn.Config(
+            app,
+            host=args.host,
+            port=args.port,
+            log_level="warning",
+            access_log=False,
+        )
+        server = uvicorn.Server(config)
+        await server.serve()
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Run the HTTP transport as a process entry point."""
+    args = _parser().parse_args(argv)
+    asyncio.run(_serve(args))
+
+
+if __name__ == "__main__":
+    main()

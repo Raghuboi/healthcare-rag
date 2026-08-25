@@ -1,37 +1,4 @@
-"""Bounded deterministic query planning over reviewed lexical expansion tables.
-
-The original query is mandatory (rank V0) and every variant is a bounded
-lexical rewrite produced by pure string tables — no model, no network, no
-personal data. Variants append only reviewed surface forms and canonical
-monograph section phrases, so product names, numbers, units, negation,
-urgency, and prompt-extraction semantics of the original are preserved by
-construction (expansion never deletes an original token). Rejected variants:
-empty, bag-of-words duplicates, overlong (> ``MAX_VARIANT_TOKENS``),
-instruction-like (introducing prompt-extraction vocabulary), or
-product-changing (an injected ``route`` callable reports a different verdict
-than the original).
-
-Safety/product routing always runs on the untouched original BEFORE planning:
-the caller (application service) resolves products from the original query,
-and the planner/retriever is never invoked for blocked, refused, or urgent
-requests. The optional ``route`` guard is an additional defense-in-depth
-rejection for callers that can supply the routing verdict (the composition
-root and the offline harness inject ``safety.routing.route_products``).
-
-Fusion is weighted reciprocal-rank fusion (original weight 1.0, each variant
-weight ``VARIANT_WEIGHT``, ``rrf_k`` constant) over independently ranked BM25
-lists, deduped by canonical evidence ID with stable ID tie-breaking, and is
-delegated to the single pure primitive in ``retrieval/fusion.py``
-(:func:`healthcare_rag.retrieval.fusion.reciprocal_rank_fusion`); there is no
-second fusion implementation.
-
-``PLANNER_VERSION`` and :func:`planner_sha256` form the reproducibility
-identity of the accepted profile: the SHA-256 covers the version, bounds,
-weights, instruction vocabulary, and the reviewed ``MORPH_FAMILIES`` /
-``SECTION_INTENTS`` tables in canonical serialized form, independent of
-paths, timestamps, and module formatting. The accepted eval baseline records
-it so any reviewed-table or bound change is visible without re-deriving it.
-"""
+"""Single query-rewriting owner: deterministic variant planning and the stable planner fingerprint."""
 
 from __future__ import annotations
 
@@ -42,7 +9,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
 
-from healthcare_rag.ingestion.identity import tokenize
+from healthcare_rag.ingestion import tokenize
 
 VariantKind = Literal["morphological", "section", "combined"]
 
@@ -185,11 +152,7 @@ class PlannedVariant:
 
 @dataclass(frozen=True)
 class QueryPlan:
-    """Strict frozen plan: the untouched original plus bounded variants.
-
-    The original query (rank V0) is always mandatory and always executed; at
-    most ``MAX_VARIANTS`` deterministic variants follow it.
-    """
+    """Strict frozen plan: the untouched original plus bounded variants."""
 
     original: tuple[str, ...]
     variants: tuple[PlannedVariant, ...]
@@ -202,14 +165,7 @@ class QueryPlan:
 
 @runtime_checkable
 class QueryPlanner(Protocol):
-    """Retrieval-boundary bounded query-planning protocol.
-
-    Planning runs inside the retriever AFTER policy approval, so blocked,
-    refused, or urgent requests never reach a planner. The returned plan
-    always keeps the untouched original query mandatory. Adapters and the
-    eval harness import this protocol from the retrieval package; the
-    application layer does not re-export it.
-    """
+    """Retrieval-boundary bounded query-planning protocol."""
 
     def plan(self, query: str) -> QueryPlan:
         """Return the strict plan: original plus bounded deterministic variants."""
@@ -271,13 +227,7 @@ def build_query_plan(
     *,
     route: Callable[[str], object] | None = None,
 ) -> QueryPlan:
-    """Build the strict plan for one query: original always, at most 3 variants.
-
-    Variant kinds (when their guards pass): V1 morphological expansion,
-    V2 original plus matched section phrases, V3 morphological plus section
-    phrases. With ``route`` supplied, a variant whose routing verdict differs
-    from the original's is rejected (product-change guard).
-    """
+    """Build the deterministic query plan for one raw query."""
     original = tokenize(query)
     if not original:
         return QueryPlan(original=(), variants=())
@@ -301,15 +251,7 @@ def build_query_plan(
 
 
 def planner_sha256() -> str:
-    """Deterministic SHA-256 of the reviewed planner tables and constants.
-
-    The material covers the version, bounds, weights, RRF k, instruction
-    vocabulary, and the reviewed ``MORPH_FAMILIES`` / ``SECTION_INTENTS``
-    tables in canonical JSON serialization (sorted keys, no whitespace), so
-    the digest is independent of paths, timestamps, and module formatting.
-    Any reviewed-table or bound change alters the digest; the accepted eval
-    baseline records it as the profile's reproducibility identity.
-    """
+    """Stable fingerprint of the planner configuration."""
     material = json.dumps(
         {
             "version": PLANNER_VERSION,
@@ -331,3 +273,14 @@ def planner_sha256() -> str:
         separators=(",", ":"),
     )
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+class DeterministicQueryPlanner:
+    """Application QueryPlanner over the reviewed bounded lexical tables."""
+
+    def __init__(self, route: Callable[[str], object] | None = None) -> None:
+        self._route = route
+
+    def plan(self, query: str) -> QueryPlan:
+        """Build the strict plan; the original query is always mandatory."""
+        return build_query_plan(query, route=self._route)

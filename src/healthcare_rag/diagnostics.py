@@ -6,30 +6,39 @@ from typing import Literal
 
 from pydantic import TypeAdapter
 
-from healthcare_rag.adapters.agent.http_server import MODEL_ID
-from healthcare_rag.adapters.retrieval.flashrank import flashrank_available
-from healthcare_rag.adapters.retrieval.local_bm25 import load_local_corpus
-from healthcare_rag.adapters.retrieval.reranker_client import HttpRerankClient
-from healthcare_rag.adapters.retrieval.weaviate import build_gateway
 from healthcare_rag.application.errors import RetrievalUnavailable
-from healthcare_rag.domain.strict import StrictModel
-from healthcare_rag.ingestion.weaviate_index import (
-    EMBEDDING_DIMENSION,
-    EMBEDDING_MODEL_ID,
-    EMBEDDING_MODEL_REVISION,
-    MonographEvidenceSchema,
-    TEIEmbedder,
-    WeaviateIndexError,
-)
-from healthcare_rag.retrieval.candidates import EmbeddingModelIdentity, RerankerModelIdentity
-from healthcare_rag.retrieval.capabilities import (
+from healthcare_rag.config import (
+    REASON_TIMEOUT_LADDER_VIOLATION,
     CapabilityPlan,
     CapabilityProbe,
     CapabilityResolutionError,
+    Settings,
+    TimeoutLadderError,
+    load_degradation_config,
     resolve_capability_plan,
+    validate_timeout_ladder,
 )
-from healthcare_rag.retrieval.reranking import RERANKER_MODEL_ID, RERANKER_MODEL_REVISION
-from healthcare_rag.settings import Settings
+from healthcare_rag.domain.strict import StrictModel
+from healthcare_rag.retrieval.candidates import EmbeddingModelIdentity, RerankerModelIdentity
+from healthcare_rag.retrieval.embedding import (
+    EMBEDDING_DIMENSION,
+    EMBEDDING_MODEL_ID,
+    EMBEDDING_MODEL_REVISION,
+    TEIEmbedder,
+)
+from healthcare_rag.retrieval.index import load_local_corpus
+from healthcare_rag.retrieval.indexing import (
+    MonographEvidenceSchema,
+    WeaviateIndexError,
+)
+from healthcare_rag.retrieval.ranking import (
+    RERANKER_MODEL_ID,
+    RERANKER_MODEL_REVISION,
+    HttpRerankClient,
+    flashrank_available,
+)
+from healthcare_rag.retrieval.weaviate import build_gateway
+from healthcare_rag.wire import MODEL_ID
 
 CheckStatus = Literal["ok", "degraded", "unavailable"]
 
@@ -47,10 +56,6 @@ class HealthPayload(StrictModel):
     """Stable doctor/healthz payload with no queries, evidence, or secrets."""
 
     schema_version: Literal["2.1"] = "2.1"
-    #: The public app model id served by ``/v1/models`` and accepted by
-    #: ``/v1/chat/completions``; it names the application, never a provider
-    #: checkpoint. Provider model identities stay under ``checks.*.model_id``
-    #: (embedding, reranker, generation) so the two are never conflated.
     model_id: str
     app_mode: Literal["auto", "reference"]
     ready: bool
@@ -158,25 +163,41 @@ def _reranker_check(settings: Settings) -> tuple[bool, bool, HealthCheck]:
     return external_healthy, local, check
 
 
+def _unready_payload(
+    settings: Settings,
+    *,
+    reasons: tuple[str, ...],
+    checks: dict[str, HealthCheck],
+) -> HealthPayload:
+    """A typed not-ready payload with no plan (content-free, no probes)."""
+    return HealthPayload(
+        app_mode=settings.app_mode,
+        model_id=MODEL_ID,
+        ready=False,
+        answer_ready=False,
+        plan=None,
+        degraded_stages=(),
+        reasons=reasons,
+        corpus_fingerprint=None,
+        document_count=None,
+        checks=checks,
+    )
+
+
 def build_health_payload(settings: Settings) -> HealthPayload:
-    """Probe bounded metadata and render the same auto/reference plan as startup."""
+    """Build the doctor payload for one runtime."""
     checks: dict[str, HealthCheck] = {}
+    # Same invariant the runtime enforces at startup: never report ready when ask fails closed.
+    try:
+        validate_timeout_ladder(settings, load_degradation_config())
+    except TimeoutLadderError:
+        checks["config"] = HealthCheck(status="unavailable", detail="timeout-ladder-violation")
+        return _unready_payload(settings, reasons=(REASON_TIMEOUT_LADDER_VIOLATION,), checks=checks)
     try:
         index = load_local_corpus(settings.data_dir, settings.docs_dir)
     except Exception:
         checks["corpus"] = HealthCheck(status="unavailable", detail="corpus-invalid")
-        return HealthPayload(
-            app_mode=settings.app_mode,
-            model_id=MODEL_ID,
-            ready=False,
-            answer_ready=False,
-            plan=None,
-            degraded_stages=(),
-            reasons=("corpus-invalid",),
-            corpus_fingerprint=None,
-            document_count=None,
-            checks=checks,
-        )
+        return _unready_payload(settings, reasons=("corpus-invalid",), checks=checks)
     count = len(index.documents)
     checks["corpus"] = HealthCheck(status="ok", detail="validated", object_count=count)
     embedding_healthy, checks["embedding"] = _embedding_check(settings)
@@ -184,12 +205,10 @@ def build_health_payload(settings: Settings) -> HealthPayload:
         settings, index.corpus_fingerprint, count
     )
     external_healthy, local_reranker, checks["reranker"] = _reranker_check(settings)
-    provider = bool(settings.generation_api_key)
+    provider = settings.generation_api_key is not None
     checks["generation"] = HealthCheck(
         status="ok" if provider else "degraded",
         detail="provider" if provider else "extractive",
-        # The configured provider-side model (GENERATION_MODEL), kept
-        # separate from the public app model id (HealthPayload.model_id).
         model_id=settings.generation_model if provider else None,
     )
     probe = CapabilityProbe(

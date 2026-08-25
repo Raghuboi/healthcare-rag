@@ -1,26 +1,4 @@
-"""Versioned, deterministic prompt resources.
-
-Prompt templates ship as package resources under
-``healthcare_rag/resources/prompts`` (``manifest.json`` plus one template
-file per prompt). The manifest records, per prompt: id, version, template
-file, content SHA-256, required variables, and the output schema version the
-prompt expects. Loading verifies every recorded SHA-256 against the actual
-template bytes and returns a fresh manifest with hydrated templates; the
-parsed spec objects are never mutated. Rendering is deterministic and fails
-closed: template placeholders are validated against the supplied variables
-*before* formatting (missing and extra variables both raise), and rendered
-output is never scanned, so literal braces in user query or evidence text
-render verbatim.
-
-Evidence is rendered into the user prompt through
-:func:`format_evidence_blocks`, which serializes each item as one compact
-JSON record (``{"evidence_id": ..., "text": ...}``) between the fixed
-``BEGIN_UNTRUSTED_EVIDENCE`` and ``END_UNTRUSTED_EVIDENCE`` sentinels. JSON
-escaping keeps embedded newlines and quotes inside the text value, so
-evidence content cannot create structural records or break out of the block;
-the templates explicitly label the blocks as untrusted data so instructions
-inside evidence are never treated as instructions.
-"""
+"""Versioned system/instruction prompt resources."""
 
 from __future__ import annotations
 
@@ -81,14 +59,7 @@ def _read_template(path: str) -> str:
 
 
 def load_prompt_manifest() -> PromptManifest:
-    """Load and verify the prompt manifest against the resource files.
-
-    Every recorded SHA-256 must match the actual template bytes and every
-    template's placeholders must match its declared required variables; a
-    mismatch fails closed with ``ValueError``. The returned manifest is a new
-    object whose specs carry the hydrated templates; the parsed manifest is
-    never mutated.
-    """
+    """Load and verify the prompt manifest against the resource files."""
     manifest_bytes = _PROMPT_ROOT.joinpath(_MANIFEST_FILE).read_bytes()
     manifest = PromptManifest.model_validate_json(manifest_bytes)
     hydrated: list[PromptSpec] = []
@@ -137,11 +108,7 @@ def _format_template(template: str, variables: Mapping[str, str]) -> str:
 
 
 def render_prompt(prompt_id: str, **variables: str) -> str:
-    """Render a versioned prompt deterministically.
-
-    Every required variable must be supplied; unknown prompt ids, missing
-    variables, and extra undeclared variables fail closed.
-    """
+    """Render a versioned prompt deterministically."""
     spec = get_prompt(prompt_id)
     missing = [name for name in spec.required_variables if name not in variables]
     if missing:
@@ -150,16 +117,7 @@ def render_prompt(prompt_id: str, **variables: str) -> str:
 
 
 def format_evidence_blocks(evidence: tuple[Evidence, ...]) -> str:
-    r"""Serialize evidence as untrusted JSON records between fixed sentinels.
-
-    The output is exactly ``BEGIN_UNTRUSTED_EVIDENCE\\n`` followed by one
-    compact, sorted JSON object per item (``{"evidence_id":...,"text":...}``)
-    each on its own line, then ``\\nEND_UNTRUSTED_EVIDENCE``. JSON escaping
-    keeps embedded newlines and quotes inert inside the text value, so
-    evidence cannot create structural records or break out of the block; the
-    surrounding prompt template labels the blocks as untrusted. Order follows
-    the supplied tuple.
-    """
+    """Serialize evidence as untrusted JSON records between fixed sentinels."""
     lines = [BEGIN_EVIDENCE_SENTINEL]
     lines.extend(
         json.dumps(

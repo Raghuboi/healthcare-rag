@@ -1,22 +1,4 @@
-"""Bounded, session-scoped local history for the CLI (safe, never evidence).
-
-The CLI persists safe factual exchanges (answered or product-clarification
-turns only; the caller decides) to a per-session JSON file so a follow-up
-question can resolve against its own prior turns. The store is deliberately
-local-only:
-
-- one file per validated session name under ``<cwd>/.local/history`` (or
-  ``HEALTHCARE_RAG_HISTORY_DIR`` when set), so it can never be committed;
-- atomic writes (temp file + ``os.replace``) with mode ``0o600``;
-- bounded to :data:`MAX_EXCHANGES` exchanges / :data:`MAX_TURNS` turns
-  (oldest pruned first);
-- corrupt or symlinked files fail closed on load (``ValueError``) and the
-  caller starts empty; the next atomic write self-heals;
-- never evidence: stored text is read back only as prior *user* turns for
-  policy/retrieval input, never as trusted content.
-
-This module performs no I/O at import time and never logs turn text.
-"""
+"""Bounded prior-context history for the assistant."""
 
 from __future__ import annotations
 
@@ -51,11 +33,7 @@ _DEFAULT_ROOT = Path(".local") / "history"
 
 
 class HistoryCorruptError(ValueError):
-    """The history file exists but cannot be trusted or parsed.
-
-    Callers fail closed: start with empty history; the next atomic write
-    overwrites the file (self-heal). Never logs the file content.
-    """
+    """The history file exists but cannot be trusted or parsed."""
 
 
 class HistoryEntry(StrictModel):
@@ -107,13 +85,7 @@ def load_history(path: Path) -> tuple[HistoryEntry, ...]:
 def append_exchange(
     path: Path, entries: tuple[HistoryEntry, ...], exchange: tuple[HistoryEntry, ...]
 ) -> tuple[HistoryEntry, ...]:
-    """Persist ``entries + exchange`` atomically, pruning the oldest turns.
-
-    ``entries`` is the history BEFORE this exchange (oldest first);
-    ``exchange`` is the new user+assistant pair. Returns the full persisted
-    history, bounded to :data:`MAX_TURNS` turns. Raises ``OSError`` on write
-    failure; the file is never left half-written.
-    """
+    """Persist ``entries + exchange`` atomically, pruning the oldest turns."""
     combined = (*entries, *exchange)[-MAX_TURNS:]
     _write_atomic(path, combined)
     return combined

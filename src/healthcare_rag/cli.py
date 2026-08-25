@@ -1,34 +1,4 @@
-"""Public CLI adapter that renders only final policy-checked responses.
-
-The reviewer surface is eight host-Python commands:
-
-- ``healthcare-rag ask "<query>"`` — one-shot ask (bare ``healthcare-rag
-  "<query>"`` and the no-argument REPL remain as the backward-compatible
-  entry; ``ask`` with no query also starts the REPL);
-- ``healthcare-rag chat [--session NAME] [--no-history]`` — the interactive
-  loop with bounded conversational continuity and (with ``--session``) safe
-  local history;
-- ``healthcare-rag history list [SESSION] | clear SESSION`` — list sessions
-  (or one session's turns) and remove a session's stored local history;
-- ``healthcare-rag doctor [--format json]`` — diagnostics (profile, corpus,
-  index, model, service; the versioned payload from
-  :mod:`healthcare_rag.cli.health`);
-- ``healthcare-rag index [--reset]`` — the one-command Weaviate index
-  (load / create-or-reconcile / embed-if-capable / upsert-prune /
-  count+identity verify; see :mod:`healthcare_rag.cli.index_command`);
-- ``healthcare-rag ingest --product <id> --source <pdf> --output <file>``
-  — the optional Docling monograph ingestion command (writes the canonical
-  chunk envelope and atomically updates the corpus manifest; see
-  :mod:`healthcare_rag.cli.ingest`);
-- ``healthcare-rag serve [--host H] [--port P]`` — the OpenAI-compatible
-  HTTP transport;
-- ``healthcare-rag eval ...`` — deterministic evaluation commands;
-- ``healthcare-rag models`` — content-free endpoint and model status.
-
-A stable machine format (``--format json``) serializes every final outcome
-through :func:`healthcare_rag.domain.outcome_envelope.serialize_outcome`;
-the text format remains the default and is byte-for-byte unchanged.
-"""
+"""Public CLI adapter rendering only final policy-checked responses."""
 
 from __future__ import annotations
 
@@ -42,25 +12,26 @@ from typing import assert_never
 
 from pydantic import ValidationError
 
+from healthcare_rag.app import ApplicationRuntime
 from healthcare_rag.application.errors import CorpusUnavailable
-from healthcare_rag.bootstrap import ApplicationRuntime
-from healthcare_rag.cli.health import (
+from healthcare_rag.config import CapabilityResolutionError, Settings
+from healthcare_rag.diagnostics import (
     HealthPayload,
     build_health_payload,
     health_exit_code,
     render_human,
 )
-from healthcare_rag.domain.outcome_envelope import serialize_outcome
+from healthcare_rag.domain.models import ConversationTurn, UserRequest
 from healthcare_rag.domain.outcomes import (
     Abstained,
     Answered,
     AssistantOutcome,
     ClarificationRequired,
+    ReasonCode,
     Refused,
     UrgentRedirect,
+    serialize_outcome,
 )
-from healthcare_rag.domain.reasons import ReasonCode
-from healthcare_rag.domain.requests import ConversationTurn, UserRequest
 from healthcare_rag.history import (
     MAX_TURNS,
     SESSION_NAME_RE,
@@ -72,8 +43,6 @@ from healthcare_rag.history import (
     load_history,
     validate_session_name,
 )
-from healthcare_rag.retrieval.capabilities import CapabilityResolutionError
-from healthcare_rag.settings import Settings
 
 logger = logging.getLogger("healthcare_rag.cli")
 
@@ -86,7 +55,6 @@ _PUBLIC_COMMANDS = (
     "index",
     "ingest",
     "serve",
-    "eval",
     "models",
 )
 
@@ -125,12 +93,7 @@ async def _run_query(query: str, settings: Settings) -> AssistantOutcome:
 
 
 def _persistable(response: AssistantOutcome) -> bool:
-    """Safe factual exchanges persist; refused/urgent/privacy/failed never do.
-
-    Persisted only: grounded answers and non-privacy product clarifications.
-    Personal/refused, urgent, privacy, prompt-extraction, and technical
-    failure turns stay in memory (bounded) but never reach disk.
-    """
+    """Safe factual exchanges persist; refused/urgent/privacy/failed never do."""
     if isinstance(response, Answered):
         return True
     if isinstance(response, ClarificationRequired):
@@ -153,17 +116,7 @@ async def _interactive(
     session: str | None = None,
     no_history: bool = False,
 ) -> None:
-    """Serve the local prompt loop until EOF or an explicit quit command.
-
-    With history enabled (default), the loop carries a bounded in-memory
-    window of prior turns (at most ``MAX_TURNS``) so follow-up questions
-    resolve against their own context. When ``session`` is given, prior turns
-    load from the session file on start and each safe exchange (answer or
-    non-privacy clarification) is appended atomically; refused, urgent,
-    privacy, and failed turns never persist. ``clear`` empties the memory and
-    the session file; ``history`` lists the in-memory window. ``--no-history``
-    restores the stateless single-turn loop.
-    """
+    """Serve the local prompt loop until EOF or an explicit quit command."""
     async with ApplicationRuntime(settings) as runtime:
         print("Monograph information assistant. Type 'quit' to exit.")
         print(
@@ -178,8 +131,7 @@ async def _interactive(
                 turns = list(load_history(history_path(session)))
             except ValueError as error:
                 # Corrupt or untrusted history: start empty; the next safe
-                # exchange overwrites the file atomically (self-heal). The
-                # log carries the session name and error type only.
+                # exchange overwrites the file atomically (self-heal).
                 logger.warning(
                     "history_load_failed session=%s error_type=%s",
                     session,
@@ -251,11 +203,12 @@ def _parser(prog: str = "healthcare-rag") -> argparse.ArgumentParser:
         epilog = (
             "commands:\n"
             "  ask      query the monographs\n"
+            "  chat     interactive loop with bounded continuity\n"
             "  doctor   show content-free readiness and fallbacks\n"
+            "  history  list or clear local session history\n"
             "  index    build or verify the Weaviate index\n"
             "  ingest   parse a monograph PDF into the canonical corpus\n"
             "  serve    run the loopback OpenAI-compatible API\n"
-            "  eval     run deterministic evaluations\n"
             "  models   inspect or prepare required models"
         )
     parser = argparse.ArgumentParser(
@@ -451,7 +404,7 @@ def _run_models(rest: list[str]) -> None:
     parser.add_argument("--format", choices=("json", "text"), default="text")
     args = parser.parse_args(rest)
     if args.action == "prepare":
-        from healthcare_rag.adapters.retrieval.flashrank import FlashRankReranker
+        from healthcare_rag.retrieval.ranking import FlashRankReranker
 
         settings = Settings()
         try:
@@ -485,34 +438,23 @@ def _run_models(rest: list[str]) -> None:
     raise SystemExit(0)
 
 
-def _run_eval(rest: list[str]) -> None:
-    """Delegate to the deterministic evaluation CLI."""
-    import importlib
-
-    eval_cli = importlib.import_module("evals.cli")
-    raise SystemExit(eval_cli.main(rest))
-
-
 def _dispatch_public(command: str, rest: list[str]) -> None:
     """Route one public subcommand; every branch terminates the process."""
     if command == "doctor":
         _run_doctor(rest)
         return
     if command == "index":
-        from healthcare_rag.cli.index_command import main as index_command_main
+        from healthcare_rag.retrieval.indexing import main as index_command_main
 
         raise SystemExit(index_command_main(rest))
     if command == "ingest":
-        from healthcare_rag.cli.ingest import main as ingest_main
+        from healthcare_rag.ingestion import main as ingest_main
 
         raise SystemExit(ingest_main(rest))
     if command == "serve":
-        from healthcare_rag.cli.http import main as http_main
+        from healthcare_rag.http import main as http_main
 
         http_main(rest)
-        return
-    if command == "eval":
-        _run_eval(rest)
         return
     if command == "models":
         _run_models(rest)
@@ -530,16 +472,7 @@ def _dispatch_public(command: str, rest: list[str]) -> None:
 
 
 def main() -> None:
-    """Run the public CLI or the legacy bare-query/REPL entry.
-
-    ``doctor`` renders the health payload from :mod:`healthcare_rag.cli.health`;
-    ``index`` runs the one-command index orchestrator; ``ingest`` runs the
-    optional Docling monograph ingestion command; ``serve`` runs the HTTP
-    transport until interrupted; ``chat`` runs the bounded-continuity REPL with
-    optional local session history; ``history`` lists or clears session files;
-    ``ask`` and any non-command argument run the one-shot or interactive
-    assistant.
-    """
+    """Run the CLI from sys.argv."""
     argv = sys.argv[1:]
     if argv and argv[0] in _PUBLIC_COMMANDS:
         _dispatch_public(argv[0], argv[1:])
