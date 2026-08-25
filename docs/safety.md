@@ -3,7 +3,7 @@
 This document is the product contract for what the assistant may, must, and
 must not do with a request. It is enforced by deterministic policy code in
 `healthcare_rag/safety/`, table-driven tests, and the reviewed eval
-cases in `evals/`.
+cases in `tests/evaluation/cases/`.
 
 The policy is **identical in every run mode** (`reference` and `auto`) and
 independent of which retrieval, reranking, or generation backend is

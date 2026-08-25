@@ -17,7 +17,7 @@ simplify the problem it was meant to solve.
 ## Decision
 
 The repository owns its deterministic evaluation core. Eval datasets
-(`evals/*.yaml`) and the tracked `evals/baseline.json` are one reviewed
+(`tests/evaluation/cases/*.yaml`) and the tracked `tests/evaluation/baseline.json` are one reviewed
 evidence unit:
 
 - **Datasets are the product evidence.** Behavior, failure, and citation
@@ -26,11 +26,11 @@ evidence unit:
   `critical_retrieval_case`) and never define product response authority.
   Gold evidence is resolved by source revision + page + heading + span,
   never by chunk ID, so it survives chunking and index changes.
-- **The baseline is tracked and review-gated.** `uv run healthcare-rag-eval
+- **The baseline is tracked and review-gated.** `uv run python -m tests.evaluation
   run --suite all --backend bm25 --output artifacts/evals/latest`
-  regenerates the report; `uv run healthcare-rag-eval verify-baseline` fails
+  regenerates the report; `uv run python -m tests.evaluation verify-baseline` fails
   on any fingerprint, hard-gate, metric, count, or known-miss drift;
-  `uv run healthcare-rag-eval eval-accept` is the explicit command that
+  `uv run python -m tests.evaluation eval-accept` is the explicit command that
   writes new accepted bytes after human review. Ordinary runs never update
   the baseline.
 - **Blind holdouts are frozen.** Retrieval holdouts v1/v2/v3 and the

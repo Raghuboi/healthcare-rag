@@ -92,8 +92,8 @@ The root package is `healthcare_rag/`.
 ## Interfaces
 
 - CLI: `healthcare-rag ask|chat|doctor|history|index|ingest|serve|models`.
-  Evaluation is a separate entrypoint: `healthcare-rag-eval
-  run|compare-query-planning|verify-baseline|eval-accept|validate|schema|compare`.
+  Evaluation is test-owned: `uv run python -m tests.evaluation
+  run|compare-query-planning|verify-baseline|eval-accept|fingerprint`.
 - HTTP: loopback `/livez`, `/healthz`, `/v1/models`, and
   `/v1/chat/completions`; the transport serves exactly the public model id
   `healthcare-rag-v1` and rejects every other id; one response per request,

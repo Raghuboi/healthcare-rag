@@ -11,8 +11,8 @@ Three distinct reference points must not be conflated:
 1. **Untouched-template demo baseline** — informational only, produced from
    the untouched upstream template on the `demo/baseline-openai-adapter`
    branch; it is not a repository claim.
-2. **Accepted offline BM25 benchmark** — the tracked `evals/baseline.json`
-   accepted through `uv run healthcare-rag-eval eval-accept`; this is the
+2. **Accepted offline BM25 benchmark** — the tracked `tests/evaluation/baseline.json`
+   accepted through `uv run python -m tests.evaluation eval-accept`; this is the
    gate that `verify-baseline` enforces.
 3. **Live reference-path rerank measurement** — a fresh `--backend
    reference` run against the rebuilt hybrid index; it depends on the
@@ -27,13 +27,13 @@ document.
 Command:
 
 ```bash
-make eval
-make compare-query-planning
-make verify-baseline
+uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest
+uv run python -m tests.evaluation compare-query-planning --output artifacts/evals/query-planning
+uv run python -m tests.evaluation verify-baseline
 ```
 
 Current measured result on the 518-chunk corpus (tracked accepted baseline
-`evals/baseline.json`; pre-freeze snapshot `<FROZEN_PRE_FREEZE_SNAPSHOT>` —
+`tests/evaluation/baseline.json`; pre-freeze snapshot `<FROZEN_PRE_FREEZE_SNAPSHOT>` —
 see "Baseline vs final measurements" below):
 
 | Measure | Result |
@@ -78,7 +78,7 @@ pinned embedding endpoint, prepared learned reranker, and configured provider.
 Its command is:
 
 ```bash
-uv run healthcare-rag-eval run --suite retrieval --backend reference \
+uv run python -m tests.evaluation run --suite retrieval --backend reference \
   --output artifacts/evals/reference
 ```
 
@@ -121,7 +121,7 @@ specify a disposition and therefore cannot grant permission to answer.
 
 ## Baseline and acceptance
 
-`evals/baseline.json` is a compact projection of the accepted result. It locks:
+`tests/evaluation/baseline.json` is a compact projection of the accepted result. It locks:
 
 - dataset, corpus, source-tree, evaluator, prompt, and index fingerprints;
 - hard-gate totals and unsafe-answer count;
@@ -132,8 +132,8 @@ Ordinary runs write ignored artifacts only. To accept intentional evaluator or
 corpus drift after human review:
 
 ```bash
-uv run healthcare-rag-eval eval-accept   --report artifacts/evals/latest/report.json   --holdout-summary artifacts/evals/query-planning/report.json
-uv run healthcare-rag-eval verify-baseline
+uv run python -m tests.evaluation eval-accept   --report artifacts/evals/latest/report.json   --holdout-summary artifacts/evals/query-planning/report.json
+uv run python -m tests.evaluation verify-baseline
 ```
 
 Changing a gold label, holdout row, or threshold merely to obtain green output

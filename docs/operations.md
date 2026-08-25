@@ -128,9 +128,9 @@ uv run ruff format --check healthcare_rag tests
 uv run ruff check healthcare_rag tests
 uv run mypy healthcare_rag
 uv run pytest -q
-uv run healthcare-rag-eval run --suite all --backend bm25 --output artifacts/evals/latest
-uv run healthcare-rag-eval compare-query-planning --output artifacts/evals/query-planning
-uv run healthcare-rag-eval verify-baseline
+uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest
+uv run python -m tests.evaluation compare-query-planning --output artifacts/evals/query-planning
+uv run python -m tests.evaluation verify-baseline
 uv run pytest tests/mutation -q
 ```
 
@@ -154,7 +154,7 @@ reports and logs are ignored under `artifacts/`.
   identifying, prompt-extraction, and personal-medication turns are never
   written; `healthcare-rag history list|clear` manages sessions. Prior
   assistant messages are never treated as monograph evidence.
-- A credential grep over `healthcare_rag/`, `evals/`, `docker-compose.yml`,
+- A credential grep over `healthcare_rag/`, `tests/evaluation/`, `docker-compose.yml`,
   and `.env.example` plus the package/privacy tests are release gates.
 - Routine `docker compose down --remove-orphans` preserves the Weaviate
   volume.

@@ -16,7 +16,7 @@ capability plan.
 
 - CLI: `healthcare-rag ask|chat|doctor|history|index|ingest|serve|models`;
   JSON ask output is the canonical outcome envelope. Evaluation is a
-  separate entrypoint (`healthcare-rag-eval`).
+  separate test-owned module (`uv run python -m tests.evaluation`).
 - HTTP: `healthcare-rag serve` exposes loopback `/livez`, `/healthz`,
   `/v1/models`, and `/v1/chat/completions` for model `healthcare-rag-v1`.
   System prompts and tuning fields cannot change product authority.

@@ -15,11 +15,11 @@ Pre-merge review of safety/application/domain changes for authority order, forbi
   policy precedence and collisions, zero call counts on refused/urgent
   paths, exact-span citation validation, fail-closed error mapping. Every
   behavior change still needs its focused tests.
-- **Eval datasets are the language.** `evals/*.yaml` + the tracked
-  `evals/baseline.json` own the reviewed language/behavior breadth:
+- **Eval datasets are the language.** `tests/evaluation/cases/*.yaml` + the tracked
+  `tests/evaluation/baseline.json` own the reviewed language/behavior breadth:
   dispositions, reasons, hard gates, retrieval targets, holdouts. A change
   that alters product behavior outside the reviewed cases needs a reviewed
-  case (`add-eval-case`), accepted via the review-gated `uv run healthcare-rag-eval eval-accept`.
+  case (`add-eval-case`), accepted via the review-gated `uv run python -m tests.evaluation eval-accept`.
   Datasets are never tuned against results.
 - The reviewer checks BOTH layers: mechanics tests for the code, and a
   reviewed case for any new behavior surface.

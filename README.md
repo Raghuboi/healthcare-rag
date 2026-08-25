@@ -137,9 +137,9 @@ uv run ruff format --check healthcare_rag tests
 uv run ruff check healthcare_rag tests
 uv run mypy healthcare_rag
 uv run pytest -q                        # <FROZEN_TEST_COUNT> tests: <FROZEN_PASS> pass + <FROZEN_OPTIN_SKIP> opt-in live skip (freeze-verified)
-uv run healthcare-rag-eval run --suite all --backend bm25 --output artifacts/evals/latest
-uv run healthcare-rag-eval compare-query-planning --output artifacts/evals/query-planning
-uv run healthcare-rag-eval verify-baseline
+uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest
+uv run python -m tests.evaluation compare-query-planning --output artifacts/evals/query-planning
+uv run python -m tests.evaluation verify-baseline
 ```
 
 The offline gate is formatting, lint, types, the full test suite, the eval run,
@@ -150,7 +150,7 @@ the real stack. Wheel build/smoke and the release gate are separate release
 commands.
 
 The reviewed behavior, retrieval, grounding, and failure datasets are frozen
-evidence; `evals/baseline.json` locks dataset, evaluator, corpus, and
+evidence; `tests/evaluation/baseline.json` locks dataset, evaluator, corpus, and
 accepted-result fingerprints. Quality thresholds are never weakened to obtain
 a green run. Blind holdouts are never tuned. Fresh measured results
 and limitations are documented in `docs/evaluation.md`.

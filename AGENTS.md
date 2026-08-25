@@ -30,11 +30,12 @@ Before editing, read the relevant records under `docs/adr/`, the matching
   call counts on refused/urgent paths, exact-span citation validation,
   import direction, fail-closed errors. Every behavior change needs focused
   unit/contract tests — that bar is unchanged.
-- **Eval datasets** (`evals/*.yaml` + the tracked `evals/baseline.json`)
+- **Eval datasets** (`tests/evaluation/cases/*.yaml` + the tracked
+  `tests/evaluation/baseline.json`)
   own the language and behavior breadth: dispositions, reasons, hard gates,
   retrieval targets, holdouts. A behavior change that the reviewed cases do
   not cover needs a reviewed case (see the `add-eval-case` skill), accepted
-  only via the review-gated `uv run healthcare-rag-eval eval-accept`.
+  only via the review-gated `uv run python -m tests.evaluation eval-accept`.
   Datasets are the product evidence: never edit a case to make a gate pass,
   never tune gold labels after seeing results, and never touch a blind
   holdout.
@@ -66,7 +67,7 @@ Before editing, read the relevant records under `docs/adr/`, the matching
   closed on a missing, stale, or drifted index; the canonical rebuild command
   is `uv run healthcare-rag index --mode auto --reset`.
 - Docs record exact commands and exit codes and stay consistent with
-  `evals/baseline.json`; never claim unperformed verification.
+  `tests/evaluation/baseline.json`; never claim unperformed verification.
 
 ## Canonical commands
 
@@ -78,10 +79,10 @@ uv run ruff format --check healthcare_rag tests
 uv run ruff check healthcare_rag tests
 uv run mypy healthcare_rag
 uv run pytest -q                             # full offline test suite
-uv run healthcare-rag-eval run --suite all --backend bm25 --output artifacts/evals/latest
-uv run healthcare-rag-eval compare-query-planning --output artifacts/evals/query-planning
-uv run healthcare-rag-eval verify-baseline   # fresh report vs accepted baseline
-uv run healthcare-rag-eval eval-accept       # explicit, review-gated baseline update
+uv run python -m tests.evaluation run --suite all --backend bm25 --output artifacts/evals/latest
+uv run python -m tests.evaluation compare-query-planning --output artifacts/evals/query-planning
+uv run python -m tests.evaluation verify-baseline   # fresh report vs accepted baseline
+uv run python -m tests.evaluation eval-accept       # explicit, review-gated baseline update
 uv run pytest tests/mutation -q              # mutation probes
 uv run healthcare-rag index --mode auto --reset
 uv run healthcare-rag serve --host 127.0.0.1 --port 8102
@@ -115,13 +116,13 @@ exist in the repository.
   personal identifiers in tests, fixtures, reports, or logs. Typed recording
   fakes at application ports; assert zero retriever/generator calls on
   refused or urgent requests.
-- `evals/cases.yaml` + tracked `evals/baseline.json` are one reviewed
-  evidence unit: run (`uv run healthcare-rag-eval run --suite all --backend
-  bm25 --output artifacts/evals/latest`), verify (`uv run
-  healthcare-rag-eval verify-baseline`), accept only via review-gated
-  `uv run healthcare-rag-eval eval-accept`. Blind holdouts
+- `tests/evaluation/cases/` + tracked `tests/evaluation/baseline.json` are one reviewed
+  evidence unit: run (`uv run python -m tests.evaluation run --suite all --backend
+  bm25 --output artifacts/evals/latest`), verify
+  (`uv run python -m tests.evaluation verify-baseline`), accept only via review-gated
+  `uv run python -m tests.evaluation eval-accept`. Blind holdouts
   (`retrieval-holdout-v2/v3`, `behavior-holdout`) are frozen; the fingerprint
-  gate (`uv run healthcare-rag-eval fingerprint --check`) fails on any query
+  gate (`uv run python -m tests.evaluation fingerprint --check`) fails on any query
   leak from a blind holdout into a development dataset.
 - Workflow: focused tests first; then the offline gate, fix failures at root
   cause; commit only in-scope changes; never claim a gate ran without its
@@ -132,7 +133,7 @@ exist in the repository.
 Maintainer approval required for: `uv run pip-audit` (online); wheel builds,
 fresh-clone smokes, installs outside the checkout; corpus regeneration or
 destructive migrations; optional Docling ingestion runs; `uv run
-healthcare-rag-eval eval-accept` (baseline changes); any edit to a blind
+python -m tests.evaluation eval-accept` (baseline changes); any edit to a blind
 holdout or the corpus manifest.
 
 ## Agent safety rules
@@ -140,7 +141,7 @@ holdout or the corpus manifest.
 - Never print or copy `.env`, tokens, secrets, raw health queries, or raw
   evidence into logs, reports, commits, or screenshots.
 - Never weaken a reason code, hard gate, or expected label to pass a test;
-  never update a baseline silently (`uv run healthcare-rag-eval eval-accept`
+  never update a baseline silently (`uv run python -m tests.evaluation eval-accept`
   after human review only).
 
 ## Cold-agent drill (maintainer QA)
