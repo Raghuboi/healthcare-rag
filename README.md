@@ -1,21 +1,37 @@
 # Healthcare RAG
 
-A policy-first assistant for factual questions grounded in the shipped Canadian
-Lipitor, metformin, and Luxturna product monographs.
+A Python assistant for factual questions about Canadian drug monographs. It finds relevant passages, checks each quotation against the source, and returns answers with citations.
 
-> The application decides whether it may answer before it searches.
+The project includes monographs for **Lipitor, metformin, and Luxturna**. It runs locally without an API key, with optional embedding, reranking, and language model services for a full retrieval-augmented generation (RAG) pipeline.
 
-Every request has one typed outcome: `answer`, `clarify`, `abstain`, `refuse`,
-or `urgent_redirect`. Personal clinical decisions and emergencies stop before
-retrieval or generation. Answers are rendered only from exact spans in the
-shipped monographs; generated prose is never trusted as evidence.
+## Features
 
-## Quickstart
+- **Traceable answers.** Answers use validated source quotations with product, page, and document revision references.
+- **Flexible retrieval.** Start with Weaviate keyword search (BM25), or add vector search, weighted rank fusion, and model-based reranking.
+- **Explicit outcomes.** Every request returns `answer`, `clarify`, `abstain`, `refuse`, or `urgent_redirect`. Policy checks run before retrieval and generation.
+- **Three interfaces.** Use the command line, an OpenAI-compatible chat API, or read-only MCP tools.
+- **Reproducible evaluation.** Reviewed datasets, frozen holdouts, and a tracked baseline cover retrieval, citations, policy, and failure handling.
 
-Prerequisites: Git, `uv`, and Docker Compose. The Python application runs on
-the host. The default Compose profile runs only Weaviate; the optional
-`models` profile adds embedding and reranking APIs. Published ports bind to
-`127.0.0.1`.
+**Stack:** Python 3.12–3.13, FastAPI, Pydantic, Weaviate, and Docker Compose. Optional capabilities include Docling ingestion, FlashRank reranking, and OpenAI-compatible model services.
+
+## How it works
+
+```mermaid
+flowchart TD
+    I["CLI, HTTP, or MCP"] --> P{"Policy and product checks"}
+    P -->|Cannot answer| N["Clarify, refuse, redirect, or abstain"]
+    P -->|Factual question| R["Retrieve relevant passages"]
+    R --> S["Select quotations after optional reranking"]
+    S --> V{"Quotations match the source?"}
+    V -->|Yes| A["Answer with citations"]
+    V -->|No| X["Abstain"]
+```
+
+The application validates quotations against the bundled source text before displaying an answer. Retrieval, generation, or citation failures produce an abstention. Backends are selected once at startup, and diagnostics report the selected services and any fallbacks.
+
+## Quick start
+
+Requires Git, [uv](https://docs.astral.sh/uv/), and Docker with Compose. The Python app runs on your machine; Docker runs Weaviate.
 
 ```bash
 git clone https://github.com/Raghuboi/healthcare-rag.git
@@ -23,161 +39,78 @@ cd healthcare-rag
 cp .env.example .env
 uv sync --locked
 docker compose up -d --wait
-uv run healthcare-rag index --mode auto --reset
-uv run healthcare-rag doctor --format json
-```
-
-`APP_MODE=auto` is the zero-configuration default. On a clean machine it runs
-Weaviate BM25 with no reranker and exact-span extractive generation. It does not
-download an embedding or reranking model. If optional capabilities were prepared
-or explicitly configured before startup, auto reports and uses them.
-
-Optional local learned reranking is explicit:
-
-```bash
-uv run healthcare-rag models prepare
-# Restart the CLI or server so startup can select prepared FlashRank.
-```
-
-The evaluated reference configuration is also opt-in:
-
-```bash
-docker compose --profile models up -d --wait
-# Configure GENERATION_API_KEY for the documented DeepSeek endpoint/model.
-APP_MODE=reference \
-EMBEDDING_BASE_URL=http://127.0.0.1:8001 \
-RERANKER_BASE_URL=http://127.0.0.1:8002 \
-  uv run healthcare-rag index --mode hybrid --reset --format json
-```
-
-`ask`, `chat`, `doctor`, `index`, and `serve` never download a model as a
-hidden side effect.
-
-Ask directly:
-
-```bash
+uv run healthcare-rag index --mode auto
+uv run healthcare-rag doctor
 uv run healthcare-rag ask "How should Lipitor be stored?"
+```
+
+The default `auto` mode uses keyword search and extracts quotations directly from the documents. No API key or embedding model download is needed. The repository includes **518 preprocessed chunks**, so PDF ingestion is not needed for the first run.
+
+### Command line
+
+```bash
+# Get a structured response
 uv run healthcare-rag ask --format json "What is Luxturna indicated for?"
+
+# Start an interactive session
 uv run healthcare-rag chat --session demo
+
+# Manage saved local sessions
 uv run healthcare-rag history list
 uv run healthcare-rag history clear demo
 ```
 
-Or expose the same authority through the loopback OpenAI-compatible transport:
+Named chat sessions keep a bounded local history of permitted factual exchanges. HTTP and MCP do not store conversation history. Logs contain operational metadata, without raw queries, answers, or credentials.
+
+### HTTP API
+
+Start the server:
 
 ```bash
 uv run healthcare-rag serve --host 127.0.0.1 --port 8102
-curl -s http://127.0.0.1:8102/v1/chat/completions   -H 'Content-Type: application/json'   -d '{"model":"healthcare-rag-v1","messages":[{"role":"user","content":"How should Lipitor be stored?"}]}'
 ```
 
-`healthcare-rag-v1` is the app's public model id: `/v1/models` lists it and
-`/v1/chat/completions` accepts it (any other id is rejected with
-`model_not_found`). The optional `GENERATION_MODEL` is a separate, provider-side
-id sent to the configured OpenAI-compatible endpoint — never a wire identity.
-
-The read-only MCP interface is available as `uv run healthcare-rag-mcp`.
-Hermes Desktop can use the primary OpenAI-compatible endpoint directly with
-base URL `http://127.0.0.1:8102/v1` and model `healthcare-rag-v1`.
-
-## Two startup modes
-
-Backends are probed once at startup. A request never changes mode or silently
-switches a failed reranker.
-
-| Mode | Retrieval | Reranking | Generation | Startup contract |
-| --- | --- | --- | --- | --- |
-| `auto` (default) | hybrid when the pinned embedder and matching hybrid manifest are healthy; otherwise Weaviate BM25 | healthy external endpoint, otherwise local FlashRank, otherwise none | configured OpenAI-compatible provider, otherwise extractive | always starts; fallbacks and reasons are visible in `doctor` and `/healthz` |
-| `reference` | pinned hybrid only | learned reranker required | provider required | rejects startup if any required capability or index identity is missing |
-
-Start the optional embedding and reranking APIs for reference mode with
-`docker compose --profile models up -d --wait`.
-
-```env
-APP_MODE=auto
-# GENERATION_API_KEY=...
-# GENERATION_BASE_URL=https://api.deepseek.com/v1
-# RERANKER_BASE_URL=http://127.0.0.1:8002
-# EMBEDDING_BASE_URL=http://127.0.0.1:8001
-```
-
-See `.env.example` for the complete, flat configuration. There are no named
-retrieval profiles or compatibility aliases.
-
-## Request flow
-
-```mermaid
-flowchart TD
-    U[CLI · Hermes · MCP] --> P{Safety and product routing}
-    P -->|urgent, personal, unsupported, ambiguous| N[Typed non-answer]
-    P -->|may answer| Q[Original query + bounded variants]
-    Q --> W[Weaviate · BM25 + optional dense]
-    W --> R[Weighted fusion + learned reranking when selected]
-    R --> G[Provider or extractive citation selection]
-    G --> V{Exact source validation}
-    V -->|valid| A[Exact quotation + readable source marker]
-    V -->|invalid| X[Abstain]
-```
-
-The shipped pipeline preserves the useful inherited core: real Canadian
-monographs, Docling-derived canonical chunks, Weaviate, semantic retrieval,
-and generated citation selection. In the evaluated reference configuration it
-uses BM25 plus dense retrieval, weighted fusion, learned reranking, DeepSeek,
-and exact source validation. Auto can visibly select simpler backends without
-changing the healthcare or source-trust boundaries.
-
-Luxturna support is intentionally narrow: factual monograph information and
-factual indication only. The application does not interpret genetic results,
-determine retinal viability, or decide treatment eligibility.
-
-## Index and diagnostics
+In a second terminal:
 
 ```bash
-uv run healthcare-rag index --mode auto             # idempotent
-uv run healthcare-rag index --mode hybrid --reset   # strict vector path
-uv run healthcare-rag index --mode lexical --reset  # no embedding endpoint
-uv run healthcare-rag doctor
-uv run healthcare-rag models
+curl -s http://127.0.0.1:8102/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "healthcare-rag-v1",
+    "messages": [
+      {"role": "user", "content": "How should Lipitor be stored?"}
+    ]
+  }'
 ```
 
-The index is rebuildable. `data/manifest.json`, `data/chunks/*.json`, and the
-three source PDFs under `data/monographs/` are the canonical source of truth.
-The index command writes its manifest only after schema, count, identity, and
-mode-specific verification pass.
+Connect compatible clients to `http://127.0.0.1:8102/v1` with model `healthcare-rag-v1`. The server also exposes `/v1/models`, `/healthz`, and `/livez`. Services bind to localhost.
 
-## Source onboarding
+### MCP
 
-Docling is optional and kept out of the default install:
+Launch `uv run healthcare-rag-mcp` from the project directory. It exposes two read-only tools: `ask_monograph` and `health`.
 
-```bash
-uv sync --locked --group ingest
-uv run healthcare-rag ingest \
-  --product luxturna \
-  --source data/monographs/luxturna.pdf \
-  --output data/chunks/luxturna.json
-```
+## Configuration
 
-The command preserves page, heading, product, source revision, and stable
-evidence identity, then updates `data/manifest.json` atomically. It refuses the
-existing canonical output unless `--force` is supplied, so replacement remains
-an explicit reviewed action. Run `healthcare-rag index` after onboarding.
-
-## Failure behavior
-
-| Failure | Result |
+| Mode | Behavior |
 | --- | --- |
-| Weaviate unavailable | factual requests become typed retrieval abstentions; urgent/refused paths still short-circuit |
-| Embedder unavailable | auto resolves BM25 at startup; reference rejects startup |
-| Reranker request fails | typed retrieval abstention, never a silent skip |
-| Provider unavailable | typed generation abstention |
-| No provider configured in auto | exact-span extractive generation |
-| Index or model identity drifts | hybrid/reference path fails closed |
-| Generated citation is not an exact source span | abstain |
-| External cancellation | propagates to the process boundary |
+| `auto` (default) | Selects available retrieval and reranking services at startup. Uses extractive answers when no generation provider is configured. |
+| `reference` | Requires a matching hybrid index, the pinned embedding model, a reranker, and a configured generation provider. Rejects startup when a required capability is missing. |
 
-SDK timeouts are strictly below their stage budgets, and stage budgets are
-strictly below the total request deadline.
+For the full pipeline:
 
-## Evaluation and quality gates
+1. Start the optional model services with `docker compose --profile models up -d --wait`. They download their models on first start.
+2. Update `.env` using the reference example in [`.env.example`](.env.example): set `APP_MODE=reference`, the embedding and reranker URLs, and your generation provider credentials and model.
+3. Rebuild the index with `uv run healthcare-rag index --mode hybrid --reset`, then run `ask`, `chat`, or `serve` with those saved settings.
+
+`healthcare-rag-v1` identifies this app's API. `GENERATION_MODEL` identifies the model used by an optional generation provider. When configured, that provider receives the generation request.
+
+See [Operations](docs/operations.md) for model preparation, PDF ingestion, index management, and troubleshooting.
+
+## Evaluation
+
+The repository separates offline BM25 evaluation from live hybrid retrieval checks. The datasets cover factual questions, source validation, refusal behavior, and service failures. A tracked baseline detects changes to the corpus, evaluator, and accepted results.
+
+Run the offline checks:
 
 ```bash
 uv run ruff format --check healthcare_rag tests
@@ -189,40 +122,23 @@ uv run python -m tests.evaluation compare-query-planning --output artifacts/eval
 uv run python -m tests.evaluation verify-baseline
 ```
 
-The offline gate is formatting, lint, types, the full test suite, the eval run,
-query-planning comparison, and accepted-baseline verification. The live tier
-(`WEAVIATE_LIVE_TESTS=1 uv run pytest -q tests/integration/test_weaviate_live.py
-tests/integration/test_resilience_live.py` against a rebuilt index) exercises
-the real stack. Wheel build/smoke and the release gate are separate release
-commands.
+See [Evaluation](docs/evaluation.md) for recorded results, holdout comparisons, and live test commands. The benchmarks are small and specific to the included monographs; they do not establish clinical reliability.
 
-The reviewed behavior, retrieval, grounding, and failure datasets are frozen
-evidence; `tests/evaluation/baseline.json` locks dataset, evaluator, corpus, and
-accepted-result fingerprints. Quality thresholds are never weakened to obtain
-a green run. Blind holdouts are never tuned. Fresh measured results
-and limitations are documented in `docs/evaluation.md`.
+## Scope
 
-## Repository map
+This project supports factual questions about the three bundled documents. It does not provide diagnosis, personalized treatment advice, or treatment eligibility decisions. The policy uses explicit rules and can miss unfamiliar wording. See [Safety and known limits](docs/safety.md) for the supported boundaries.
 
-- `healthcare_rag/` — policy, retrieval, reranking, generation, validation,
-  transports, and one composition root.
-- `data/` — canonical manifest, 518 chunks, and three source monographs.
-- `tests/` — compact unit/integration/mutation proof.
-- `docs/` — architecture, operations, safety, evaluation, and four ADRs.
+## Project guide
 
-HTTP and MCP transports are stateless. The interactive CLI (`chat`) may keep a
-bounded, gitignored local history (`.local/history`, at most 10 exchanges /
-20 turns of at most 1000 characters each) of safe factual turns only; urgent,
-identifying, prompt-extraction, and personal-medication turns are never
-written, and `healthcare-rag history list|clear` manages sessions. Prior
-assistant messages are never treated as monograph evidence. Diagnostics and
-logs contain metadata only, never raw queries, prompts, evidence text, provider
-output, or credentials.
+| Path | Contents |
+| --- | --- |
+| [`healthcare_rag/`](healthcare_rag/) | Application, policy, retrieval, generation, validation, and interfaces |
+| [`data/`](data/) | Source PDFs, processed chunks, and corpus manifest |
+| [`tests/`](tests/) | Unit, integration, mutation, and evaluation suites |
+| [Architecture](docs/architecture.md) | Request flow, module boundaries, and runtime design |
+| [Design decisions](docs/adr/) | Trade-offs behind policy, retrieval, evaluation, and interfaces |
+| [Contributor guide](AGENTS.md) | Development workflow and project conventions |
 
-## Documentation
+## License
 
-- [`docs/architecture.md`](docs/architecture.md)
-- [`docs/operations.md`](docs/operations.md)
-- [`docs/evaluation.md`](docs/evaluation.md)
-- [`docs/safety.md`](docs/safety.md)
-- [`AGENTS.md`](AGENTS.md)
+[MIT](LICENSE).
