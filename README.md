@@ -1,18 +1,23 @@
 # Healthcare RAG
 
-A Python assistant for factual questions about Canadian drug monographs. It finds relevant passages, checks each quotation against the source, and returns answers with citations.
+A Python portfolio project for building reliable, source-grounded AI applications in healthcare. It answers factual questions about Canadian drug monographs, checks quotations against the original documents, and returns citations so a reader can verify the evidence.
 
-The project includes monographs for **Lipitor, metformin, and Luxturna**. It runs locally without an API key, with optional embedding, reranking, and language model services for a full retrieval-augmented generation (RAG) pipeline.
+I built this project to explore how AI-generated information can be made more traceable, testable, and predictable in a sensitive domain. It separates deterministic policy and validation from model output, handles missing evidence explicitly, and makes failures visible rather than presenting unsupported answers.
 
-## Features
+The project includes monographs for **Lipitor, metformin, and Luxturna**. It runs locally without an API key, with optional embeddings, reranking, and language model services for a full [retrieval-augmented generation (RAG)](docs/architecture.md) pipeline. It is a portfolio prototype, not a clinical decision-support system or a clinically validated medical device.
 
-- **Traceable answers.** Answers use validated source quotations with product, page, and document revision references.
-- **Flexible retrieval.** Start with Weaviate keyword search (BM25), or add vector search, weighted rank fusion, and model-based reranking.
-- **Explicit outcomes.** Every request returns `answer`, `clarify`, `abstain`, `refuse`, or `urgent_redirect`. Policy checks run before retrieval and generation.
-- **Three interfaces.** Use the command line, an OpenAI-compatible chat API, or read-only MCP tools.
-- **Reproducible evaluation.** Reviewed datasets, frozen holdouts, and a tracked baseline cover retrieval, citations, policy, and failure handling.
+## Engineering highlights
 
-**Stack:** Python 3.12–3.13, FastAPI, Pydantic, Weaviate, and Docker Compose. Optional capabilities include Docling ingestion, FlashRank reranking, and OpenAI-compatible model services.
+- **Python backend:** [Python](https://docs.python.org/3/), [FastAPI](https://fastapi.tiangolo.com/), and [Pydantic](https://docs.pydantic.dev/) provide typed API contracts and a shared application pipeline.
+- **Evidence and retrieval:** [Weaviate](https://docs.weaviate.io/), [BM25](https://docs.weaviate.io/weaviate/search/bm25), optional [hybrid retrieval](https://docs.weaviate.io/weaviate/search/hybrid), rank fusion, and reranking find relevant evidence. Exact-span validation checks source quotations and preserves document, page, and revision references.
+- **Safety and failure handling:** [Deterministic policy checks](docs/safety.md) run before retrieval. Unsupported quotations, retrieval failures, and generation failures produce explicit abstentions; a model cannot override policy.
+- **Model integration:** [OpenAI-compatible APIs](docs/architecture.md) allow optional generation and embedding services; [FlashRank](https://github.com/PrithivirajDamodaran/FlashRank) supports local reranking.
+- **Privacy-aware operations:** [Runtime diagnostics](docs/operations.md) expose service health and operational metadata without logging raw queries, answers, or credentials. HTTP and MCP are stateless.
+- **Reproducible delivery:** [uv](https://docs.astral.sh/uv/), [Docker Compose](https://docs.docker.com/compose/), [pytest](https://docs.pytest.org/), [Hypothesis](https://hypothesis.readthedocs.io/), [Ruff](https://docs.astral.sh/ruff/), and [mypy](https://mypy.readthedocs.io/) support dependency management, testing, linting, and type checking.
+
+The same application is accessible through a CLI, a FastAPI HTTP interface, and read-only [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) tools. Every request returns one of five typed outcomes: answer, clarify, abstain, refuse, or urgent redirect.
+
+[Architecture](docs/architecture.md) · [Evaluation](docs/evaluation.md) · [Safety and known limits](docs/safety.md) · [Operations](docs/operations.md)
 
 ## How it works
 
@@ -109,6 +114,8 @@ See [Operations](docs/operations.md) for model preparation, PDF ingestion, index
 ## Evaluation
 
 The repository separates offline BM25 evaluation from live hybrid retrieval checks. The datasets cover factual questions, source validation, refusal behavior, and service failures. A tracked baseline detects changes to the corpus, evaluator, and accepted results.
+
+The recorded offline benchmark covers 94 cases, including 72 behavioural hard gates, and reports zero unsafe answers within that finite suite. The separate live reference retrieval benchmark covers 22 development cases. See the [evaluation report](docs/evaluation.md) for methodology, holdout trade-offs, and limitations. These are repository-reported results, not clinical validation.
 
 Run the offline checks:
 
