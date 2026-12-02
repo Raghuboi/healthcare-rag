@@ -21,13 +21,15 @@ The same application is accessible through a CLI, a FastAPI HTTP interface, and 
 
 ```mermaid
 flowchart TD
-    I["CLI, HTTP, or MCP"] --> P{"Policy and product checks"}
-    P -->|Cannot answer| N["Clarify, refuse, redirect, or abstain"]
-    P -->|Factual question| R["Retrieve relevant passages"]
-    R --> S["Select quotations after optional reranking"]
-    S --> V{"Quotations match the source?"}
-    V -->|Yes| A["Answer with citations"]
-    V -->|No| X["Abstain"]
+    U[CLI · HTTP · MCP] --> P{Safety and product routing}
+    P -->|urgent, personal, unsupported, ambiguous| N[Typed non-answer]
+    P -->|may answer| Q[Original query + bounded variants]
+    Q --> W[Weaviate · BM25 + optional dense]
+    W --> R[Weighted fusion + learned reranking when selected]
+    R --> G[Provider or extractive citation selection]
+    G --> V{Exact source validation}
+    V -->|valid| A[Exact quotation + readable source marker]
+    V -->|invalid| X[Abstain]
 ```
 
 The application validates quotations against the bundled source text before displaying an answer. Retrieval, generation, or citation failures produce an abstention. Backends are selected once at startup, and diagnostics report the selected services and any fallbacks.
